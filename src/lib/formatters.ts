@@ -1,0 +1,70 @@
+export const formatCurrency = (val: number | undefined | null): string => {
+  const num = typeof val === 'number' ? val : 0
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(num)
+}
+
+export const formatPhone = (val: string): string => {
+  if (!val) return ''
+  const digits = val.replace(/\D/g, '')
+  if (digits.length <= 10) {
+    return digits.replace(/(\d{2})(\d{4})(\d{0,4})/, '($1) $2-$3')
+  }
+  return digits.replace(/(\d{2})(\d{5})(\d{0,4})/, '($1) $2-$3')
+}
+
+export const formatPlaca = (val: string): string => {
+  if (!val) return ''
+  const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (clean.length > 3) {
+    return clean.slice(0, 3) + '-' + clean.slice(3, 7)
+  }
+  return clean
+}
+
+export const formatDate = (dateStr: string | undefined | null): string => {
+  if (!dateStr) return '-'
+  try {
+    const d = new Date(dateStr)
+    return d.toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch (_) {
+    return dateStr
+  }
+}
+
+export const getStatusBadgeInfo = (status: string) => {
+  switch (status) {
+    case 'rascunho':
+      return { label: 'Rascunho', color: 'bg-slate-100 text-slate-700 border-slate-300' }
+    case 'em_andamento':
+      return { label: 'Em Andamento', color: 'bg-blue-50 text-blue-700 border-blue-200' }
+    case 'aguardando_pecas':
+      return { label: 'Aguardando Peças', color: 'bg-amber-50 text-amber-700 border-amber-200' }
+    case 'pronto_para_orcamento':
+      return {
+        label: 'Pronto p/ Orçamento',
+        color: 'bg-purple-50 text-purple-700 border-purple-200',
+      }
+    case 'aguardando_aprovacao':
+      return {
+        label: 'Aguardando Aprovação',
+        color: 'bg-orange-50 text-orange-700 border-orange-200',
+      }
+    case 'aprovado':
+      return { label: 'Aprovado', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+    case 'recusado':
+      return { label: 'Recusado', color: 'bg-red-50 text-red-700 border-red-200' }
+    case 'concluido':
+      return { label: 'Concluído', color: 'bg-gray-100 text-gray-800 border-gray-300' }
+    default:
+      return { label: status, color: 'bg-slate-50 text-slate-600 border-slate-200' }
+  }
+}

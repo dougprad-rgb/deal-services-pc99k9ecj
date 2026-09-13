@@ -1,0 +1,16 @@
+{
+  "name": "Oficina Digital SaaS",
+  "short_name": "OficinaDigital",
+  "description": "Gestão de pós-venda automotivo e oficina digital",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1B2430",
+  "theme_color": "#FA1630",
+  "icons": [
+    {
+      "src": "/og-image.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

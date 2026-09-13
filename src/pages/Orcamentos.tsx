@@ -1,0 +1,638 @@
+import React, { useState, useEffect, useMemo } from 'react'
+import pb from '@/lib/pocketbase/client'
+import { useAuth } from '@/contexts/AuthContext'
+import { useRealtime } from '@/hooks/use-realtime'
+import type { OrdemServico, OSStatus, PecaOS, ServicoOS, PlanoManutencao } from '@/types'
+import { formatCurrency, formatDate, getStatusBadgeInfo } from '@/lib/formatters'
+import {
+  FileSpreadsheet,
+  Search,
+  Filter,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Send,
+  Download,
+  Eye,
+  MessageCircle,
+  FileText,
+  AlertTriangle,
+  RotateCcw,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { toast } from 'sonner'
+
+export const Orcamentos: React.FC = () => {
+  const { empresaAtiva } = useAuth()
+
+  const [ordens, setOrdens] = useState<OrdemServico[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Filtros
+  const [statusFiltro, setStatusFiltro] = useState<string>('todos')
+  const [busca, setBusca] = useState('')
+
+  // Modal de Detalhes do Orçamento
+  const [selectedOS, setSelectedOS] = useState<OrdemServico | null>(null)
+  const [servicos, setServicos] = useState<ServicoOS[]>([])
+  const [pecas, setPecas] = useState<PecaOS[]>([])
+  const [planos, setPlanos] = useState<PlanoManutencao[]>([])
+  const [loadingDetalhes, setLoadingDetalhes] = useState(false)
+
+  // Motivo de recusa modal
+  const [recusaModalOpen, setRecusaModalOpen] = useState(false)
+  const [motivoRecusa, setMotivoRecusa] = useState('')
+
+  const carregarOrdens = async () => {
+    if (!empresaAtiva) return
+    try {
+      const records = await pb.collection('ordens_servico').getFullList<OrdemServico>({
+        filter: `empresa_id = "${empresaAtiva.id}"`,
+        sort: '-created',
+        expand: 'veiculo_id,cliente_id',
+      })
+      setOrdens(records)
+    } catch (err) {
+      console.warn('Erro ao carregar orçamentos:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    carregarOrdens()
+  }, [empresaAtiva])
+
+  useRealtime<OrdemServico>('ordens_servico', () => {
+    carregarOrdens()
+  })
+
+  // Carregar planos da empresa
+  useEffect(() => {
+    if (!empresaAtiva) return
+    pb.collection('planos_manutencao')
+      .getFullList<PlanoManutencao>({
+        filter: `empresa_id = "${empresaAtiva.id}"`,
+      })
+      .then((records) => setPlanos(records))
+      .catch(() => {})
+  }, [empresaAtiva])
+
+  // Abrir Modal de Detalhes
+  const handleAbrirDetalhes = async (os: OrdemServico) => {
+    setSelectedOS(os)
+    setLoadingDetalhes(true)
+    try {
+      const [sv, pc] = await Promise.all([
+        pb.collection('servicos_os').getFullList<ServicoOS>({
+          filter: `ordem_id = "${os.id}"`,
+          sort: 'created',
+        }),
+        pb.collection('pecas_os').getFullList<PecaOS>({
+          filter: `ordem_id = "${os.id}"`,
+          sort: 'created',
+        }),
+      ])
+      setServicos(sv)
+      setPecas(pc)
+    } catch (err) {
+      console.warn('Erro ao buscar detalhes da O.S.:', err)
+    } finally {
+      setLoadingDetalhes(false)
+    }
+  }
+
+  // Filtragem
+  const ordensFiltradas = useMemo(() => {
+    return ordens.filter((o) => {
+      if (statusFiltro !== 'todos' && o.status !== statusFiltro) return false
+
+      if (busca.trim()) {
+        const query = busca.toLowerCase()
+        const placa = o.expand?.veiculo_id?.placa?.toLowerCase() || ''
+        const modelo = o.expand?.veiculo_id?.modelo?.toLowerCase() || ''
+        const cliente = o.expand?.cliente_id?.nome?.toLowerCase() || ''
+        if (!placa.includes(query) && !modelo.includes(query) && !cliente.includes(query)) {
+          return false
+        }
+      }
+
+      return true
+    })
+  }, [ordens, statusFiltro, busca])
+
+  // Aprovar Orçamento internamente
+  const handleAprovar = async (osId: string) => {
+    try {
+      await pb.collection('ordens_servico').update(osId, {
+        status: 'aprovado',
+      })
+      toast.success('Orçamento aprovado com sucesso!')
+      carregarOrdens()
+      if (selectedOS?.id === osId) {
+        setSelectedOS((prev) => (prev ? { ...prev, status: 'aprovado' } : null))
+      }
+    } catch (_) {
+      toast.error('Erro ao aprovar orçamento.')
+    }
+  }
+
+  // Recusar Orçamento com motivo
+  const handleConfirmarRecusa = async () => {
+    if (!selectedOS) return
+    try {
+      await pb.collection('ordens_servico').update(selectedOS.id, {
+        status: 'recusado',
+        motivo_recusa: motivoRecusa.trim() || 'Recusado pelo cliente',
+      })
+      toast.info('Orçamento marcado como recusado.')
+      setRecusaModalOpen(false)
+      setMotivoRecusa('')
+      carregarOrdens()
+      setSelectedOS((prev) =>
+        prev ? { ...prev, status: 'recusado', motivo_recusa: motivoRecusa } : null,
+      )
+    } catch (_) {
+      toast.error('Erro ao registrar recusa.')
+    }
+  }
+
+  // Reenviar WhatsApp
+  const handleReenviarWhatsApp = async (os: OrdemServico) => {
+    try {
+      const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
+      const res = await fetch(`${backendUrl}/backend/v1/whatsapp/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ordemId: os.id }),
+      })
+
+      const data = await res.json()
+      if (res.ok) {
+        if (data.metaEnviado) {
+          toast.success('Orçamento reenviado via Meta Cloud WhatsApp!')
+        } else if (data.waMeLink) {
+          toast.success('Link do WhatsApp gerado!')
+          window.open(data.waMeLink, '_blank')
+        }
+        carregarOrdens()
+      } else {
+        toast.error('Erro ao reenviar.')
+      }
+    } catch (_) {
+      toast.error('Falha de conexão.')
+    }
+  }
+
+  // Baixar PDF simples do orçamento
+  const handleBaixarPdf = (osId: string) => {
+    const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
+    window.open(`${backendUrl}/backend/v1/orcamento/${osId}/pdf`, '_blank')
+  }
+
+  // Totais do orçamento selecionado
+  const totalServicos = servicos.reduce((acc, s) => acc + (s.valor || 0) * (s.quantidade || 1), 0)
+  const totalPecas = pecas.reduce(
+    (acc, p) => acc + (p.valor_unitario || 0) * (p.quantidade || 1),
+    0,
+  )
+  const totalGeral = totalServicos + totalPecas
+
+  return (
+    <div className="space-y-6 animate-fade-in pb-16">
+      {/* Top Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
+            <FileSpreadsheet className="w-7 h-7 text-[#FA1630]" />
+            Orçamentos & Ordens de Serviço
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Gestão de propostas, envio via WhatsApp, controle de aprovação e impressão.
+          </p>
+        </div>
+      </div>
+
+      {/* Barra de Filtros e Busca */}
+      <div className="bg-white p-4 rounded-2xl border border-[#E3E8EF] shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+        {/* Input de busca */}
+        <div className="relative w-full md:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <Input
+            placeholder="Buscar por placa, cliente ou modelo..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="pl-9 text-xs border-slate-200 rounded-xl"
+          />
+        </div>
+
+        {/* Filtro por Status */}
+        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
+          {[
+            { id: 'todos', label: 'Todos' },
+            { id: 'aguardando_aprovacao', label: 'Aguardando' },
+            { id: 'aprovado', label: 'Aprovados' },
+            { id: 'recusado', label: 'Recusados' },
+            { id: 'concluido', label: 'Concluídos' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setStatusFiltro(f.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                statusFiltro === f.id
+                  ? 'bg-[#1B2430] text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Tabela de Orçamentos */}
+      <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-400">Carregando orçamentos...</div>
+        ) : ordensFiltradas.length === 0 ? (
+          <div className="p-12 text-center text-sm text-slate-500">
+            Nenhum orçamento encontrado com os filtros selecionados.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
+                <tr>
+                  <th className="py-3 px-4">O.S. / Veículo</th>
+                  <th className="py-3 px-4">Cliente</th>
+                  <th className="py-3 px-4">Valor Total</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">WhatsApp</th>
+                  <th className="py-3 px-4">Data Envio</th>
+                  <th className="py-3 px-4 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E3E8EF]">
+                {ordensFiltradas.map((os) => {
+                  const veiculo = os.expand?.veiculo_id
+                  const cliente = os.expand?.cliente_id
+                  const badge = getStatusBadgeInfo(os.status)
+
+                  return (
+                    <tr key={os.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-mono text-xs font-bold text-[#FA1630]">
+                          {veiculo?.placa || 'PLACA'}
+                        </div>
+                        <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                          {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          #{os.id.slice(0, 8).toUpperCase()}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-800 text-xs sm:text-sm">
+                          {cliente?.nome || 'Cliente'}
+                        </div>
+                        <div className="text-xs text-slate-500">{cliente?.telefone || '-'}</div>
+                      </td>
+
+                      <td className="py-3 px-4 font-extrabold text-slate-900">
+                        {formatCurrency(os.valor_total || 0)}
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.color}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            os.status_envio_whatsapp === 'enviado' ||
+                            os.status_envio_whatsapp === 'entregue'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : os.status_envio_whatsapp === 'lido'
+                                ? 'bg-blue-100 text-blue-800'
+                                : os.status_envio_whatsapp === 'falha'
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          {os.status_envio_whatsapp}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-4 text-xs text-slate-500">{formatDate(os.created)}</td>
+
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleAbrirDetalhes(os)}
+                            className="h-8 text-xs font-semibold rounded-lg"
+                          >
+                            <Eye className="w-3.5 h-3.5 mr-1" />
+                            Detalhes
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleReenviarWhatsApp(os)}
+                            title="Reenviar pelo WhatsApp"
+                            className="h-8 text-xs text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleBaixarPdf(os.id)}
+                            title="Baixar PDF do Orçamento"
+                            className="h-8 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modal: Detalhes Completos da O.S. & Orçamento */}
+      <Dialog open={!!selectedOS} onOpenChange={(open) => !open && setSelectedOS(null)}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-0 rounded-2xl bg-white">
+          {selectedOS && (
+            <div className="flex flex-col">
+              {/* Header */}
+              <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-start justify-between">
+                <div>
+                  <span className="font-mono text-xs font-bold text-[#FA1630]">
+                    O.S. #{selectedOS.id.slice(0, 8).toUpperCase()}
+                  </span>
+                  <h2 className="text-xl font-extrabold text-slate-900 mt-0.5">
+                    {selectedOS.expand?.veiculo_id
+                      ? `${selectedOS.expand.veiculo_id.marca} ${selectedOS.expand.veiculo_id.modelo}`
+                      : 'Orçamento de Serviços'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Cliente: {selectedOS.expand?.cliente_id?.nome} •{' '}
+                    {selectedOS.expand?.cliente_id?.telefone}
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <span className="text-xs text-slate-400 font-bold uppercase block">Total</span>
+                  <span className="text-2xl font-extrabold text-[#1B2430]">
+                    {formatCurrency(totalGeral > 0 ? totalGeral : selectedOS.valor_total)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Status Banner */}
+              <div className="p-3 bg-slate-100/70 border-b border-slate-200 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-600">Status atual:</span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-bold uppercase ${
+                      getStatusBadgeInfo(selectedOS.status).color
+                    }`}
+                  >
+                    {selectedOS.status.replace('_', ' ')}
+                  </span>
+                </div>
+
+                {selectedOS.motivo_recusa && (
+                  <span className="text-red-600 font-medium italic">
+                    Motivo da recusa: {selectedOS.motivo_recusa}
+                  </span>
+                )}
+              </div>
+
+              {/* Corpo */}
+              <div className="p-5 space-y-6">
+                {/* 1. Plano de Manutenção Sugerido */}
+                {planos.length > 0 && (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                    <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
+                      Plano de Manutenção Periódica Sugerido
+                    </span>
+                    <div className="text-sm font-bold text-slate-900">{planos[0].nome}</div>
+                    <p className="text-xs text-slate-500">{planos[0].descricao}</p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(planos[0].itens || []).map((it, i) => (
+                        <span
+                          key={i}
+                          className="px-2 py-0.5 rounded text-[11px] bg-white border border-slate-200 text-slate-700"
+                        >
+                          ✓ {it}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Serviços de Mão de Obra */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                    Mão de Obra / Serviços
+                  </h3>
+                  <table className="w-full text-xs text-left border border-slate-200 rounded-xl overflow-hidden">
+                    <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Descrição</th>
+                        <th className="py-2.5 px-3 text-center">Qtd</th>
+                        <th className="py-2.5 px-3 text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {servicos.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="py-4 text-center text-slate-400">
+                            Nenhum serviço lançado nesta O.S.
+                          </td>
+                        </tr>
+                      ) : (
+                        servicos.map((s) => (
+                          <tr key={s.id}>
+                            <td className="py-2 px-3 font-medium text-slate-800">{s.descricao}</td>
+                            <td className="py-2 px-3 text-center text-slate-500">
+                              {s.quantidade || 1}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-slate-900">
+                              {formatCurrency(s.valor)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* 3. Peças e Componentes */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                    Peças & Componentes
+                  </h3>
+                  <table className="w-full text-xs text-left border border-slate-200 rounded-xl overflow-hidden">
+                    <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Descrição da Peça</th>
+                        <th className="py-2.5 px-3 text-center">Qtd</th>
+                        <th className="py-2.5 px-3 text-right">Unitário</th>
+                        <th className="py-2.5 px-3 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pecas.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-4 text-center text-slate-400">
+                            Nenhuma peça incluída.
+                          </td>
+                        </tr>
+                      ) : (
+                        pecas.map((p) => (
+                          <tr key={p.id}>
+                            <td className="py-2 px-3 font-medium text-slate-800">{p.descricao}</td>
+                            <td className="py-2 px-3 text-center text-slate-500">{p.quantidade}</td>
+                            <td className="py-2 px-3 text-right text-slate-600">
+                              {formatCurrency(p.valor_unitario)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-slate-900">
+                              {formatCurrency((p.quantidade || 1) * (p.valor_unitario || 0))}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Resumo Financeiro */}
+                <div className="bg-[#1B2430] text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="text-xs text-slate-300">
+                    Mão de Obra: <strong>{formatCurrency(totalServicos)}</strong> • Peças:{' '}
+                    <strong>{formatCurrency(totalPecas)}</strong>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-slate-400 block font-semibold">
+                      Valor Total Final
+                    </span>
+                    <span className="text-xl font-extrabold text-[#FA1630]">
+                      {formatCurrency(totalGeral > 0 ? totalGeral : selectedOS.valor_total)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Botões do Rodapé do Modal */}
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleBaixarPdf(selectedOS.id)}
+                  className="border-slate-300 text-xs font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1" />
+                  Baixar PDF
+                </Button>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleReenviarWhatsApp(selectedOS)}
+                    className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold"
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1" />
+                    Reenviar WhatsApp
+                  </Button>
+
+                  {selectedOS.status !== 'recusado' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setRecusaModalOpen(true)}
+                      className="border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold"
+                    >
+                      <XCircle className="w-3.5 h-3.5 mr-1" />
+                      Recusar
+                    </Button>
+                  )}
+
+                  {selectedOS.status !== 'aprovado' && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleAprovar(selectedOS.id)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                      Aprovar Orçamento
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Sub-modal: Motivo de Recusa */}
+      <Dialog open={recusaModalOpen} onOpenChange={setRecusaModalOpen}>
+        <DialogContent className="max-w-md bg-white rounded-2xl p-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Registrar Recusa do Orçamento
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 pt-2">
+            <p className="text-xs text-slate-500">
+              Informe opcionalmente o motivo alegado pelo cliente (ex: valor elevado, adiamento para
+              próximo mês):
+            </p>
+            <Input
+              placeholder="Ex: Cliente achou o valor das peças alto..."
+              value={motivoRecusa}
+              onChange={(e) => setMotivoRecusa(e.target.value)}
+              className="text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setRecusaModalOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleConfirmarRecusa}
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+              >
+                Confirmar Recusa
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+export default Orcamentos

@@ -1,0 +1,324 @@
+import React, { useState, useEffect } from 'react'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
+import { useAuth } from '@/contexts/AuthContext'
+import { offlineSync } from '@/services/offlineSync'
+import {
+  Wrench,
+  ClipboardCheck,
+  LayoutDashboard,
+  FileSpreadsheet,
+  Users,
+  Settings,
+  LogOut,
+  Menu,
+  X,
+  Building2,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  ChevronDown,
+  CheckCircle2,
+} from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { toast } from 'sonner'
+
+export default function Layout() {
+  const { user, empresaAtiva, empresas, logout, selecionarEmpresa, carregando } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  // Offline status & pending count
+  const [isOnline, setIsOnline] = useState(offlineSync.isOnline())
+  const [pendingCount, setPendingCount] = useState(offlineSync.getQueueCount())
+  const [syncing, setSyncing] = useState(false)
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+
+    const unsubscribe = offlineSync.subscribe(() => {
+      setPendingCount(offlineSync.getQueueCount())
+    })
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+      unsubscribe()
+    }
+  }, [])
+
+  // Force sync button click
+  const handleManualSync = async () => {
+    if (pendingCount === 0) {
+      toast.info('Nenhuma pendência na fila de sincronização.')
+      return
+    }
+    setSyncing(true)
+    const result = await offlineSync.syncNow()
+    setSyncing(false)
+    if (result.success && result.synced > 0) {
+      toast.success(
+        `${result.synced} alteraç${result.synced > 1 ? 'ões' : 'ão'} sincronizada(s) com sucesso!`,
+      )
+    } else {
+      toast.error('Não foi possível sincronizar agora. Verifique a conexão.')
+    }
+  }
+
+  // Redirect to login if unauthenticated
+  useEffect(() => {
+    if (!carregando && !user) {
+      navigate('/login')
+    }
+  }, [user, carregando, navigate])
+
+  if (carregando) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-[#FA1630] border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm font-semibold text-slate-600">Carregando Oficina Digital...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return null
+  }
+
+  const navItems = [
+    { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
+    { label: 'Oficina', path: '/oficina', icon: Wrench },
+    { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
+    { label: 'Clientes', path: '/clientes', icon: Users },
+  ]
+
+  return (
+    <div className="flex h-screen w-full bg-[#F5F7FA] overflow-hidden">
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden backdrop-blur-sm transition-opacity"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar - Desktop & Mobile Drawer */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#1B2430] text-slate-100 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Top Branding */}
+        <div>
+          <div className="h-16 flex items-center justify-between px-5 border-b border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#FA1630] flex items-center justify-center text-white shadow-md shadow-red-500/30">
+                <Wrench className="w-5 h-5 stroke-[2.2]" />
+              </div>
+              <div>
+                <span className="font-extrabold text-lg tracking-tight text-white">
+                  Oficina <span className="text-[#FA1630]">Digital</span>
+                </span>
+                <span className="block text-[10px] text-slate-400 font-semibold tracking-wider uppercase">
+                  Pós-Venda SaaS
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden text-slate-400 hover:text-white p-1 rounded-md"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Nav links */}
+          <nav className="p-3 space-y-1.5 mt-2">
+            <div className="px-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              Operação
+            </div>
+            {navItems.map((item) => {
+              const Icon = item.icon
+              const isActive = location.pathname === item.path
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
+                    isActive
+                      ? 'bg-[#FA1630] text-white shadow-md shadow-red-600/30 font-semibold'
+                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
+                </NavLink>
+              )
+            })}
+          </nav>
+        </div>
+
+        {/* Footer Area: Empresa / Config / User */}
+        <div className="p-3 border-t border-slate-800 space-y-2">
+          {/* Active Empresa Badge */}
+          <div className="bg-[#131B24] p-2.5 rounded-xl border border-slate-800 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#243142] flex items-center justify-center text-slate-300 shrink-0">
+              <Building2 className="w-4 h-4 text-[#FA1630]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-white truncate">
+                {empresaAtiva?.nome || 'Oficina Demo Motors'}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {empresaAtiva?.telefone_whatsapp || 'Multi-empresa ativa'}
+              </p>
+            </div>
+          </div>
+
+          {/* User profile & Logout */}
+          <div className="flex items-center justify-between pt-1 px-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Avatar className="w-8 h-8 border border-slate-700">
+                <AvatarFallback className="bg-[#FA1630] text-white font-bold text-xs">
+                  {user.name ? user.name.slice(0, 2).toUpperCase() : 'OF'}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-200 truncate">
+                  {user.name || 'Operador'}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={logout}
+              title="Sair do sistema"
+              className="text-slate-400 hover:text-red-400 hover:bg-red-500/10 h-8 w-8 rounded-lg"
+            >
+              <LogOut className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Layout */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Top Header */}
+        <header className="h-16 bg-white border-b border-[#E3E8EF] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            {/* Empresa Selector Dropdown */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-left">
+                  <Building2 className="w-4 h-4 text-[#FA1630]" />
+                  <span className="text-sm font-semibold text-slate-800 max-w-[140px] sm:max-w-[200px] truncate">
+                    {empresaAtiva ? empresaAtiva.nome : 'Selecionar Oficina'}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-64 bg-white">
+                <DropdownMenuLabel className="text-xs text-slate-400 uppercase tracking-wider">
+                  Espaço da Oficina (Multi-Empresa)
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {empresas.map((emp) => (
+                  <DropdownMenuItem
+                    key={emp.id}
+                    onClick={() => selecionarEmpresa(emp)}
+                    className="flex items-center justify-between cursor-pointer py-2"
+                  >
+                    <span className="font-medium text-slate-800 text-sm truncate">{emp.nome}</span>
+                    {empresaAtiva?.id === emp.id && (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 ml-2 shrink-0" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {/* Right Header items: Offline Indicator & Sync */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Sync / Offline badge */}
+            <div
+              onClick={handleManualSync}
+              className={`cursor-pointer flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all shadow-sm ${
+                !isOnline
+                  ? 'bg-red-50 text-red-700 border-red-200 animate-pulse'
+                  : pendingCount > 0
+                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+              title="Clique para sincronizar pendências"
+            >
+              {isOnline ? (
+                <Wifi className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 text-red-600 shrink-0" />
+              )}
+
+              <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline'}</span>
+
+              {pendingCount > 0 ? (
+                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FA1630] text-white">
+                  {syncing ? (
+                    <RefreshCw className="w-3 h-3 animate-spin" />
+                  ) : (
+                    `${pendingCount} pendente(s)`
+                  )}
+                </span>
+              ) : (
+                <span className="text-[11px] text-emerald-600 font-medium hidden sm:inline">
+                  • Sincronizado
+                </span>
+              )}
+            </div>
+
+            {/* User Avatar */}
+            <div className="flex items-center gap-2 pl-1">
+              <Avatar className="w-9 h-9 border border-slate-200">
+                <AvatarFallback className="bg-[#1B2430] text-white font-bold text-xs">
+                  {user.name ? user.name.slice(0, 2).toUpperCase() : 'U'}
+                </AvatarFallback>
+              </Avatar>
+            </div>
+          </div>
+        </header>
+
+        {/* Dynamic page container (max 1200px centered) */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <div className="max-w-[1200px] mx-auto w-full">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}
