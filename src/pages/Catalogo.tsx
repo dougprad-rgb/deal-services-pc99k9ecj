@@ -1,0 +1,1629 @@
+import React, { useState, useEffect, useMemo } from 'react'
+import { useAuth } from '@/contexts/AuthContext'
+import { catalogoService } from '@/services/catalogo'
+import type {
+  ServicoCatalogo,
+  PecaCatalogo,
+  KitCatalogo,
+  CategoriaServico,
+  UnidadePeca,
+  KitItemServico,
+  KitItemPeca,
+} from '@/types'
+import { formatCurrency } from '@/lib/formatters'
+import {
+  BookOpen,
+  Wrench,
+  Package,
+  Layers,
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Tag,
+  Percent,
+  Check,
+  X,
+  AlertCircle,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
+
+const CATEGORIAS_SERVICO: { id: CategoriaServico; label: string }[] = [
+  { id: 'revisao', label: 'Revisão Periódica' },
+  { id: 'freios', label: 'Freios' },
+  { id: 'suspensao', label: 'Suspensão & Direção' },
+  { id: 'motor', label: 'Motor & Câmbio' },
+  { id: 'eletrica', label: 'Elétrica & Injeção' },
+  { id: 'ar_condicionado', label: 'Ar-Condicionado' },
+  { id: 'estetica', label: 'Estética Automotiva' },
+  { id: 'outros', label: 'Outros Serviços' },
+]
+
+const UNIDADES_PECA: { id: UnidadePeca; label: string }[] = [
+  { id: 'un', label: 'Unidade (un)' },
+  { id: 'litro', label: 'Litro (L)' },
+  { id: 'jg', label: 'Jogo (jg)' },
+  { id: 'kit', label: 'Kit' },
+  { id: 'par', label: 'Par' },
+  { id: 'metro', label: 'Metro (m)' },
+]
+
+export const Catalogo: React.FC = () => {
+  const { empresaAtiva } = useAuth()
+
+  const [abaAtiva, setAbaAtiva] = useState<'servicos' | 'pecas' | 'kits'>('servicos')
+  const [busca, setBusca] = useState('')
+  const [categoriaFiltro, setCategoriaFiltro] = useState<string>('todas')
+  const [apenasAtivos, setApenasAtivos] = useState(false)
+  const [loading, setLoading] = useState(true)
+
+  // Dados
+  const [servicos, setServicos] = useState<ServicoCatalogo[]>([])
+  const [pecas, setPecas] = useState<PecaCatalogo[]>([])
+  const [kits, setKits] = useState<KitCatalogo[]>([])
+
+  // Modais de Criação / Edição
+  const [modalServicoOpen, setModalServicoOpen] = useState(false)
+  const [servicoEditando, setServicoEditando] = useState<ServicoCatalogo | null>(null)
+  const [servicoForm, setServicoForm] = useState({
+    nome: '',
+    descricao: '',
+    categoria: 'revisao' as CategoriaServico,
+    preco: '',
+    tempo_estimado_minutos: '60',
+    ativo: true,
+  })
+
+  const [modalPecaOpen, setModalPecaOpen] = useState(false)
+  const [pecaEditando, setPecaEditando] = useState<PecaCatalogo | null>(null)
+  const [pecaForm, setPecaForm] = useState({
+    nome: '',
+    codigo: '',
+    descricao: '',
+    fabricante: '',
+    unidade: 'un' as UnidadePeca,
+    preco: '',
+    estoque: '0',
+    ativo: true,
+  })
+
+  const [modalKitOpen, setModalKitOpen] = useState(false)
+  const [kitEditando, setKitEditando] = useState<KitCatalogo | null>(null)
+  const [kitForm, setKitForm] = useState({
+    nome: '',
+    descricao: '',
+    categoria: 'revisao',
+    desconto_percentual: '0',
+    ativo: true,
+    itens_servicos: [] as KitItemServico[],
+    itens_pecas: [] as KitItemPeca[],
+  })
+
+  // Exclusão
+  const [itemParaExcluir, setItemParaExcluir] = useState<{
+    tipo: 'servico' | 'peca' | 'kit'
+    id: string
+    nome: string
+  } | null>(null)
+
+  const carregarDados = async () => {
+    if (!empresaAtiva) return
+    setLoading(true)
+    try {
+      const [s, p, k] = await Promise.all([
+        catalogoService.listarServicos(empresaAtiva.id),
+        catalogoService.listarPecas(empresaAtiva.id),
+        catalogoService.listarKits(empresaAtiva.id),
+      ])
+      setServicos(s)
+      setPecas(p)
+      setKits(k)
+    } catch (err) {
+      console.error('Erro ao carregar catálogo:', err)
+      toast.error('Erro ao carregar dados do catálogo.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    carregarDados()
+  }, [empresaAtiva])
+
+  // ===================== CRUD SERVIÇOS =====================
+  const handleNovoServico = () => {
+    setServicoEditando(null)
+    setServicoForm({
+      nome: '',
+      descricao: '',
+      categoria: 'revisao',
+      preco: '',
+      tempo_estimado_minutos: '60',
+      ativo: true,
+    })
+    setModalServicoOpen(true)
+  }
+
+  const handleEditarServico = (item: ServicoCatalogo) => {
+    setServicoEditando(item)
+    setServicoForm({
+      nome: item.nome,
+      descricao: item.descricao || '',
+      categoria: item.categoria,
+      preco: item.preco.toString(),
+      tempo_estimado_minutos: (item.tempo_estimado_minutos || 0).toString(),
+      ativo: item.ativo !== false,
+    })
+    setModalServicoOpen(true)
+  }
+
+  const handleSalvarServico = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!empresaAtiva) return
+    const nome = servicoForm.nome.trim()
+    const preco = parseFloat(servicoForm.preco.replace(',', '.'))
+    const tempo = parseInt(servicoForm.tempo_estimado_minutos, 10) || 0
+
+    if (!nome) {
+      toast.error('Informe o nome do serviço.')
+      return
+    }
+    if (isNaN(preco) || preco < 0) {
+      toast.error('Informe um preço válido.')
+      return
+    }
+
+    try {
+      if (servicoEditando) {
+        const atualizado = await catalogoService.atualizarServico(servicoEditando.id, {
+          nome,
+          descricao: servicoForm.descricao.trim(),
+          categoria: servicoForm.categoria,
+          preco,
+          tempo_estimado_minutos: tempo,
+          ativo: servicoForm.ativo,
+        })
+        setServicos((prev) => prev.map((s) => (s.id === atualizado.id ? atualizado : s)))
+        toast.success('Serviço atualizado com sucesso!')
+      } else {
+        const novo = await catalogoService.criarServico({
+          nome,
+          descricao: servicoForm.descricao.trim(),
+          categoria: servicoForm.categoria,
+          preco,
+          tempo_estimado_minutos: tempo,
+          ativo: servicoForm.ativo,
+          empresa_id: empresaAtiva.id,
+        })
+        setServicos((prev) => [...prev, novo])
+        toast.success('Serviço adicionado ao catálogo!')
+      }
+      setModalServicoOpen(false)
+    } catch (err) {
+      toast.error('Erro ao salvar serviço.')
+    }
+  }
+
+  // ===================== CRUD PEÇAS =====================
+  const handleNovaPeca = () => {
+    setPecaEditando(null)
+    setPecaForm({
+      nome: '',
+      codigo: '',
+      descricao: '',
+      fabricante: '',
+      unidade: 'un',
+      preco: '',
+      estoque: '0',
+      ativo: true,
+    })
+    setModalPecaOpen(true)
+  }
+
+  const handleEditarPeca = (item: PecaCatalogo) => {
+    setPecaEditando(item)
+    setPecaForm({
+      nome: item.nome,
+      codigo: item.codigo || '',
+      descricao: item.descricao || '',
+      fabricante: item.fabricante || '',
+      unidade: item.unidade,
+      preco: item.preco.toString(),
+      estoque: (item.estoque || 0).toString(),
+      ativo: item.ativo !== false,
+    })
+    setModalPecaOpen(true)
+  }
+
+  const handleSalvarPeca = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!empresaAtiva) return
+    const nome = pecaForm.nome.trim()
+    const preco = parseFloat(pecaForm.preco.replace(',', '.'))
+    const estoque = parseFloat(pecaForm.estoque.replace(',', '.')) || 0
+
+    if (!nome) {
+      toast.error('Informe o nome da peça.')
+      return
+    }
+    if (isNaN(preco) || preco < 0) {
+      toast.error('Informe um preço de venda válido.')
+      return
+    }
+
+    try {
+      if (pecaEditando) {
+        const atualizada = await catalogoService.atualizarPeca(pecaEditando.id, {
+          nome,
+          codigo: pecaForm.codigo.trim(),
+          descricao: pecaForm.descricao.trim(),
+          fabricante: pecaForm.fabricante.trim(),
+          unidade: pecaForm.unidade,
+          preco,
+          estoque,
+          ativo: pecaForm.ativo,
+        })
+        setPecas((prev) => prev.map((p) => (p.id === atualizada.id ? atualizada : p)))
+        toast.success('Peça atualizada com sucesso!')
+      } else {
+        const nova = await catalogoService.criarPeca({
+          nome,
+          codigo: pecaForm.codigo.trim(),
+          descricao: pecaForm.descricao.trim(),
+          fabricante: pecaForm.fabricante.trim(),
+          unidade: pecaForm.unidade,
+          preco,
+          estoque,
+          ativo: pecaForm.ativo,
+          empresa_id: empresaAtiva.id,
+        })
+        setPecas((prev) => [...prev, nova])
+        toast.success('Peça adicionada ao catálogo!')
+      }
+      setModalPecaOpen(false)
+    } catch (err) {
+      toast.error('Erro ao salvar peça.')
+    }
+  }
+
+  // ===================== CRUD KITS =====================
+  const handleNovoKit = () => {
+    setKitEditando(null)
+    setKitForm({
+      nome: '',
+      descricao: '',
+      categoria: 'revisao',
+      desconto_percentual: '0',
+      ativo: true,
+      itens_servicos: [],
+      itens_pecas: [],
+    })
+    setModalKitOpen(true)
+  }
+
+  const handleEditarKit = (item: KitCatalogo) => {
+    setKitEditando(item)
+    setKitForm({
+      nome: item.nome,
+      descricao: item.descricao || '',
+      categoria: item.categoria || 'revisao',
+      desconto_percentual: (item.desconto_percentual || 0).toString(),
+      ativo: item.ativo !== false,
+      itens_servicos: item.itens_servicos || [],
+      itens_pecas: item.itens_pecas || [],
+    })
+    setModalKitOpen(true)
+  }
+
+  // Cálculos do Kit em edição
+  const subtotalKitServicos = useMemo(() => {
+    return kitForm.itens_servicos.reduce(
+      (acc, it) => acc + (it.preco || 0) * (it.quantidade || 1),
+      0,
+    )
+  }, [kitForm.itens_servicos])
+
+  const subtotalKitPecas = useMemo(() => {
+    return kitForm.itens_pecas.reduce((acc, it) => acc + (it.preco || 0) * (it.quantidade || 1), 0)
+  }, [kitForm.itens_pecas])
+
+  const subtotalBrutoKit = subtotalKitServicos + subtotalKitPecas
+  const percDescontoKit = parseFloat(kitForm.desconto_percentual.replace(',', '.')) || 0
+  const totalCalculadoKit = Math.max(
+    0,
+    Math.round(subtotalBrutoKit * (1 - percDescontoKit / 100) * 100) / 100,
+  )
+
+  const handleAdicionarServicoAoKit = (servicoId: string) => {
+    const s = servicos.find((item) => item.id === servicoId)
+    if (!s) return
+    setKitForm((prev) => {
+      const existe = prev.itens_servicos.find((it) => it.servico_id === s.id)
+      if (existe) {
+        return {
+          ...prev,
+          itens_servicos: prev.itens_servicos.map((it) =>
+            it.servico_id === s.id ? { ...it, quantidade: (it.quantidade || 1) + 1 } : it,
+          ),
+        }
+      }
+      return {
+        ...prev,
+        itens_servicos: [
+          ...prev.itens_servicos,
+          { servico_id: s.id, nome: s.nome, preco: s.preco, quantidade: 1 },
+        ],
+      }
+    })
+  }
+
+  const handleRemoverServicoDoKit = (index: number) => {
+    setKitForm((prev) => ({
+      ...prev,
+      itens_servicos: prev.itens_servicos.filter((_, idx) => idx !== index),
+    }))
+  }
+
+  const handleAdicionarPecaAoKit = (pecaId: string) => {
+    const p = pecas.find((item) => item.id === pecaId)
+    if (!p) return
+    setKitForm((prev) => {
+      const existe = prev.itens_pecas.find((it) => it.peca_id === p.id)
+      if (existe) {
+        return {
+          ...prev,
+          itens_pecas: prev.itens_pecas.map((it) =>
+            it.peca_id === p.id ? { ...it, quantidade: (it.quantidade || 1) + 1 } : it,
+          ),
+        }
+      }
+      return {
+        ...prev,
+        itens_pecas: [
+          ...prev.itens_pecas,
+          { peca_id: p.id, nome: p.nome, preco: p.preco, quantidade: 1 },
+        ],
+      }
+    })
+  }
+
+  const handleRemoverPecaDoKit = (index: number) => {
+    setKitForm((prev) => ({
+      ...prev,
+      itens_pecas: prev.itens_pecas.filter((_, idx) => idx !== index),
+    }))
+  }
+
+  const handleSalvarKit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!empresaAtiva) return
+    const nome = kitForm.nome.trim()
+    if (!nome) {
+      toast.error('Informe o nome do kit.')
+      return
+    }
+    if (kitForm.itens_servicos.length === 0 && kitForm.itens_pecas.length === 0) {
+      toast.error('Adicione ao menos um serviço ou uma peça ao kit.')
+      return
+    }
+
+    try {
+      if (kitEditando) {
+        const atualizado = await catalogoService.atualizarKit(kitEditando.id, {
+          nome,
+          descricao: kitForm.descricao.trim(),
+          categoria: kitForm.categoria,
+          desconto_percentual: percDescontoKit,
+          preco_total: totalCalculadoKit,
+          ativo: kitForm.ativo,
+          itens_servicos: kitForm.itens_servicos,
+          itens_pecas: kitForm.itens_pecas,
+        })
+        setKits((prev) => prev.map((k) => (k.id === atualizado.id ? atualizado : k)))
+        toast.success('Kit atualizado com sucesso!')
+      } else {
+        const novo = await catalogoService.criarKit({
+          nome,
+          descricao: kitForm.descricao.trim(),
+          categoria: kitForm.categoria,
+          desconto_percentual: percDescontoKit,
+          preco_total: totalCalculadoKit,
+          ativo: kitForm.ativo,
+          itens_servicos: kitForm.itens_servicos,
+          itens_pecas: kitForm.itens_pecas,
+          empresa_id: empresaAtiva.id,
+        })
+        setKits((prev) => [...prev, novo])
+        toast.success('Kit criado com sucesso!')
+      }
+      setModalKitOpen(false)
+    } catch (err) {
+      toast.error('Erro ao salvar kit.')
+    }
+  }
+
+  // ===================== EXCLUSÃO =====================
+  const handleConfirmarExclusao = async () => {
+    if (!itemParaExcluir) return
+    try {
+      if (itemParaExcluir.tipo === 'servico') {
+        await catalogoService.excluirServico(itemParaExcluir.id)
+        setServicos((prev) => prev.filter((s) => s.id !== itemParaExcluir.id))
+        toast.success('Serviço excluído do catálogo.')
+      } else if (itemParaExcluir.tipo === 'peca') {
+        await catalogoService.excluirPeca(itemParaExcluir.id)
+        setPecas((prev) => prev.filter((p) => p.id !== itemParaExcluir.id))
+        toast.success('Peça excluída do catálogo.')
+      } else if (itemParaExcluir.tipo === 'kit') {
+        await catalogoService.excluirKit(itemParaExcluir.id)
+        setKits((prev) => prev.filter((k) => k.id !== itemParaExcluir.id))
+        toast.success('Kit excluído do catálogo.')
+      }
+    } catch (err) {
+      toast.error('Erro ao excluir item.')
+    } finally {
+      setItemParaExcluir(null)
+    }
+  }
+
+  // ===================== FILTROS =====================
+  const servicosFiltrados = useMemo(() => {
+    return servicos.filter((s) => {
+      if (apenasAtivos && !s.ativo) return false
+      if (categoriaFiltro !== 'todas' && s.categoria !== categoriaFiltro) return false
+      if (busca.trim()) {
+        const q = busca.toLowerCase()
+        const matchNome = s.nome.toLowerCase().includes(q)
+        const matchDesc = (s.descricao || '').toLowerCase().includes(q)
+        if (!matchNome && !matchDesc) return false
+      }
+      return true
+    })
+  }, [servicos, busca, categoriaFiltro, apenasAtivos])
+
+  const pecasFiltradas = useMemo(() => {
+    return pecas.filter((p) => {
+      if (apenasAtivos && !p.ativo) return false
+      if (busca.trim()) {
+        const q = busca.toLowerCase()
+        const matchNome = p.nome.toLowerCase().includes(q)
+        const matchCod = (p.codigo || '').toLowerCase().includes(q)
+        const matchFab = (p.fabricante || '').toLowerCase().includes(q)
+        if (!matchNome && !matchCod && !matchFab) return false
+      }
+      return true
+    })
+  }, [pecas, busca, apenasAtivos])
+
+  const kitsFiltrados = useMemo(() => {
+    return kits.filter((k) => {
+      if (apenasAtivos && !k.ativo) return false
+      if (busca.trim()) {
+        const q = busca.toLowerCase()
+        const matchNome = k.nome.toLowerCase().includes(q)
+        const matchDesc = (k.descricao || '').toLowerCase().includes(q)
+        if (!matchNome && !matchDesc) return false
+      }
+      return true
+    })
+  }, [kits, busca, apenasAtivos])
+
+  return (
+    <div className="space-y-6 animate-fade-in pb-16">
+      {/* Top Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
+            <BookOpen className="w-7 h-7 text-[#FA1630]" />
+            Cardápio de Serviços & Peças (Catálogo)
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Cadastre sua tabela de mão de obra padrão, peças frequentes e kits prontos para orçar em
+            segundos.
+          </p>
+        </div>
+
+        <div>
+          {abaAtiva === 'servicos' && (
+            <Button
+              onClick={handleNovoServico}
+              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Novo Serviço
+            </Button>
+          )}
+          {abaAtiva === 'pecas' && (
+            <Button
+              onClick={handleNovaPeca}
+              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Nova Peça
+            </Button>
+          )}
+          {abaAtiva === 'kits' && (
+            <Button
+              onClick={handleNovoKit}
+              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Montar Novo Kit
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Navegação entre Abas */}
+      <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-3 pt-2">
+        <button
+          onClick={() => {
+            setAbaAtiva('servicos')
+            setCategoriaFiltro('todas')
+          }}
+          className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            abaAtiva === 'servicos'
+              ? 'border-[#FA1630] text-[#FA1630]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Wrench className="w-4 h-4" />
+          <span>Serviços / Mão de Obra</span>
+          <span className="ml-1.5 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700 font-semibold">
+            {servicos.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            setAbaAtiva('pecas')
+            setCategoriaFiltro('todas')
+          }}
+          className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            abaAtiva === 'pecas'
+              ? 'border-[#FA1630] text-[#FA1630]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Package className="w-4 h-4" />
+          <span>Peças & Insumos</span>
+          <span className="ml-1.5 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700 font-semibold">
+            {pecas.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            setAbaAtiva('kits')
+            setCategoriaFiltro('todas')
+          }}
+          className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            abaAtiva === 'kits'
+              ? 'border-[#FA1630] text-[#FA1630]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Kits de Serviços & Peças</span>
+          <span className="ml-1.5 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700 font-semibold">
+            {kits.length}
+          </span>
+        </button>
+      </div>
+
+      {/* Barra de Busca e Filtros */}
+      <div className="bg-white p-4 rounded-b-2xl border border-t-0 border-[#E3E8EF] shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+        <div className="relative w-full md:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <Input
+            placeholder={
+              abaAtiva === 'servicos'
+                ? 'Buscar por serviço...'
+                : abaAtiva === 'pecas'
+                  ? 'Buscar por peça, código ou marca...'
+                  : 'Buscar por nome do kit...'
+            }
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="pl-9 text-xs border-slate-200 rounded-xl"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
+          {abaAtiva === 'servicos' && (
+            <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-1 sm:pb-0">
+              <button
+                onClick={() => setCategoriaFiltro('todas')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  categoriaFiltro === 'todas'
+                    ? 'bg-[#1B2430] text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                Todas
+              </button>
+              {CATEGORIAS_SERVICO.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setCategoriaFiltro(c.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                    categoriaFiltro === c.id
+                      ? 'bg-[#1B2430] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            onClick={() => setApenasAtivos(!apenasAtivos)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              apenasAtivos
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                : 'bg-slate-50 text-slate-600 border-slate-200'
+            }`}
+          >
+            {apenasAtivos ? '✓ Apenas Ativos' : 'Todos os itens'}
+          </button>
+        </div>
+      </div>
+
+      {/* Conteúdo: Tabela da Aba 1 (SERVIÇOS) */}
+      {abaAtiva === 'servicos' && (
+        <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
+          {loading ? (
+            <div className="p-12 text-center text-sm text-slate-400">
+              Carregando serviços do catálogo...
+            </div>
+          ) : servicosFiltrados.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-500">
+              Nenhum serviço encontrado no catálogo.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
+                  <tr>
+                    <th className="py-3 px-4">Serviço / Mão de Obra</th>
+                    <th className="py-3 px-4">Categoria</th>
+                    <th className="py-3 px-4 text-center">Tempo Est.</th>
+                    <th className="py-3 px-4 text-right">Preço Sugerido</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8EF]">
+                  {servicosFiltrados.map((s) => {
+                    const catLabel =
+                      CATEGORIAS_SERVICO.find((c) => c.id === s.categoria)?.label || s.categoria
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 text-sm">{s.nome}</div>
+                          {s.descricao && (
+                            <div className="text-xs text-slate-500 line-clamp-1 max-w-md">
+                              {s.descricao}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                            {catLabel}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center text-xs text-slate-600">
+                          {s.tempo_estimado_minutos ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-slate-400" />
+                              {s.tempo_estimado_minutos} min
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-extrabold text-slate-900">
+                          {formatCurrency(s.preco)}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              s.ativo !== false
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {s.ativo !== false ? 'Ativo' : 'Inativo'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleEditarServico(s)}
+                              title="Editar"
+                              className="h-8 w-8 p-0 text-slate-600 hover:text-slate-900"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setItemParaExcluir({ tipo: 'servico', id: s.id, nome: s.nome })
+                              }
+                              title="Excluir"
+                              className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Conteúdo: Tabela da Aba 2 (PEÇAS) */}
+      {abaAtiva === 'pecas' && (
+        <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
+          {loading ? (
+            <div className="p-12 text-center text-sm text-slate-400">
+              Carregando peças do catálogo...
+            </div>
+          ) : pecasFiltradas.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-500">
+              Nenhuma peça encontrada no catálogo.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
+                  <tr>
+                    <th className="py-3 px-4">Peça / Insumo</th>
+                    <th className="py-3 px-4">Código / Fabricante</th>
+                    <th className="py-3 px-4 text-center">Unidade</th>
+                    <th className="py-3 px-4 text-center">Estoque</th>
+                    <th className="py-3 px-4 text-right">Preço Unitário</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8EF]">
+                  {pecasFiltradas.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900 text-sm">{p.nome}</div>
+                        {p.descricao && (
+                          <div className="text-xs text-slate-500 line-clamp-1 max-w-md">
+                            {p.descricao}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">
+                        {p.codigo && (
+                          <span className="font-mono font-bold text-slate-700 block">
+                            {p.codigo}
+                          </span>
+                        )}
+                        {p.fabricante && <span className="text-slate-400">{p.fabricante}</span>}
+                        {!p.codigo && !p.fabricante && '-'}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="px-2 py-0.5 rounded text-xs bg-slate-100 font-semibold text-slate-700 uppercase">
+                          {p.unidade}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center text-xs font-semibold text-slate-700">
+                        {p.estoque !== undefined ? p.estoque : '-'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-extrabold text-slate-900">
+                        {formatCurrency(p.preco)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            p.ativo !== false
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {p.ativo !== false ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleEditarPeca(p)}
+                            title="Editar"
+                            className="h-8 w-8 p-0 text-slate-600 hover:text-slate-900"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setItemParaExcluir({ tipo: 'peca', id: p.id, nome: p.nome })
+                            }
+                            title="Excluir"
+                            className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Conteúdo: Lista da Aba 3 (KITS) */}
+      {abaAtiva === 'kits' && (
+        <div className="space-y-4">
+          {loading ? (
+            <div className="p-12 text-center text-sm text-slate-400 bg-white rounded-2xl border">
+              Carregando kits do catálogo...
+            </div>
+          ) : kitsFiltrados.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-500 bg-white rounded-2xl border">
+              Nenhum kit cadastrado no catálogo.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {kitsFiltrados.map((k) => {
+                const totalServ = (k.itens_servicos || []).reduce(
+                  (acc, s) => acc + (s.preco || 0) * (s.quantidade || 1),
+                  0,
+                )
+                const totalPec = (k.itens_pecas || []).reduce(
+                  (acc, p) => acc + (p.preco || 0) * (p.quantidade || 1),
+                  0,
+                )
+                const totalBruto = totalServ + totalPec
+
+                return (
+                  <div
+                    key={k.id}
+                    className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm p-5 flex flex-col justify-between hover:border-slate-300 transition-all"
+                  >
+                    <div>
+                      {/* Top Kit info */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-bold text-slate-900 text-base">{k.nome}</h3>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                k.ativo !== false
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {k.ativo !== false ? 'Ativo' : 'Inativo'}
+                            </span>
+                          </div>
+                          {k.descricao && (
+                            <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                              {k.descricao}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          {k.desconto_percentual && k.desconto_percentual > 0 ? (
+                            <div className="space-y-0.5">
+                              <span className="text-xs text-slate-400 line-through block">
+                                {formatCurrency(totalBruto)}
+                              </span>
+                              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
+                                -{k.desconto_percentual}% OFF
+                              </span>
+                              <div className="text-lg font-extrabold text-[#FA1630]">
+                                {formatCurrency(k.preco_total)}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-lg font-extrabold text-slate-900">
+                              {formatCurrency(k.preco_total || totalBruto)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Lista de itens do kit */}
+                      <div className="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                        {k.itens_servicos && k.itens_servicos.length > 0 && (
+                          <div>
+                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                              Serviços Inclusos ({k.itens_servicos.length})
+                            </span>
+                            <div className="space-y-1">
+                              {k.itens_servicos.map((s, idx) => (
+                                <div
+                                  key={idx}
+                                  className="flex items-center justify-between text-xs text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-lg"
+                                >
+                                  <span className="font-medium">
+                                    {s.quantidade > 1 ? `${s.quantidade}x ` : ''}
+                                    {s.nome}
+                                  </span>
+                                  <span className="font-semibold text-slate-900">
+                                    {formatCurrency((s.preco || 0) * (s.quantidade || 1))}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {k.itens_pecas && k.itens_pecas.length > 0 && (
+                          <div>
+                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                              Peças Inclusas ({k.itens_pecas.length})
+                            </span>
+                            <div className="space-y-1">
+                              {k.itens_pecas.map((p, idx) => (
+                                <div
+                                  key={idx}
+                                  className="flex items-center justify-between text-xs text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-lg"
+                                >
+                                  <span className="font-medium">
+                                    {p.quantidade > 1 ? `${p.quantidade}x ` : ''}
+                                    {p.nome}
+                                  </span>
+                                  <span className="font-semibold text-slate-900">
+                                    {formatCurrency((p.preco || 0) * (p.quantidade || 1))}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Footer card */}
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-xs text-slate-400">
+                        Composição: {k.itens_servicos?.length || 0} serviço(s) +{' '}
+                        {k.itens_pecas?.length || 0} peça(s)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleEditarKit(k)}
+                          className="h-8 text-xs font-semibold text-slate-700 hover:text-slate-900"
+                        >
+                          <Edit2 className="w-3.5 h-3.5 mr-1" />
+                          Editar Kit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setItemParaExcluir({ tipo: 'kit', id: k.id, nome: k.nome })
+                          }
+                          className="h-8 text-xs text-red-500 hover:text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================== MODAL SERVIÇO ===================== */}
+      <Dialog open={modalServicoOpen} onOpenChange={setModalServicoOpen}>
+        <DialogContent className="max-w-md bg-white rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900">
+              {servicoEditando ? 'Editar Serviço' : 'Novo Serviço no Catálogo'}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSalvarServico} className="space-y-4 pt-2">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Nome do Serviço *</Label>
+              <Input
+                placeholder="Ex: Troca de Óleo e Filtros"
+                value={servicoForm.nome}
+                onChange={(e) => setServicoForm({ ...servicoForm, nome: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Categoria *</Label>
+                <select
+                  value={servicoForm.categoria}
+                  onChange={(e) =>
+                    setServicoForm({
+                      ...servicoForm,
+                      categoria: e.target.value as CategoriaServico,
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                >
+                  {CATEGORIAS_SERVICO.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Preço Mão de Obra (R$) *
+                </Label>
+                <Input
+                  placeholder="120,00"
+                  value={servicoForm.preco}
+                  onChange={(e) => setServicoForm({ ...servicoForm, preco: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 items-center">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Tempo Estimado (min)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  placeholder="45"
+                  value={servicoForm.tempo_estimado_minutos}
+                  onChange={(e) =>
+                    setServicoForm({ ...servicoForm, tempo_estimado_minutos: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="pt-5 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="servico_ativo"
+                  checked={servicoForm.ativo}
+                  onChange={(e) => setServicoForm({ ...servicoForm, ativo: e.target.checked })}
+                  className="w-4 h-4 rounded text-[#FA1630] focus:ring-[#FA1630]"
+                />
+                <Label
+                  htmlFor="servico_ativo"
+                  className="text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Disponível no catálogo (Ativo)
+                </Label>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Descrição Detalhada</Label>
+              <Textarea
+                placeholder="Detalhes sobre o procedimento ou peças inclusas na mão de obra..."
+                value={servicoForm.descricao}
+                onChange={(e) => setServicoForm({ ...servicoForm, descricao: e.target.value })}
+                rows={3}
+                className="text-xs"
+              />
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setModalServicoOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs"
+              >
+                Salvar Serviço
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL PEÇA ===================== */}
+      <Dialog open={modalPecaOpen} onOpenChange={setModalPecaOpen}>
+        <DialogContent className="max-w-md bg-white rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900">
+              {pecaEditando ? 'Editar Peça' : 'Nova Peça / Insumo no Catálogo'}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSalvarPeca} className="space-y-4 pt-2">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Nome da Peça *</Label>
+              <Input
+                placeholder="Ex: Óleo 5W30 Sintético 1L"
+                value={pecaForm.nome}
+                onChange={(e) => setPecaForm({ ...pecaForm, nome: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Código / SKU</Label>
+                <Input
+                  placeholder="Ex: LUB-5W30"
+                  value={pecaForm.codigo}
+                  onChange={(e) => setPecaForm({ ...pecaForm, codigo: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Fabricante / Marca</Label>
+                <Input
+                  placeholder="Ex: Bosch, Mann, Mobil"
+                  value={pecaForm.fabricante}
+                  onChange={(e) => setPecaForm({ ...pecaForm, fabricante: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Unidade *</Label>
+                <select
+                  value={pecaForm.unidade}
+                  onChange={(e) =>
+                    setPecaForm({ ...pecaForm, unidade: e.target.value as UnidadePeca })
+                  }
+                  className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                >
+                  {UNIDADES_PECA.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Preço Venda (R$) *</Label>
+                <Input
+                  placeholder="55,00"
+                  value={pecaForm.preco}
+                  onChange={(e) => setPecaForm({ ...pecaForm, preco: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Estoque</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  placeholder="10"
+                  value={pecaForm.estoque}
+                  onChange={(e) => setPecaForm({ ...pecaForm, estoque: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="checkbox"
+                id="peca_ativo"
+                checked={pecaForm.ativo}
+                onChange={(e) => setPecaForm({ ...pecaForm, ativo: e.target.checked })}
+                className="w-4 h-4 rounded text-[#FA1630] focus:ring-[#FA1630]"
+              />
+              <Label
+                htmlFor="peca_ativo"
+                className="text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Disponível no catálogo (Ativo)
+              </Label>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Descrição / Aplicação</Label>
+              <Textarea
+                placeholder="Aplicações de motores, especificações técnicas..."
+                value={pecaForm.descricao}
+                onChange={(e) => setPecaForm({ ...pecaForm, descricao: e.target.value })}
+                rows={3}
+                className="text-xs"
+              />
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setModalPecaOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs"
+              >
+                Salvar Peça
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL KIT (MONTAGEM VISUAL) ===================== */}
+      <Dialog open={modalKitOpen} onOpenChange={setModalKitOpen}>
+        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900">
+              {kitEditando ? 'Editar Kit de Serviços & Peças' : 'Montar Novo Kit / Pacote'}
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleSalvarKit} className="space-y-5 pt-2">
+            {/* Dados básicos */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Nome do Kit / Pacote *
+                </Label>
+                <Input
+                  placeholder="Ex: Revisão 10.000 km, Freio Dianteiro Completo"
+                  value={kitForm.nome}
+                  onChange={(e) => setKitForm({ ...kitForm, nome: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Categoria</Label>
+                  <select
+                    value={kitForm.categoria}
+                    onChange={(e) => setKitForm({ ...kitForm, categoria: e.target.value })}
+                    className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                  >
+                    <option value="revisao">Revisão</option>
+                    <option value="freios">Freios</option>
+                    <option value="suspensao">Suspensão</option>
+                    <option value="motor">Motor</option>
+                    <option value="preventiva">Preventiva</option>
+                    <option value="outros">Outros</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Desconto Kit (%)</Label>
+                  <div className="relative">
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      placeholder="0"
+                      value={kitForm.desconto_percentual}
+                      onChange={(e) =>
+                        setKitForm({ ...kitForm, desconto_percentual: e.target.value })
+                      }
+                      className="pr-7 text-xs"
+                    />
+                    <Percent className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-3" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Descrição do Pacote</Label>
+              <Input
+                placeholder="Ex: Troca de óleo sintético com filtros de motor e ar condicionado + alinhamento 3D..."
+                value={kitForm.descricao}
+                onChange={(e) => setKitForm({ ...kitForm, descricao: e.target.value })}
+                className="text-xs"
+              />
+            </div>
+
+            {/* MONTAGEM VISUAL: Selecionar do catálogo */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              {/* Coluna Serviços */}
+              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Wrench className="w-3.5 h-3.5 text-[#FA1630]" />
+                    Mão de Obra no Kit
+                  </span>
+                  <span className="text-xs font-bold text-slate-600">
+                    Subtotal: {formatCurrency(subtotalKitServicos)}
+                  </span>
+                </div>
+
+                {/* Seletor rápido de serviço */}
+                <div className="space-y-1">
+                  <select
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAdicionarServicoAoKit(e.target.value)
+                        e.target.value = ''
+                      }
+                    }}
+                    defaultValue=""
+                    className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="" disabled>
+                      + Incluir serviço do catálogo...
+                    </option>
+                    {servicos
+                      .filter((s) => s.ativo !== false)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.nome} — {formatCurrency(s.preco)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Lista de serviços adicionados */}
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {kitForm.itens_servicos.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-slate-400">
+                      Nenhum serviço adicionado ao kit ainda.
+                    </div>
+                  ) : (
+                    kitForm.itens_servicos.map((it, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between bg-white p-2 rounded-lg border border-slate-200 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 pr-2">
+                          <span className="font-semibold text-slate-800 block truncate">
+                            {it.nome}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {formatCurrency(it.preco)} cada
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min="1"
+                            value={it.quantidade}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10) || 1
+                              setKitForm((prev) => ({
+                                ...prev,
+                                itens_servicos: prev.itens_servicos.map((s, i) =>
+                                  i === idx ? { ...s, quantidade: val } : s,
+                                ),
+                              }))
+                            }}
+                            className="w-12 h-7 px-1.5 text-center text-xs border rounded"
+                          />
+                          <span className="font-bold text-slate-900 w-16 text-right">
+                            {formatCurrency((it.preco || 0) * (it.quantidade || 1))}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoverServicoDoKit(idx)}
+                            className="text-red-500 hover:text-red-700 p-1"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Coluna Peças */}
+              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-[#FA1630]" />
+                    Peças & Insumos no Kit
+                  </span>
+                  <span className="text-xs font-bold text-slate-600">
+                    Subtotal: {formatCurrency(subtotalKitPecas)}
+                  </span>
+                </div>
+
+                {/* Seletor rápido de peças */}
+                <div className="space-y-1">
+                  <select
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAdicionarPecaAoKit(e.target.value)
+                        e.target.value = ''
+                      }
+                    }}
+                    defaultValue=""
+                    className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="" disabled>
+                      + Incluir peça do catálogo...
+                    </option>
+                    {pecas
+                      .filter((p) => p.ativo !== false)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome} — {formatCurrency(p.preco)} ({p.unidade})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Lista de peças adicionadas */}
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {kitForm.itens_pecas.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-slate-400">
+                      Nenhuma peça adicionada ao kit ainda.
+                    </div>
+                  ) : (
+                    kitForm.itens_pecas.map((it, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between bg-white p-2 rounded-lg border border-slate-200 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 pr-2">
+                          <span className="font-semibold text-slate-800 block truncate">
+                            {it.nome}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {formatCurrency(it.preco)} cada
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min="1"
+                            value={it.quantidade}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10) || 1
+                              setKitForm((prev) => ({
+                                ...prev,
+                                itens_pecas: prev.itens_pecas.map((p, i) =>
+                                  i === idx ? { ...p, quantidade: val } : p,
+                                ),
+                              }))
+                            }}
+                            className="w-12 h-7 px-1.5 text-center text-xs border rounded"
+                          />
+                          <span className="font-bold text-slate-900 w-16 text-right">
+                            {formatCurrency((it.preco || 0) * (it.quantidade || 1))}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoverPecaDoKit(idx)}
+                            className="text-red-500 hover:text-red-700 p-1"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Painel de Fechamento / Preço Final */}
+            <div className="bg-[#1B2430] text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs text-slate-300">
+                <div>
+                  Soma dos Itens Avulsos: <strong>{formatCurrency(subtotalBrutoKit)}</strong>
+                </div>
+                {percDescontoKit > 0 && (
+                  <div className="text-emerald-400 font-semibold">
+                    Economia do Cliente: {percDescontoKit}% (
+                    {formatCurrency(subtotalBrutoKit - totalCalculadoKit)})
+                  </div>
+                )}
+              </div>
+
+              <div className="text-right">
+                <span className="text-xs text-slate-400 block font-semibold">
+                  Preço Final Promocional do Kit
+                </span>
+                <span className="text-2xl font-extrabold text-[#FA1630]">
+                  {formatCurrency(totalCalculadoKit)}
+                </span>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setModalKitOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-6"
+              >
+                Salvar Kit no Catálogo
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL DE CONFIRMAÇÃO DE EXCLUSÃO ===================== */}
+      <AlertDialog
+        open={!!itemParaExcluir}
+        onOpenChange={(open) => !open && setItemParaExcluir(null)}
+      >
+        <AlertDialogContent className="bg-white rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-slate-900 font-bold">
+              Confirmar Exclusão
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-600 text-xs">
+              Tem certeza que deseja remover "<strong>{itemParaExcluir?.nome}</strong>" do catálogo?
+              Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="text-xs">Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmarExclusao}
+              className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs"
+            >
+              Sim, Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+export default Catalogo

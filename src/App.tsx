@@ -10,6 +10,7 @@ import Recepcao from './pages/Recepcao'
 import Oficina from './pages/Oficina'
 import Orcamentos from './pages/Orcamentos'
 import Clientes from './pages/Clientes'
+import Catalogo from './pages/Catalogo'
 import AprovacaoPublica from './pages/AprovacaoPublica'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
@@ -34,6 +35,7 @@ const App = () => (
             <Route path="/recepcao" element={<Recepcao />} />
             <Route path="/oficina" element={<Oficina />} />
             <Route path="/orcamentos" element={<Orcamentos />} />
+            <Route path="/catalogo" element={<Catalogo />} />
             <Route path="/clientes" element={<Clientes />} />
           </Route>
 

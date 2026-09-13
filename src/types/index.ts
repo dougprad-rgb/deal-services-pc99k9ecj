@@ -108,3 +108,63 @@ export interface MensagemWhatsApp extends RecordModel {
   data?: string
   empresa_id?: string
 }
+
+export type CategoriaServico =
+  | 'revisao'
+  | 'freios'
+  | 'suspensao'
+  | 'motor'
+  | 'eletrica'
+  | 'ar_condicionado'
+  | 'estetica'
+  | 'outros'
+
+export interface ServicoCatalogo extends RecordModel {
+  nome: string
+  descricao?: string
+  categoria: CategoriaServico
+  preco: number
+  tempo_estimado_minutos?: number
+  ativo: boolean
+  empresa_id: string
+}
+
+export type UnidadePeca = 'un' | 'litro' | 'jg' | 'kit' | 'par' | 'metro'
+
+export interface PecaCatalogo extends RecordModel {
+  nome: string
+  codigo?: string
+  descricao?: string
+  fabricante?: string
+  unidade: UnidadePeca
+  preco: number
+  estoque?: number
+  ativo: boolean
+  empresa_id: string
+}
+
+export interface KitItemServico {
+  servico_id?: string
+  nome: string
+  preco: number
+  quantidade: number
+}
+
+export interface KitItemPeca {
+  peca_id?: string
+  nome: string
+  preco: number
+  quantidade: number
+}
+
+export interface KitCatalogo extends RecordModel {
+  nome: string
+  descricao?: string
+  categoria?: string
+  itens_servicos: KitItemServico[]
+  itens_pecas: KitItemPeca[]
+  desconto_percentual?: number
+  preco_total: number
+  ativo: boolean
+  empresa_id: string
+}

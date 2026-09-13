@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T21:56:10.983Z",
+  "generatedAt": "2026-09-13T22:41:02.636Z",
   "collections": [
     {
       "name": "users",
@@ -667,6 +667,266 @@
         }
       ],
       "indexes": ["CREATE INDEX idx_mensagens_ordem ON mensagens_whatsapp (ordem_id)"]
+    },
+    {
+      "name": "servicos_catalogo",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' || @request.query.public = '1'",
+        "view": "@request.auth.id != '' || @request.query.public = '1'",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "categoria",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "revisao",
+            "freios",
+            "suspensao",
+            "motor",
+            "eletrica",
+            "ar_condicionado",
+            "estetica",
+            "outros"
+          ]
+        },
+        {
+          "name": "preco",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tempo_estimado_minutos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_servicos_cat_empresa ON servicos_catalogo (empresa_id)",
+        "CREATE INDEX idx_servicos_cat_categoria ON servicos_catalogo (categoria)",
+        "CREATE INDEX idx_servicos_cat_ativo ON servicos_catalogo (ativo)"
+      ]
+    },
+    {
+      "name": "pecas_catalogo",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' || @request.query.public = '1'",
+        "view": "@request.auth.id != '' || @request.query.public = '1'",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fabricante",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "unidade",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["un", "litro", "jg", "kit", "par", "metro"]
+        },
+        {
+          "name": "preco",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "estoque",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_pecas_cat_empresa ON pecas_catalogo (empresa_id)",
+        "CREATE INDEX idx_pecas_cat_codigo ON pecas_catalogo (codigo)",
+        "CREATE INDEX idx_pecas_cat_ativo ON pecas_catalogo (ativo)"
+      ]
+    },
+    {
+      "name": "kits_catalogo",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' || @request.query.public = '1'",
+        "view": "@request.auth.id != '' || @request.query.public = '1'",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "categoria",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["revisao", "freios", "suspensao", "motor", "preventiva", "outros"]
+        },
+        {
+          "name": "itens_servicos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "itens_pecas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "desconto_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "preco_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_kits_cat_empresa ON kits_catalogo (empresa_id)",
+        "CREATE INDEX idx_kits_cat_ativo ON kits_catalogo (ativo)"
+      ]
     }
   ]
 }

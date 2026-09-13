@@ -2,7 +2,15 @@ import React, { useState, useEffect, useMemo } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
-import type { OrdemServico, OSStatus, PecaOS, ServicoOS, PlanoManutencao } from '@/types'
+import type {
+  OrdemServico,
+  OSStatus,
+  PecaOS,
+  ServicoOS,
+  PlanoManutencao,
+  KitCatalogo,
+} from '@/types'
+import { catalogoService } from '@/services/catalogo'
 import { formatCurrency, formatDate, getStatusBadgeInfo } from '@/lib/formatters'
 import {
   FileSpreadsheet,
@@ -18,7 +26,10 @@ import {
   FileText,
   AlertTriangle,
   RotateCcw,
+  BookOpen,
+  Layers,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -40,6 +51,7 @@ export const Orcamentos: React.FC = () => {
   const [servicos, setServicos] = useState<ServicoOS[]>([])
   const [pecas, setPecas] = useState<PecaOS[]>([])
   const [planos, setPlanos] = useState<PlanoManutencao[]>([])
+  const [kits, setKits] = useState<KitCatalogo[]>([])
   const [loadingDetalhes, setLoadingDetalhes] = useState(false)
 
   // Motivo de recusa modal
@@ -70,7 +82,7 @@ export const Orcamentos: React.FC = () => {
     carregarOrdens()
   })
 
-  // Carregar planos da empresa
+  // Carregar planos da empresa e kits do catálogo
   useEffect(() => {
     if (!empresaAtiva) return
     pb.collection('planos_manutencao')
@@ -78,6 +90,11 @@ export const Orcamentos: React.FC = () => {
         filter: `empresa_id = "${empresaAtiva.id}"`,
       })
       .then((records) => setPlanos(records))
+      .catch(() => {})
+
+    catalogoService
+      .listarKits(empresaAtiva.id, true)
+      .then((records) => setKits(records))
       .catch(() => {})
   }, [empresaAtiva])
 
@@ -213,6 +230,18 @@ export const Orcamentos: React.FC = () => {
           <p className="text-sm text-slate-500 mt-1">
             Gestão de propostas, envio via WhatsApp, controle de aprovação e impressão.
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link to="/catalogo">
+            <Button
+              variant="outline"
+              className="text-xs font-bold border-slate-300 hover:border-[#FA1630] hover:text-[#FA1630] bg-white h-9 rounded-xl"
+            >
+              <BookOpen className="w-3.5 h-3.5 mr-1.5 text-[#FA1630]" />
+              Ver Cardápio / Catálogo ({kits.length} Kits)
+            </Button>
+          </Link>
         </div>
       </div>
 

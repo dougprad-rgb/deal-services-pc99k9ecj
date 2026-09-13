@@ -3,7 +3,17 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
 import { offlineSync } from '@/services/offlineSync'
-import type { OrdemServico, OSStatus, PecaOS, ServicoOS, MidiaOS } from '@/types'
+import type {
+  OrdemServico,
+  OSStatus,
+  PecaOS,
+  ServicoOS,
+  MidiaOS,
+  ServicoCatalogo,
+  PecaCatalogo,
+  KitCatalogo,
+} from '@/types'
+import { catalogoService } from '@/services/catalogo'
 import { formatCurrency, formatPlaca } from '@/lib/formatters'
 import {
   Wrench,
@@ -21,6 +31,8 @@ import {
   ExternalLink,
   MessageCircle,
   FileCheck,
+  Layers,
+  BookOpen,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -90,6 +102,14 @@ export const Oficina: React.FC = () => {
   const [novaPecaQtd, setNovaPecaQtd] = useState('1')
   const [novaPecaValor, setNovaPecaValor] = useState('')
 
+  // Catálogo carregado para os seletores
+  const [catalogoServicos, setCatalogoServicos] = useState<ServicoCatalogo[]>([])
+  const [catalogoPecas, setCatalogoPecas] = useState<PecaCatalogo[]>([])
+  const [catalogoKits, setCatalogoKits] = useState<KitCatalogo[]>([])
+  const [modalKitAdicionarOpen, setModalKitAdicionarOpen] = useState(false)
+  const [kitVisualizando, setKitVisualizando] = useState<KitCatalogo | null>(null)
+  const [adicionandoKit, setAdicionandoKit] = useState(false)
+
   // Drag & drop state
   const [draggedOSId, setDraggedOSId] = useState<string | null>(null)
 
@@ -120,6 +140,19 @@ export const Oficina: React.FC = () => {
 
   useEffect(() => {
     carregarOrdens()
+    if (empresaAtiva) {
+      Promise.all([
+        catalogoService.listarServicos(empresaAtiva.id, true),
+        catalogoService.listarPecas(empresaAtiva.id, true),
+        catalogoService.listarKits(empresaAtiva.id, true),
+      ])
+        .then(([s, p, k]) => {
+          setCatalogoServicos(s)
+          setCatalogoPecas(p)
+          setCatalogoKits(k)
+        })
+        .catch(() => {})
+    }
   }, [empresaAtiva])
 
   // Realtime
@@ -254,6 +287,66 @@ export const Oficina: React.FC = () => {
       toast.success('Serviço removido.')
     } catch (_) {
       toast.error('Erro ao remover serviço.')
+    }
+  }
+
+  // Adicionar Kit completo à O.S. (serviços + peças com desconto proporcional do kit se houver)
+  const handleAdicionarKitCompleto = async (kit: KitCatalogo) => {
+    if (!selectedOS || !empresaAtiva) return
+    setAdicionandoKit(true)
+
+    try {
+      const fatorDesconto =
+        kit.desconto_percentual && kit.desconto_percentual > 0
+          ? 1 - kit.desconto_percentual / 100
+          : 1
+
+      // 1. Criar Serviços do Kit
+      const novosServicosCriados: ServicoOS[] = []
+      for (const s of kit.itens_servicos || []) {
+        const valorUnit = Math.round((s.preco || 0) * fatorDesconto * 100) / 100
+        const rec = await pb.collection('servicos_os').create<ServicoOS>({
+          ordem_id: selectedOS.id,
+          descricao: `[${kit.nome}] ${s.nome}`,
+          valor: valorUnit,
+          quantidade: s.quantidade || 1,
+          empresa_id: empresaAtiva.id,
+        })
+        novosServicosCriados.push(rec)
+      }
+
+      // 2. Criar Peças do Kit
+      const novasPecasCriadas: PecaOS[] = []
+      for (const p of kit.itens_pecas || []) {
+        const valorUnit = Math.round((p.preco || 0) * fatorDesconto * 100) / 100
+        const rec = await pb.collection('pecas_os').create<PecaOS>({
+          ordem_id: selectedOS.id,
+          descricao: `[${kit.nome}] ${p.nome}`,
+          quantidade: p.quantidade || 1,
+          valor_unitario: valorUnit,
+          empresa_id: empresaAtiva.id,
+        })
+        novasPecasCriadas.push(rec)
+      }
+
+      const listaServicosAtualizada = [...servicos, ...novosServicosCriados]
+      const listaPecasAtualizada = [...pecas, ...novasPecasCriadas]
+
+      setServicos(listaServicosAtualizada)
+      setPecas(listaPecasAtualizada)
+
+      await recalcularTotal(selectedOS.id, listaServicosAtualizada, listaPecasAtualizada)
+
+      toast.success(
+        `Kit "${kit.nome}" adicionado com sucesso! (${novosServicosCriados.length} serviço(s) e ${novasPecasCriadas.length} peça(s))`,
+      )
+      setModalKitAdicionarOpen(false)
+      setKitVisualizando(null)
+    } catch (err) {
+      console.error(err)
+      toast.error('Erro ao adicionar kit à O.S.')
+    } finally {
+      setAdicionandoKit(false)
     }
   }
 
@@ -678,58 +771,115 @@ export const Oficina: React.FC = () => {
                 {/* ABA 2: Mão de Obra (Serviços) */}
                 {activeTab === 'servicos' && (
                   <div className="space-y-4">
-                    {/* Catálogo Rápido */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                      <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">
-                        Catálogo de Serviços Frequentes (Clique p/ Adicionar)
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {SERVICOS_SUGERIDOS.map((sug) => (
-                          <button
-                            key={sug.descricao}
-                            type="button"
-                            onClick={() => handleAddServico(sug.descricao, sug.valor)}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#FA1630] text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>{sug.descricao}</span>
-                            <span className="font-bold text-slate-900">
-                              ({formatCurrency(sug.valor)})
-                            </span>
-                          </button>
-                        ))}
+                    {/* Barra de Ações: Adicionar Kit e Catálogo Rápido */}
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <div>
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                          Cardápio de Serviços & Kits
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Selecione um item do catálogo para preenchimento automático ou monte
+                          pacotes.
+                        </span>
                       </div>
+
+                      <Button
+                        type="button"
+                        onClick={() => setModalKitAdicionarOpen(true)}
+                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                      >
+                        <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
+                        {catalogoKits.length})
+                      </Button>
                     </div>
 
-                    {/* Formulário Novo Serviço */}
-                    <div className="flex flex-col sm:flex-row items-end gap-2 pt-1">
-                      <div className="flex-1 space-y-1 w-full">
-                        <Label className="text-xs font-semibold text-slate-700">
-                          Descrição do Serviço
-                        </Label>
-                        <Input
-                          placeholder="Ex: Retífica de cabeçote, revisão elétrica"
-                          value={novoServicoDesc}
-                          onChange={(e) => setNovoServicoDesc(e.target.value)}
-                          className="h-9 text-xs border-slate-300"
-                        />
+                    {/* Seletor Rápido do Catálogo de Serviços */}
+                    {catalogoServicos.length > 0 && (
+                      <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                          Catálogo de Mão de Obra da Oficina (Clique p/ Adicionar Direto)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {catalogoServicos.map((sug) => (
+                            <button
+                              key={sug.id}
+                              type="button"
+                              onClick={() => handleAddServico(sug.nome, sug.preco)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                            >
+                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <span>{sug.nome}</span>
+                              <span className="font-bold text-slate-900">
+                                ({formatCurrency(sug.preco)})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="w-full sm:w-36 space-y-1">
-                        <Label className="text-xs font-semibold text-slate-700">Valor (R$)</Label>
-                        <Input
-                          placeholder="0,00"
-                          value={novoServicoValor}
-                          onChange={(e) => setNovoServicoValor(e.target.value)}
-                          className="h-9 text-xs border-slate-300"
-                        />
+                    )}
+
+                    {/* Formulário Novo Serviço com Autocomplete/Seletor do Catálogo */}
+                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                      <span className="text-xs font-bold text-slate-700 block">
+                        Inserir Serviço (Manual ou via Catálogo)
+                      </span>
+                      <div className="flex flex-col sm:flex-row items-end gap-2 pt-1">
+                        <div className="w-full sm:w-60 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">
+                            Selecionar do Catálogo
+                          </Label>
+                          <select
+                            onChange={(e) => {
+                              const s = catalogoServicos.find((item) => item.id === e.target.value)
+                              if (s) {
+                                setNovoServicoDesc(s.nome)
+                                setNovoServicoValor(s.preco.toString())
+                              }
+                            }}
+                            defaultValue=""
+                            className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="" disabled>
+                              Escolha do catálogo...
+                            </option>
+                            {catalogoServicos.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.nome} — {formatCurrency(s.preco)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex-1 space-y-1 w-full">
+                          <Label className="text-xs font-semibold text-slate-700">
+                            Descrição do Serviço (Editável)
+                          </Label>
+                          <Input
+                            placeholder="Ex: Retífica de cabeçote, revisão elétrica"
+                            value={novoServicoDesc}
+                            onChange={(e) => setNovoServicoDesc(e.target.value)}
+                            className="h-9 text-xs border-slate-300"
+                          />
+                        </div>
+
+                        <div className="w-full sm:w-28 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">Valor (R$)</Label>
+                          <Input
+                            placeholder="0,00"
+                            value={novoServicoValor}
+                            onChange={(e) => setNovoServicoValor(e.target.value)}
+                            className="h-9 text-xs border-slate-300"
+                          />
+                        </div>
+
+                        <Button
+                          onClick={() => handleAddServico()}
+                          className="h-9 bg-[#1B2430] hover:bg-slate-800 text-white text-xs font-bold w-full sm:w-auto"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" />
+                          Adicionar Linha
+                        </Button>
                       </div>
-                      <Button
-                        onClick={() => handleAddServico()}
-                        className="h-9 bg-[#1B2430] hover:bg-slate-800 text-white text-xs font-bold w-full sm:w-auto"
-                      >
-                        <Plus className="w-3.5 h-3.5 mr-1" />
-                        Adicionar Linha
-                      </Button>
                     </div>
 
                     {/* Tabela de Serviços */}
@@ -779,48 +929,131 @@ export const Oficina: React.FC = () => {
                 {/* ABA 3: Peças */}
                 {activeTab === 'pecas' && (
                   <div className="space-y-4">
-                    {/* Formulário Nova Peça */}
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                      <div className="sm:col-span-6 space-y-1">
-                        <Label className="text-xs font-semibold text-slate-700">
-                          Descrição da Peça
-                        </Label>
-                        <Input
-                          placeholder="Ex: Pastilha de Freio Cerâmica, Óleo 5W30"
-                          value={novaPecaDesc}
-                          onChange={(e) => setNovaPecaDesc(e.target.value)}
-                          className="h-9 text-xs border-slate-300"
-                        />
+                    {/* Barra de Ações: Adicionar Kit e Catálogo Rápido */}
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <div>
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                          Cardápio de Peças & Insumos
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Escolha peças cadastradas com valores de venda fixados ou insira
+                          manualmente.
+                        </span>
                       </div>
-                      <div className="sm:col-span-2 space-y-1">
-                        <Label className="text-xs font-semibold text-slate-700">Qtd</Label>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={novaPecaQtd}
-                          onChange={(e) => setNovaPecaQtd(e.target.value)}
-                          className="h-9 text-xs border-slate-300"
-                        />
+
+                      <Button
+                        type="button"
+                        onClick={() => setModalKitAdicionarOpen(true)}
+                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                      >
+                        <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
+                        {catalogoKits.length})
+                      </Button>
+                    </div>
+
+                    {/* Seletor Rápido do Catálogo de Peças */}
+                    {catalogoPecas.length > 0 && (
+                      <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                          Peças Frequentes do Catálogo (Clique p/ Preencher)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {catalogoPecas.map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                setNovaPecaDesc(p.nome)
+                                setNovaPecaValor(p.preco.toString())
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                            >
+                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <span>{p.nome}</span>
+                              <span className="font-bold text-slate-900">
+                                ({formatCurrency(p.preco)})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="sm:col-span-2 space-y-1">
-                        <Label className="text-xs font-semibold text-slate-700">
-                          Valor Unit. (R$)
-                        </Label>
-                        <Input
-                          placeholder="0,00"
-                          value={novaPecaValor}
-                          onChange={(e) => setNovaPecaValor(e.target.value)}
-                          className="h-9 text-xs border-slate-300"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Button
-                          onClick={handleAddPeca}
-                          className="w-full h-9 bg-[#1B2430] hover:bg-slate-800 text-white text-xs font-bold"
-                        >
-                          <Plus className="w-3.5 h-3.5 mr-1" />
-                          Adicionar
-                        </Button>
+                    )}
+
+                    {/* Formulário Nova Peça com Seletor do Catálogo */}
+                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                      <span className="text-xs font-bold text-slate-700 block">
+                        Inserir Peça / Componente (Manual ou via Catálogo)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                        <div className="sm:col-span-4 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">
+                            Selecionar do Catálogo
+                          </Label>
+                          <select
+                            onChange={(e) => {
+                              const p = catalogoPecas.find((item) => item.id === e.target.value)
+                              if (p) {
+                                setNovaPecaDesc(p.nome)
+                                setNovaPecaValor(p.preco.toString())
+                              }
+                            }}
+                            defaultValue=""
+                            className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="" disabled>
+                              Escolha do catálogo...
+                            </option>
+                            {catalogoPecas.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nome} — {formatCurrency(p.preco)} ({p.unidade})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-4 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">
+                            Descrição da Peça (Editável)
+                          </Label>
+                          <Input
+                            placeholder="Ex: Pastilha de Freio Cerâmica, Óleo 5W30"
+                            value={novaPecaDesc}
+                            onChange={(e) => setNovaPecaDesc(e.target.value)}
+                            className="h-9 text-xs border-slate-300"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-1 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">Qtd</Label>
+                          <Input
+                            type="number"
+                            min="1"
+                            value={novaPecaQtd}
+                            onChange={(e) => setNovaPecaQtd(e.target.value)}
+                            className="h-9 text-xs border-slate-300"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2 space-y-1">
+                          <Label className="text-xs font-semibold text-slate-700">
+                            Valor Unit. (R$)
+                          </Label>
+                          <Input
+                            placeholder="0,00"
+                            value={novaPecaValor}
+                            onChange={(e) => setNovaPecaValor(e.target.value)}
+                            className="h-9 text-xs border-slate-300"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-1">
+                          <Button
+                            onClick={handleAddPeca}
+                            className="w-full h-9 bg-[#1B2430] hover:bg-slate-800 text-white text-xs font-bold"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
 
@@ -974,6 +1207,129 @@ export const Oficina: React.FC = () => {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== DIALOG: ADICIONAR KIT COMPLETO ===================== */}
+      <Dialog open={modalKitAdicionarOpen} onOpenChange={setModalKitAdicionarOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Layers className="w-5 h-5 text-[#FA1630]" />
+              Cardápio de Kits Disponíveis
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            <p className="text-xs text-slate-500">
+              Escolha um kit cadastrado no catálogo para incluir todos os serviços e peças de uma só
+              vez no orçamento desta O.S.:
+            </p>
+
+            {catalogoKits.length === 0 ? (
+              <div className="p-8 text-center border-2 border-dashed rounded-xl text-xs text-slate-400">
+                Nenhum kit cadastrado no catálogo. Acesse o menu <strong>Catálogo</strong> na barra
+                lateral para montar kits.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {catalogoKits.map((k) => {
+                  const totalServ = (k.itens_servicos || []).reduce(
+                    (acc, s) => acc + (s.preco || 0) * (s.quantidade || 1),
+                    0,
+                  )
+                  const totalPec = (k.itens_pecas || []).reduce(
+                    (acc, p) => acc + (p.preco || 0) * (p.quantidade || 1),
+                    0,
+                  )
+                  const totalBruto = totalServ + totalPec
+
+                  return (
+                    <div
+                      key={k.id}
+                      className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 hover:bg-white hover:border-slate-300 transition-all space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="font-bold text-slate-900 text-sm">{k.nome}</h4>
+                          {k.descricao && (
+                            <p className="text-xs text-slate-500 mt-0.5">{k.descricao}</p>
+                          )}
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          {k.desconto_percentual && k.desconto_percentual > 0 ? (
+                            <div className="space-y-0.5">
+                              <span className="text-xs text-slate-400 line-through block">
+                                {formatCurrency(totalBruto)}
+                              </span>
+                              <div className="text-base font-extrabold text-[#FA1630]">
+                                {formatCurrency(k.preco_total)}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-base font-extrabold text-slate-900">
+                              {formatCurrency(k.preco_total || totalBruto)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Conteúdo resumido do kit */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
+                            Mão de Obra ({k.itens_servicos?.length || 0})
+                          </span>
+                          <ul className="space-y-0.5 text-slate-700">
+                            {(k.itens_servicos || []).map((s, idx) => (
+                              <li key={idx} className="truncate">
+                                • {s.quantidade > 1 ? `${s.quantidade}x ` : ''}
+                                {s.nome} ({formatCurrency(s.preco)})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
+                            Peças Inclusas ({k.itens_pecas?.length || 0})
+                          </span>
+                          <ul className="space-y-0.5 text-slate-700">
+                            {(k.itens_pecas || []).map((p, idx) => (
+                              <li key={idx} className="truncate">
+                                • {p.quantidade > 1 ? `${p.quantidade}x ` : ''}
+                                {p.nome} ({formatCurrency(p.preco)})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        {k.desconto_percentual && k.desconto_percentual > 0 ? (
+                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            Desconto aplicado no pacote: {k.desconto_percentual}% OFF
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Preço regular dos itens</span>
+                        )}
+
+                        <Button
+                          size="sm"
+                          disabled={adicionandoKit}
+                          onClick={() => handleAdicionarKitCompleto(k)}
+                          className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-4"
+                        >
+                          {adicionandoKit ? 'Adicionando...' : 'Incluir Este Kit na O.S.'}
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

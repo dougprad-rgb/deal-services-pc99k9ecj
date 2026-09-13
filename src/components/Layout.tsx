@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   LayoutDashboard,
   FileSpreadsheet,
+  BookOpen,
   Users,
   Settings,
   LogOut,
@@ -105,9 +106,9 @@ export default function Layout() {
     { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
     { label: 'Oficina', path: '/oficina', icon: Wrench },
     { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
+    { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
     { label: 'Clientes', path: '/clientes', icon: Users },
   ]
-
   return (
     <div className="flex h-screen w-full bg-[#F5F7FA] overflow-hidden">
       {/* Mobile Drawer Backdrop */}
