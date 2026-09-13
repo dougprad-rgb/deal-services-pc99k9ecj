@@ -11,6 +11,7 @@ import Oficina from './pages/Oficina'
 import Orcamentos from './pages/Orcamentos'
 import Clientes from './pages/Clientes'
 import Catalogo from './pages/Catalogo'
+import Integracao from './pages/Integracao'
 import AprovacaoPublica from './pages/AprovacaoPublica'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
@@ -37,6 +38,7 @@ const App = () => (
             <Route path="/orcamentos" element={<Orcamentos />} />
             <Route path="/catalogo" element={<Catalogo />} />
             <Route path="/clientes" element={<Clientes />} />
+            <Route path="/integracao" element={<Integracao />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />

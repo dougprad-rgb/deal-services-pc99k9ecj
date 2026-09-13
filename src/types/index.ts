@@ -168,3 +168,52 @@ export interface KitCatalogo extends RecordModel {
   ativo: boolean
   empresa_id: string
 }
+
+export type DirecaoIntegracao = 'envio' | 'recebimento' | 'bidirecional'
+
+export interface EventosIntegracao {
+  os_criada?: boolean
+  os_aprovada?: boolean
+  cliente_criado?: boolean
+  veiculo_criado?: boolean
+}
+
+export interface IntegracaoConfig extends RecordModel {
+  empresa_id: string
+  provedor: string
+  ativo: boolean
+  url_base_api: string
+  api_key: string
+  codigo_concessionaria: string
+  direcao: DirecaoIntegracao
+  eventos_habilitados: EventosIntegracao
+  ultimo_sync?: string
+}
+
+export type FilaStatus = 'pendente' | 'enviado' | 'erro'
+export type FilaOperacao = 'criar' | 'atualizar'
+
+export interface IntegracaoFilaItem extends RecordModel {
+  empresa_id: string
+  entidade: string
+  registro_id: string
+  operacao: FilaOperacao
+  payload: Record<string, unknown>
+  status: FilaStatus
+  tentativas: number
+  ultimo_erro?: string
+}
+
+export type LogDirecao = 'envio' | 'recebimento'
+export type LogStatus = 'sucesso' | 'erro'
+
+export interface IntegracaoLogItem extends RecordModel {
+  empresa_id: string
+  direcao: LogDirecao
+  entidade: string
+  registro_id?: string
+  status: LogStatus
+  mensagem?: string
+  payload_enviado?: Record<string, unknown> | null
+  payload_recebido?: Record<string, unknown> | null
+}

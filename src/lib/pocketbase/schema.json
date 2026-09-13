@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T22:41:02.636Z",
+  "generatedAt": "2026-09-13T22:46:18.979Z",
   "collections": [
     {
       "name": "users",
@@ -926,6 +926,262 @@
       "indexes": [
         "CREATE INDEX idx_kits_cat_empresa ON kits_catalogo (empresa_id)",
         "CREATE INDEX idx_kits_cat_ativo ON kits_catalogo (ativo)"
+      ]
+    },
+    {
+      "name": "integracoes_config",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "provedor",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "url_base_api",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "api_key",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_concessionaria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "direcao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["envio", "recebimento", "bidirecional"]
+        },
+        {
+          "name": "eventos_habilitados",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_sync",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_integracoes_config_empresa ON integracoes_config (empresa_id)",
+        "CREATE INDEX idx_integracoes_config_ativo ON integracoes_config (ativo)",
+        "CREATE INDEX idx_integracoes_config_cod ON integracoes_config (codigo_concessionaria)"
+      ]
+    },
+    {
+      "name": "integracoes_fila",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "entidade",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "registro_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "operacao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["criar", "atualizar"]
+        },
+        {
+          "name": "payload",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "enviado", "erro"]
+        },
+        {
+          "name": "tentativas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_erro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_integracoes_fila_empresa ON integracoes_fila (empresa_id)",
+        "CREATE INDEX idx_integracoes_fila_status ON integracoes_fila (status)",
+        "CREATE INDEX idx_integracoes_fila_entidade ON integracoes_fila (entidade)",
+        "CREATE INDEX idx_integracoes_fila_registro ON integracoes_fila (registro_id)"
+      ]
+    },
+    {
+      "name": "integracoes_logs",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "empresa_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "empresas"
+        },
+        {
+          "name": "direcao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["envio", "recebimento"]
+        },
+        {
+          "name": "entidade",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "registro_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["sucesso", "erro"]
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payload_enviado",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payload_recebido",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_integracoes_logs_empresa ON integracoes_logs (empresa_id)",
+        "CREATE INDEX idx_integracoes_logs_status ON integracoes_logs (status)",
+        "CREATE INDEX idx_integracoes_logs_direcao ON integracoes_logs (direcao)",
+        "CREATE INDEX idx_integracoes_logs_entidade ON integracoes_logs (entidade)"
       ]
     }
   ]

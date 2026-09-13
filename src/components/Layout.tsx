@@ -14,6 +14,7 @@ import {
   Menu,
   X,
   Building2,
+  Network,
   Wifi,
   WifiOff,
   RefreshCw,
@@ -109,6 +110,8 @@ export default function Layout() {
     { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
     { label: 'Clientes', path: '/clientes', icon: Users },
   ]
+
+  const empresaNavItems = [{ label: 'Integração Dealernet', path: '/integracao', icon: Network }]
   return (
     <div className="flex h-screen w-full bg-[#F5F7FA] overflow-hidden">
       {/* Mobile Drawer Backdrop */}
@@ -155,6 +158,29 @@ export default function Layout() {
               Operação
             </div>
             {navItems.map((item) => {
+              const Icon = item.icon
+              const isActive = location.pathname === item.path
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
+                    isActive
+                      ? 'bg-[#FA1630] text-white shadow-md shadow-red-600/30 font-semibold'
+                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
+                </NavLink>
+              )
+            })}
+
+            <div className="px-3 pt-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              Empresa
+            </div>
+            {empresaNavItems.map((item) => {
               const Icon = item.icon
               const isActive = location.pathname === item.path
               return (
