@@ -2,9 +2,9 @@
  * integracao_dispatch.js
  *
  * Dispara enfileiramento na coleção `integracoes_fila` quando O.S., Cliente ou Veículo
- * são criados ou atualizados no sistema Oficina Digital SaaS.
+ * são criados ou atualizados no sistema Dealsys Services.
  *
- * Mapeamento de campos (Oficina Digital -> Dealernet Workflow DMS):
+ * Mapeamento de campos (Dealsys Services -> Dealernet Workflow DMS):
  *
  * 1. Ordem de Serviço (ordens_servico):
  *    - id                      -> codigo_os / numero_os_externo

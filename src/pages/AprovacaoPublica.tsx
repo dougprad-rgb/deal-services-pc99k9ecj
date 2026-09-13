@@ -545,7 +545,7 @@ export const AprovacaoPublica: React.FC = () => {
         )}
 
         <div className="text-center text-xs text-slate-400 pb-8">
-          Ambiente Seguro de Aprovação Digital • {empresa?.nome || 'Oficina Digital'}
+          Ambiente Seguro de Aprovação Digital • {empresa?.nome || 'Dealsys Services'}
         </div>
       </div>
     </div>

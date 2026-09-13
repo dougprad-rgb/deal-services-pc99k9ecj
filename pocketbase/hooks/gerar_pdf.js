@@ -212,7 +212,7 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     "<div style='margin-top:32px;font-size:12px;color:#6B7A8F;text-align:center;border-top:1px solid #E3E8EF;padding-top:16px;'>" +
     'Este documento é uma proposta orçamentária válida por 7 dias corridos. Gerado por ' +
     empresaNome +
-    ' via Oficina Digital SaaS.' +
+    ' via Dealsys Services.' +
     '</div>' +
     '</body>' +
     '</html>'

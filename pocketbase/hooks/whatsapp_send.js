@@ -34,7 +34,7 @@ routerAdd('POST', '/backend/v1/whatsapp/send', (e) => {
       ')'
   } catch (_) {}
 
-  let empresaNome = 'Oficina Digital'
+  let empresaNome = 'Dealsys Services'
   let empresaTelefone = ''
   try {
     const empresa = $app.findRecordById('empresas', ordem.getString('empresa_id'))

@@ -84,7 +84,7 @@ export const Login: React.FC = () => {
             <Wrench className="w-8 h-8 stroke-[2.2]" />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Oficina <span className="text-[#FA1630]">Digital</span>
+            Dealsys <span className="text-[#FA1630]">Services</span>
           </h1>
           <p className="text-sm text-slate-400">
             Gestão de pós-venda, recepção veicular e aprovação em tempo real
@@ -226,7 +226,7 @@ export const Login: React.FC = () => {
 
         {/* Footer info */}
         <div className="text-center text-xs text-slate-500">
-          Oficina Digital SaaS • Inspirado em eficiência Acampa • v1.0
+          Dealsys Services • Inspirado em eficiência Acampa • v1.0
         </div>
       </div>
     </div>

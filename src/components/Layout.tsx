@@ -92,7 +92,7 @@ export default function Layout() {
       <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-[#FA1630] border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-semibold text-slate-600">Carregando Oficina Digital...</p>
+          <p className="text-sm font-semibold text-slate-600">Carregando Dealsys Services...</p>
         </div>
       </div>
     )
@@ -137,10 +137,10 @@ export default function Layout() {
               </div>
               <div>
                 <span className="font-extrabold text-lg tracking-tight text-white">
-                  Oficina <span className="text-[#FA1630]">Digital</span>
+                  Dealsys <span className="text-[#FA1630]">Services</span>
                 </span>
                 <span className="block text-[10px] text-slate-400 font-semibold tracking-wider uppercase">
-                  Pós-Venda SaaS
+                  Pós-Venda Automotivo
                 </span>
               </div>
             </div>

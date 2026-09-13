@@ -152,7 +152,7 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
           log.set('entidade', 'ordem_servico')
           log.set('registro_id', registroId || 'nao_informado')
           log.set('status', 'erro')
-          log.set('mensagem', 'Ordem de serviço não encontrada no sistema Oficina Digital')
+          log.set('mensagem', 'Ordem de serviço não encontrada no sistema Dealsys Services')
           log.set('payload_enviado', null)
           log.set('payload_recebido', body)
           $app.save(log)

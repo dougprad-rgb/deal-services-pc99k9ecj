@@ -570,10 +570,10 @@ export default function Integracao() {
                           Bidirecional (Envio de O.S./Cadastros + Webhook de retorno)
                         </SelectItem>
                         <SelectItem value="envio" className="text-xs">
-                          Apenas Envio (Oficina Digital → Dealernet)
+                          Apenas Envio (Dealsys Services → Dealernet)
                         </SelectItem>
                         <SelectItem value="recebimento" className="text-xs">
-                          Apenas Recebimento (Dealernet → Oficina Digital via Webhook)
+                          Apenas Recebimento (Dealernet → Dealsys Services via Webhook)
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -603,8 +603,8 @@ export default function Integracao() {
                     Eventos de Gatilho Habilitados (Saída)
                   </h3>
                   <p className="text-xs text-slate-500 mb-4">
-                    Selecione quais ações no Oficina Digital SaaS geram enfileiramento automático
-                    para o Dealernet Workflow
+                    Selecione quais ações no Dealsys Services geram enfileiramento automático para o
+                    Dealernet Workflow
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

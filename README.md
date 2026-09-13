@@ -1,4 +1,4 @@
-# Deal Services — Oficina Digital SaaS 🚗⚡
+# Dealsys Services 🚗⚡
 
 Sistema SaaS web e mobile (Progressive Web App - PWA) completo para gestão de pós-venda automotivo, recepção veicular e oficina digital inteligente.
 
@@ -28,7 +28,7 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
   - Registro ágil de cliente e veículo (com formatação de placa Mercosul/antiga e telefone).
   - Inspeção visual de itens (avaria, atenção, ok), registro de quilometragem e fotos de avarias.
   - Planos de manutenção preventiva integrados (revisões de 10k, 20k, 40k, 60k km).
-- **Oficina Digital Kanban**:
+- **Kanban da Oficina (Dealsys Services)**:
   - Acompanhamento visual em colunas: *Recepção*, *Aguardando Orçamento*, *Aguardando Aprovação*, *Aprovado*, *Em Execução*, *Aguardando Peças*, *Controle de Qualidade*, *Concluído* e *Entregue*.
   - Atualização em tempo real via PocketBase Realtime Subscriptions (`useRealtime`).
 - **Orçamentos com Aprovação via WhatsApp**:
@@ -142,7 +142,7 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
 1. **Clonar o repositório** (quando o repositório Git estiver conectado):
    ```bash
    git clone <URL_DO_REPOSITORIO>
-   cd deal-services-oficina-digital
+   cd dealsys-services
    ```
 
 2. **Abrir na sua IDE preferida**:
@@ -296,4 +296,4 @@ Quando você conectar o repositório GitHub através do painel do **Skip Cloud**
 
 ---
 
-Desenvolvido para modernizar e acelerar as operações de pós-venda e oficinas automotivas. Dúvidas ou sugestões? Consulte a equipe técnica da **Deal Services**.
+Desenvolvido para modernizar e acelerar as operações de pós-venda e oficinas automotivas. Dúvidas ou sugestões? Consulte a equipe técnica da **Dealsys Services**.

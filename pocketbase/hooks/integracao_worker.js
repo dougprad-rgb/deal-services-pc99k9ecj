@@ -49,7 +49,7 @@ routerAdd(
 
       const testPayload = {
         evento: 'teste_conexao',
-        origem: 'Oficina Digital SaaS',
+        origem: 'Dealsys Services',
         timestamp: new Date().toISOString(),
         codigo_concessionaria: codConcessionaria,
         mensagem: 'Ping de homologação da integração Dealernet Workflow',
