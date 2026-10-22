@@ -121,7 +121,7 @@ export const Clientes: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <Users className="w-7 h-7 text-[#FA1630]" />
+            <Users className="w-7 h-7 text-[#2563EB]" />
             Clientes & Frota
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -131,7 +131,7 @@ export const Clientes: React.FC = () => {
 
         <Button
           onClick={() => setModalNovoAberto(true)}
-          className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold rounded-xl shadow-md shadow-red-500/20 active:scale-[0.98] transition-all"
+          className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
         >
           <Plus className="w-4 h-4 mr-1.5" />
           Novo Cliente
@@ -199,7 +199,7 @@ export const Clientes: React.FC = () => {
                             {veiculosDoCliente.map((v) => (
                               <span
                                 key={v.id}
-                                className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-[#FA1630] border border-slate-200"
+                                className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-[#2563EB] border border-slate-200"
                               >
                                 {v.placa} ({v.modelo})
                               </span>
@@ -286,7 +286,7 @@ export const Clientes: React.FC = () => {
               <Button
                 type="submit"
                 disabled={salvando}
-                className="bg-[#FA1630] hover:bg-[#D5122A] text-white text-xs font-bold"
+                className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold"
               >
                 {salvando ? 'Salvando...' : 'Salvar Cliente'}
               </Button>
@@ -332,7 +332,7 @@ export const Clientes: React.FC = () => {
                         key={v.id}
                         className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"
                       >
-                        <div className="font-bold font-mono text-[#FA1630]">{v.placa}</div>
+                        <div className="font-bold font-mono text-[#2563EB]">{v.placa}</div>
                         <div className="font-semibold text-slate-800">
                           {v.marca} {v.modelo}
                         </div>

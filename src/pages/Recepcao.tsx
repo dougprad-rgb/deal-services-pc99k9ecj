@@ -3,20 +3,19 @@ import { useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { offlineSync } from '@/services/offlineSync'
+import { agendamentoService } from '@/services/agendamento'
 import type { ChecklistItem, OrdemServico, Veiculo } from '@/types'
 import { formatPhone, formatPlaca } from '@/lib/formatters'
 import {
   Check,
   AlertTriangle,
   HelpCircle,
-  Camera,
   Car,
   Search,
   Send,
   Save,
   CheckCircle2,
   Clock,
-  Trash2,
   Plus,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -25,6 +24,25 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import MarcadorAvarias from '@/components/MarcadorAvarias'
+import { checklistModeloService } from '@/services/checklistModelo'
+import {
+  croquiService,
+  croquiFotoService,
+  prepararFoto,
+  type ClassificacaoCroqui,
+  type CroquisDoModelo,
+  type VistaFoto,
+} from '@/services/croqui'
+import { CARROCERIAS, type Carroceria } from '@/lib/croquis/carrocerias'
+
+const VISTAS_FOTO: { codigo: VistaFoto; nome: string }[] = [
+  { codigo: 'LATERAL_ESQ', nome: 'Lateral esq.' },
+  { codigo: 'LATERAL_DIR', nome: 'Lateral dir.' },
+  { codigo: 'FRENTE', nome: 'Frente' },
+  { codigo: 'TRASEIRA', nome: 'Traseira' },
+]
+import type { AvariaMarcada, ResolucaoModelo } from '@/types'
 
 // Itens pré-definidos do Checklist inteligente por categorias
 const CHECKLIST_DEFAULT: ChecklistItem[] = [
@@ -112,13 +130,26 @@ export const Recepcao: React.FC = () => {
   const [modelo, setModelo] = useState('')
   const [ano, setAno] = useState('')
   const [cor, setCor] = useState('')
+  // Croqui do checklist: tipo de carroceria identificado pelo nome do modelo, no servidor.
+  const [croqui, setCroqui] = useState<ClassificacaoCroqui | null>(null)
+  const [identificandoCroqui, setIdentificandoCroqui] = useState(false)
+  // Croquis gerados pela foto para este modelo (IA própria, serviço de visão).
+  const [croquisModelo, setCroquisModelo] = useState<CroquisDoModelo>({ croquis: {}, origem: {} })
+  const [gerandoVista, setGerandoVista] = useState<VistaFoto | null>(null)
+  const [frenteADireita, setFrenteADireita] = useState(false)
   const [km, setKm] = useState('')
   const [clienteNome, setClienteNome] = useState('')
   const [clienteTelefone, setClienteTelefone] = useState('')
   const [clienteEmail, setClienteEmail] = useState('')
 
+  // Consultor responsável (vem do agendamento sincronizado do ERP, se existir)
+  const [consultorNome, setConsultorNome] = useState<string | null>(null)
+  const [agendamentoId, setAgendamentoId] = useState<string | null>(null)
+
   // Checklist items
   const [checklist, setChecklist] = useState<ChecklistItem[]>(CHECKLIST_DEFAULT)
+  // Modelo vindo do parâmetro que a loja já tem configurado no Dealernet.
+  const [resolucao, setResolucao] = useState<ResolucaoModelo | null>(null)
   const [activeTabCat, setActiveTabCat] = useState<'Externas' | 'Internas' | 'Mecânicas'>(
     'Externas',
   )
@@ -182,8 +213,66 @@ export const Recepcao: React.FC = () => {
       } catch {
         /* intentionally ignored */
       }
+
+      // Busca agendamento de hoje pra essa placa (vindo do ERP) pra atribuir o consultor
+      try {
+        const agendamento = await agendamentoService.buscarPorPlacaHoje(
+          empresaAtiva.id,
+          formatted,
+          cleanPlaca,
+        )
+        if (agendamento) {
+          setConsultorNome(agendamento.consultor_nome)
+          setAgendamentoId(agendamento.id)
+          toast.info(`Agendamento encontrado — consultor: ${agendamento.consultor_nome}`)
+        } else {
+          setConsultorNome(null)
+          setAgendamentoId(null)
+        }
+      } catch {
+        /* intentionally ignored */
+      }
     }
   }
+
+  /**
+   * Carrega o modelo de checklist da loja. A lista de itens deixa de ser fixa no
+   * código e passa a vir do layout que o parâmetro do Dealernet apontou.
+   * Se nada resolver, continuamos com a lista padrão — a recepção não para
+   * porque um de-para não foi cadastrado.
+   */
+  useEffect(() => {
+    let cancelado = false
+
+    const carregar = async () => {
+      try {
+        const resultado = await checklistModeloService.resolver(empresaAtiva)
+        if (cancelado) return
+
+        setResolucao(resultado)
+
+        const itens = resultado.modelo?.itens
+        if (itens && itens.length > 0) {
+          setChecklist(
+            itens.map((i) => ({
+              categoria: i.categoria,
+              item: i.item,
+              status: 'nao_verificado' as const,
+              fotos: [],
+              marcacoes: [],
+            })),
+          )
+        }
+      } catch (err) {
+        console.warn('Não foi possível resolver o modelo de checklist:', err)
+      }
+    }
+
+    void carregar()
+    return () => {
+      cancelado = true
+    }
+  }, [empresaAtiva])
 
   // Manipulação de status do checklist
   const handleStatusChange = (index: number, newStatus: ChecklistItem['status']) => {
@@ -209,8 +298,35 @@ export const Recepcao: React.FC = () => {
     })
   }
 
-  // Adicionar foto rápida de avaria (simulada via CDN Curling / data URL ou galeria)
-  const handleAddFotoAvaria = (index: number) => {
+  /**
+   * Foto real da câmera, comprimida antes de entrar no estado.
+   * Foto de celular tem vários MB; na rede da oficina isso não sobe, e a fila
+   * offline fica entupida. 1600px a 78% dá evidência legível a ~200 KB.
+   */
+  const comprimirFoto = (arquivo: File, larguraMax = 1600, qualidade = 0.78): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const img = new Image()
+      const url = URL.createObjectURL(arquivo)
+
+      img.onload = () => {
+        const escala = Math.min(1, larguraMax / img.width)
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(img.width * escala)
+        canvas.height = Math.round(img.height * escala)
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
+        URL.revokeObjectURL(url)
+        resolve(canvas.toDataURL('image/jpeg', qualidade))
+      }
+
+      img.onerror = () => {
+        URL.revokeObjectURL(url)
+        reject(new Error('Não foi possível ler a imagem.'))
+      }
+
+      img.src = url
+    })
+
+  const handleAddFotoAvaria = async (index: number, arquivo: File, vista: string) => {
     const item = checklist[index]
     const curFotos = item.fotos || []
     if (curFotos.length >= 5) {
@@ -218,19 +334,114 @@ export const Recepcao: React.FC = () => {
       return
     }
 
-    // Gerador de foto de inspeção com URL padronizada de CDN (car inspection)
-    const seed = Math.floor(Math.random() * 80) + 1
-    const novaFoto = `https://img.usecurling.com/p/600/400?q=car+damage&seed=${seed}`
+    try {
+      const dataUrl = await comprimirFoto(arquivo)
+      setChecklist((prev) => {
+        const copy = [...prev]
+        // Vista de cada foto, no mesmo índice de `fotos`.
+        const vistas = [...(copy[index].fotos_vistas || [])]
+        vistas.length = curFotos.length
+        vistas.push(vista)
+        copy[index] = { ...copy[index], fotos: [...curFotos, dataUrl], fotos_vistas: vistas }
+        return copy
+      })
+      toast.success('Foto anexada.')
+    } catch {
+      toast.error('Não foi possível processar a foto.')
+    }
+  }
 
+  /** Marcas feitas sobre a foto desta avaria. */
+  // Identifica a carroceria quando o consultor para de digitar o modelo.
+  useEffect(() => {
+    const nomeModelo = modelo.trim()
+    if (nomeModelo.length < 2) {
+      setCroqui(null)
+      setCroquisModelo({ croquis: {}, origem: {} })
+      return
+    }
+    let cancelado = false
+    const timer = setTimeout(async () => {
+      setIdentificandoCroqui(true)
+      try {
+        const [r, doModelo] = await Promise.all([
+          croquiService.classificar(nomeModelo, marca.trim()),
+          croquiFotoService.buscarDoModelo(nomeModelo).catch(() => null),
+        ])
+        if (!cancelado) {
+          setCroqui(r)
+          setCroquisModelo(doModelo ?? { croquis: {}, origem: {} })
+        }
+      } catch (err) {
+        // Sem servidor (offline) o consultor escolhe o desenho na mão.
+        console.warn('Não foi possível identificar a carroceria:', err)
+      } finally {
+        if (!cancelado) setIdentificandoCroqui(false)
+      }
+    }, 600)
+    return () => {
+      cancelado = true
+      clearTimeout(timer)
+    }
+  }, [modelo, marca])
+
+  /** Gera o croqui desta vista a partir da foto e passa a valer para o modelo. */
+  const gerarCroquiPelaFoto = async (vista: VistaFoto, arquivo: File) => {
+    if (!modelo.trim()) {
+      toast.error('Informe o modelo do veículo antes de gerar o croqui.')
+      return
+    }
+    setGerandoVista(vista)
+    try {
+      const imagem = await prepararFoto(arquivo)
+      const lateral = vista === 'LATERAL_ESQ' || vista === 'LATERAL_DIR'
+      const r = await croquiFotoService.gerarPelaFoto({
+        modelo: modelo.trim(),
+        marca: marca.trim(),
+        carroceria: croqui?.carroceria,
+        vista,
+        imagem,
+        placa,
+        // Padrão: na lateral esquerda a frente fica à esquerda da foto; na direita, à direita.
+        frenteADireita: lateral ? (vista === 'LATERAL_DIR') !== frenteADireita : undefined,
+      })
+      // Recarrega: a lateral oposta, se não tiver foto, passa a sair espelhada desta.
+      const doModelo = await croquiFotoService.buscarDoModelo(modelo.trim()).catch(() => null)
+      setCroquisModelo(
+        doModelo ?? {
+          croquis: { ...croquisModelo.croquis, [vista]: r.croqui },
+          origem: { ...croquisModelo.origem, [vista]: 'foto' },
+        },
+      )
+      toast.success('Croqui gerado pela foto.', {
+        description: r.avisos.length ? r.avisos.join(' ') : undefined,
+      })
+    } catch (err) {
+      const mensagem =
+        (err as { response?: { mensagem?: string } })?.response?.mensagem ||
+        'Não foi possível gerar o croqui pela foto.'
+      toast.error(mensagem)
+    } finally {
+      setGerandoVista(null)
+    }
+  }
+
+  const escolherCarroceria = async (carroceria: Carroceria) => {
+    setCroqui({ carroceria, fonte: 'manual', certeza: 'alta', motivo: 'Escolhido pelo consultor.' })
+    if (!modelo.trim()) return
+    try {
+      await croquiService.corrigir(modelo.trim(), marca.trim(), carroceria)
+    } catch (err) {
+      console.warn('Não foi possível gravar a carroceria escolhida:', err)
+    }
+  }
+
+  const handleMarcacoesChange = (index: number, marcacoes: AvariaMarcada[]) => {
     setChecklist((prev) => {
       const copy = [...prev]
-      copy[index] = {
-        ...copy[index],
-        fotos: [...curFotos, novaFoto],
-      }
+      copy[index] = { ...copy[index], marcacoes }
       return copy
     })
-    toast.success('Foto de avaria anexada com sucesso!')
   }
 
   const handleRemoverFoto = (itemIndex: number, fotoIndex: number) => {
@@ -238,10 +449,20 @@ export const Recepcao: React.FC = () => {
       const copy = [...prev]
       const fotos = [...(copy[itemIndex].fotos || [])]
       fotos.splice(fotoIndex, 1)
-      copy[itemIndex] = {
-        ...copy[itemIndex],
-        fotos,
-      }
+      const fotosVistas = [...(copy[itemIndex].fotos_vistas || [])]
+      fotosVistas.splice(fotoIndex, 1)
+
+      // Apagar a foto 2 não pode deixar a marca da foto 3 apontando para o vazio:
+      // marcas daquela foto somem, as seguintes recuam um índice.
+      const marcacoes = (copy[itemIndex].marcacoes || [])
+        .filter((m) => m.foto_index !== fotoIndex)
+        .map((m) =>
+          m.foto_index !== undefined && m.foto_index > fotoIndex
+            ? { ...m, foto_index: m.foto_index - 1 }
+            : m,
+        )
+
+      copy[itemIndex] = { ...copy[itemIndex], fotos, fotos_vistas: fotosVistas, marcacoes }
       return copy
     })
   }
@@ -340,7 +561,13 @@ export const Recepcao: React.FC = () => {
         valor_total: 0,
         token_aprovacao: randomToken,
         status_envio_whatsapp: 'pendente',
+        consultor_nome: consultorNome || undefined,
+        agendamento_id: agendamentoId || undefined,
       })
+
+      if (agendamentoId) {
+        agendamentoService.marcarComoAtendido(agendamentoId)
+      }
 
       toast.success(
         enviarParaOficina
@@ -374,6 +601,8 @@ export const Recepcao: React.FC = () => {
     setClienteTelefone('')
     setClienteEmail('')
     setChecklist(CHECKLIST_DEFAULT)
+    setConsultorNome(null)
+    setAgendamentoId(null)
   }
 
   const avariasCount = checklist.filter((i) => i.status === 'avaria').length
@@ -397,9 +626,14 @@ export const Recepcao: React.FC = () => {
           <Card className="rounded-2xl border-[#E3E8EF] shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
               <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Car className="w-5 h-5 text-[#FA1630]" />
+                <Car className="w-5 h-5 text-[#2563EB]" />
                 Identificação do Veículo & Cliente
               </CardTitle>
+              {consultorNome && (
+                <span className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold w-fit">
+                  Consultor (via agendamento): {consultorNome}
+                </span>
+              )}
             </CardHeader>
             <CardContent className="pt-4 space-y-4">
               {/* Linha 1: Placa, Marca, Modelo */}
@@ -415,7 +649,7 @@ export const Recepcao: React.FC = () => {
                       value={placa}
                       onChange={(e) => handlePlacaChange(e.target.value)}
                       maxLength={8}
-                      className="font-mono uppercase font-bold text-base tracking-wider border-slate-300 focus-visible:ring-[#FA1630]"
+                      className="font-mono uppercase font-bold text-base tracking-wider border-slate-300 focus-visible:ring-[#2563EB]"
                     />
                     <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                   </div>
@@ -445,6 +679,92 @@ export const Recepcao: React.FC = () => {
                     onChange={(e) => setModelo(e.target.value)}
                     className="border-slate-300"
                   />
+                </div>
+              </div>
+
+              {/* Croqui usado no checklist de avarias */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-700">Croqui do checklist:</span>
+                <select
+                  aria-label="Tipo de carroceria do croqui"
+                  value={croqui?.carroceria ?? ''}
+                  onChange={(e) =>
+                    e.target.value && escolherCarroceria(e.target.value as Carroceria)
+                  }
+                  className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                >
+                  <option value="" disabled>
+                    {identificandoCroqui ? 'Identificando...' : 'Informe o modelo'}
+                  </option>
+                  {CARROCERIAS.map((c) => (
+                    <option key={c.valor} value={c.valor}>
+                      {c.nome}
+                    </option>
+                  ))}
+                </select>
+                {croqui && (
+                  <span
+                    className={croqui.certeza === 'baixa' ? 'text-amber-700' : 'text-slate-500'}
+                  >
+                    {croqui.fonte === 'manual'
+                      ? 'escolhido pelo consultor'
+                      : croqui.certeza === 'baixa'
+                        ? 'palpite pelo nome: confira o desenho'
+                        : 'identificado pelo modelo'}
+                  </span>
+                )}
+              </div>
+
+              {/* Croqui do modelo gerado pela foto (IA própria) */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                <p className="text-xs text-slate-600">
+                  <b className="text-slate-700">Croqui do modelo pela foto:</b> fotografe cada vista
+                  do carro inteiro, de lado ou de frente, e a IA desenha o croqui deste modelo. Fica
+                  valendo para os próximos veículos do mesmo modelo.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {VISTAS_FOTO.map((v) => {
+                    const origem = croquisModelo.origem[v.codigo]
+                    return (
+                      <label
+                        key={v.codigo}
+                        className={`cursor-pointer text-xs font-semibold rounded-md border px-2.5 py-1.5 ${
+                          origem === 'foto'
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        } ${gerandoVista ? 'opacity-60 pointer-events-none' : ''}`}
+                        title={
+                          origem === 'foto'
+                            ? 'Gerado pela foto. Toque para refazer.'
+                            : origem === 'espelhado'
+                              ? 'Espelhado da lateral oposta. Toque para gerar pela foto.'
+                              : 'Toque para fotografar esta vista.'
+                        }
+                      >
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const arquivo = e.target.files?.[0]
+                            if (arquivo) gerarCroquiPelaFoto(v.codigo, arquivo)
+                            e.target.value = ''
+                          }}
+                        />
+                        {gerandoVista === v.codigo ? 'Gerando...' : v.nome}
+                        {origem === 'foto' ? ' ✓' : origem === 'espelhado' ? ' (espelhado)' : ''}
+                      </label>
+                    )
+                  })}
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-500 ml-1">
+                    <input
+                      type="checkbox"
+                      checked={frenteADireita}
+                      onChange={(e) => setFrenteADireita(e.target.checked)}
+                    />
+                    frente do carro do lado oposto na foto
+                  </label>
                 </div>
               </div>
 
@@ -565,6 +885,23 @@ export const Recepcao: React.FC = () => {
 
             <CardContent className="pt-4 space-y-4">
               {/* Abas das Categorias */}
+              {resolucao && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">
+                    {resolucao.modelo?.nome || 'Checklist padrão'}
+                  </span>
+                  <span className="text-slate-400">definido por {resolucao.origem}</span>
+                  {resolucao.pendencias.length > 0 && (
+                    <span
+                      className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200"
+                      title={resolucao.pendencias.join(' · ')}
+                    >
+                      cadastro pendente no de-para
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="flex border-b border-slate-200">
                 {(['Externas', 'Internas', 'Mecânicas'] as const).map((cat) => {
                   const isActive = activeTabCat === cat
@@ -580,7 +917,7 @@ export const Recepcao: React.FC = () => {
                       onClick={() => setActiveTabCat(cat)}
                       className={`py-2 px-4 font-semibold text-xs sm:text-sm border-b-2 transition-all flex items-center gap-2 ${
                         isActive
-                          ? 'border-[#FA1630] text-[#FA1630]'
+                          ? 'border-[#2563EB] text-[#2563EB]'
                           : 'border-transparent text-slate-500 hover:text-slate-800'
                       }`}
                     >
@@ -672,48 +1009,20 @@ export const Recepcao: React.FC = () => {
                             />
                           </div>
 
-                          {/* Galeria de Fotos da Avaria */}
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-amber-900 uppercase">
-                                Fotos do Dano ({item.fotos?.length || 0}/5)
-                              </span>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleAddFotoAvaria(index)}
-                                className="h-7 text-xs border-amber-300 hover:bg-amber-100 text-amber-900"
-                              >
-                                <Camera className="w-3.5 h-3.5 mr-1" />
-                                Tirar Foto
-                              </Button>
-                            </div>
-
-                            {item.fotos && item.fotos.length > 0 && (
-                              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-1">
-                                {item.fotos.map((foto, fIdx) => (
-                                  <div
-                                    key={fIdx}
-                                    className="relative aspect-video rounded-lg overflow-hidden border border-amber-300 group"
-                                  >
-                                    <img
-                                      src={foto}
-                                      alt={`Avaria ${item.item}`}
-                                      className="w-full h-full object-cover"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoverFoto(index, fIdx)}
-                                      className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-full opacity-80 hover:opacity-100 transition-opacity"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                          {/* Marcação sobre a foto: a peça sai do ponto tocado */}
+                          <MarcadorAvarias
+                            vistas={resolucao?.modelo?.vistas || []}
+                            fotos={item.fotos || []}
+                            marcacoes={item.marcacoes || []}
+                            onChange={(marcacoes) => handleMarcacoesChange(index, marcacoes)}
+                            fotosVistas={item.fotos_vistas}
+                            onAdicionarFoto={(arquivo, vista) =>
+                              handleAddFotoAvaria(index, arquivo, vista)
+                            }
+                            onRemoverFoto={(fIdx) => handleRemoverFoto(index, fIdx)}
+                            carroceria={croqui?.carroceria ?? null}
+                            croquisDoModelo={croquisModelo.croquis}
+                          />
                         </div>
                       )}
                     </div>
@@ -740,7 +1049,7 @@ export const Recepcao: React.FC = () => {
               type="button"
               disabled={salvando}
               onClick={() => handleSalvar(true)}
-              className="w-full sm:flex-1 h-11 bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold rounded-xl shadow-md shadow-red-500/25 active:scale-[0.98] transition-all"
+              className="w-full sm:flex-1 h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl shadow-md shadow-blue-500/25 active:scale-[0.98] transition-all"
             >
               <Send className="w-4 h-4 mr-2" />
               Enviar para Oficina (Iniciar Diagnóstico)
@@ -778,7 +1087,7 @@ export const Recepcao: React.FC = () => {
                   >
                     <div className="flex items-start justify-between">
                       <div>
-                        <span className="font-mono text-xs font-bold text-[#FA1630]">
+                        <span className="font-mono text-xs font-bold text-[#2563EB]">
                           {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
                         </span>
                         <div className="font-bold text-slate-900 text-sm">

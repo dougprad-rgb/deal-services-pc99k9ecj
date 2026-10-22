@@ -60,7 +60,7 @@ onRecordAfterCreateSuccess((e) => {
       return
     }
 
-    const eventos = config.get('eventos_habilitados') || {}
+    const eventos = JSON.parse(config.getString('eventos_habilitados') || '{}')
     if (!eventos.os_criada) {
       e.next()
       return
@@ -101,7 +101,10 @@ onRecordAfterCreateSuccess((e) => {
     const payload = {
       evento: 'os_criada',
       entidade: 'ordem_servico',
-      codigo_concessionaria: config.getString('codigo_concessionaria') || '',
+      codigo_concessionaria: require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(
+        empresaId,
+        config,
+      ),
       dados: {
         codigo_os_externo: os.id,
         status_os: os.getString('status'),
@@ -168,7 +171,7 @@ onRecordAfterUpdateSuccess((e) => {
 
     const statusNovo = os.getString('status')
     const statusAntigo = os.original().getString('status')
-    const eventos = config.get('eventos_habilitados') || {}
+    const eventos = JSON.parse(config.getString('eventos_habilitados') || '{}')
 
     let eventoNome = 'os_atualizada'
     let habilitado = true
@@ -213,7 +216,10 @@ onRecordAfterUpdateSuccess((e) => {
     const payload = {
       evento: eventoNome,
       entidade: 'ordem_servico',
-      codigo_concessionaria: config.getString('codigo_concessionaria') || '',
+      codigo_concessionaria: require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(
+        empresaId,
+        config,
+      ),
       dados: {
         codigo_os_externo: os.id,
         status_os: statusNovo,
@@ -266,7 +272,7 @@ onRecordAfterCreateSuccess((e) => {
       return
     }
 
-    const eventos = config.get('eventos_habilitados') || {}
+    const eventos = JSON.parse(config.getString('eventos_habilitados') || '{}')
     if (!eventos.cliente_criado) {
       e.next()
       return
@@ -275,7 +281,10 @@ onRecordAfterCreateSuccess((e) => {
     const payload = {
       evento: 'cliente_criado',
       entidade: 'cliente',
-      codigo_concessionaria: config.getString('codigo_concessionaria') || '',
+      codigo_concessionaria: require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(
+        empresaId,
+        config,
+      ),
       dados: {
         codigo_cliente_externo: cliente.id,
         nome_razao_social: cliente.getString('nome'),
@@ -324,7 +333,7 @@ onRecordAfterCreateSuccess((e) => {
       return
     }
 
-    const eventos = config.get('eventos_habilitados') || {}
+    const eventos = JSON.parse(config.getString('eventos_habilitados') || '{}')
     if (!eventos.veiculo_criado) {
       e.next()
       return
@@ -333,7 +342,10 @@ onRecordAfterCreateSuccess((e) => {
     const payload = {
       evento: 'veiculo_criado',
       entidade: 'veiculo',
-      codigo_concessionaria: config.getString('codigo_concessionaria') || '',
+      codigo_concessionaria: require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(
+        empresaId,
+        config,
+      ),
       dados: {
         codigo_veiculo_externo: veiculo.id,
         placa: veiculo.getString('placa'),

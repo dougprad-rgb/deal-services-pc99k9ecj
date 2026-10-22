@@ -6,6 +6,9 @@
  *
  * Envia HTTP POST/PUT para a URL configurada com credencial em header
  * (Authorization: Bearer <token> e X-API-Key: <key>).
+ * Quando a URL é o webservice SOAP do Workflow (aws_oficina.aspx), o teste de conexão
+ * chama a operação LOGIN com usuário e senha. O envio da fila por SOAP ainda não existe:
+ * os itens ficam com erro explícito em vez de serem postados como JSON no .aspx.
  * Tolera URL ou credencial vazia: marca como erro sem quebrar o fluxo principal.
  */
 routerAdd(
@@ -31,12 +34,129 @@ routerAdd(
     if (isTeste) {
       const urlBase = (body.url_base_api || '').trim()
       const apiKey = (body.api_key || '').trim()
-      const codConcessionaria = (body.codigo_concessionaria || '').trim()
+      // No teste, vale o código do cadastro da empresa; o do corpo é só reserva.
+      const codConcessionaria = empresaId
+        ? require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(empresaId, null) ||
+          (body.codigo_concessionaria || '').trim()
+        : (body.codigo_concessionaria || '').trim()
 
       if (!urlBase) {
         return e.json(400, {
           success: false,
           error: 'URL Base da API do Dealernet Workflow não informada',
+        })
+      }
+
+      // Webservice SOAP (GeneXus): valida usuário e senha pela operação LOGIN, que só lê.
+      if (/\.aspx/i.test(urlBase)) {
+        const usuario = (body.usuario_api || '').trim()
+        const senha = body.senha_api || ''
+
+        if (!usuario || !senha) {
+          return e.json(400, {
+            success: false,
+            error: 'Usuário e senha do webservice do Dealernet Workflow não informados',
+          })
+        }
+
+        const xmlEscape = (v) =>
+          String(v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+        const xmlTag = (xml, tag) => {
+          const m = new RegExp('<' + tag + '[^>]*>([^<]*)</' + tag + '>').exec(xml || '')
+          return m ? m[1] : ''
+        }
+
+        const soapUrl = urlBase.split('?')[0]
+        const envelope =
+          '<?xml version="1.0" encoding="utf-8"?>' +
+          '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:deal="DealerNet">' +
+          '<soapenv:Body><deal:WS_Oficina.LOGIN>' +
+          '<deal:Usuario_identificador>' +
+          xmlEscape(usuario) +
+          '</deal:Usuario_identificador>' +
+          '<deal:Usuariosenha_senha>' +
+          xmlEscape(senha) +
+          '</deal:Usuariosenha_senha>' +
+          '</deal:WS_Oficina.LOGIN></soapenv:Body></soapenv:Envelope>'
+
+        let soapStatus = 0
+        let soapErro = ''
+        let soapOk = false
+        let soapResumo = null
+
+        try {
+          const res = $http.send({
+            url: soapUrl,
+            method: 'POST',
+            headers: {
+              'Content-Type': 'text/xml; charset=utf-8',
+              SOAPAction: '"DealerNetaction/AWS_OFICINA.LOGIN"',
+            },
+            body: envelope,
+            timeout: 30,
+          })
+
+          soapStatus = res.statusCode
+          const xml = res.raw || ''
+          const msgRetorno = xmlTag(xml, 'Msg_retorno')
+          soapResumo = {
+            msg_retorno: msgRetorno,
+            usuario_codigo: xmlTag(xml, 'Usuario_Codigo'),
+            usuario_nome: xmlTag(xml, 'Usuario_Nome'),
+            empresa_padrao_codigo: xmlTag(xml, 'Usuario_EmpresaCodDefault'),
+            empresa_padrao_nome: xmlTag(xml, 'Usuario_EmpresaNomDefault'),
+          }
+
+          if (soapStatus >= 200 && soapStatus < 300 && msgRetorno.toLowerCase() === 'ok') {
+            soapOk = true
+          } else if (msgRetorno) {
+            soapErro = msgRetorno
+          } else {
+            soapErro = 'Dealernet retornou status HTTP ' + soapStatus
+          }
+        } catch (httpErr) {
+          soapErro = 'Falha ao contatar endpoint: ' + httpErr.toString()
+        }
+
+        if (empresaId) {
+          try {
+            const logRec = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+            logRec.set('empresa_id', empresaId)
+            logRec.set('direcao', 'envio')
+            logRec.set('entidade', 'teste_conexao')
+            logRec.set('registro_id', 'login')
+            logRec.set('status', soapOk ? 'sucesso' : 'erro')
+            logRec.set(
+              'mensagem',
+              soapOk
+                ? 'Login no webservice do Dealernet Workflow concluído com sucesso.'
+                : 'Falha no teste: ' + soapErro,
+            )
+            // A senha nunca vai para o log.
+            logRec.set('payload_enviado', { operacao: 'LOGIN', url: soapUrl, usuario: usuario })
+            logRec.set('payload_recebido', { status: soapStatus, resposta: soapResumo })
+            $app.save(logRec)
+          } catch (_) {}
+        }
+
+        return e.json(200, {
+          success: soapOk,
+          status: soapStatus,
+          resposta: soapResumo,
+          mensagem: soapOk
+            ? 'Conexão com Dealernet Workflow estabelecida com sucesso! Usuário ' +
+              soapResumo.usuario_nome +
+              ', empresa padrão ' +
+              soapResumo.empresa_padrao_codigo +
+              ' - ' +
+              soapResumo.empresa_padrao_nome +
+              '.'
+            : 'Falha no teste de conexão: ' + soapErro,
+          detalhes: soapErro,
         })
       }
 
@@ -137,7 +257,10 @@ routerAdd(
 
     const urlBaseApi = (config.getString('url_base_api') || '').trim()
     const apiKey = (config.getString('api_key') || '').trim()
-    const codConcessionaria = config.getString('codigo_concessionaria') || ''
+    const codConcessionaria = require(`${__hooks}/lib/dealernet.js`).codigoEmpresaDms(
+      empresaId,
+      config,
+    )
     const ativo = config.getBool('ativo')
 
     // Carregar itens da fila
@@ -198,10 +321,22 @@ routerAdd(
           log.set('registro_id', item.getString('registro_id'))
           log.set('status', 'erro')
           log.set('mensagem', erroMsg)
-          log.set('payload_enviado', item.get('payload'))
+          log.set('payload_enviado', JSON.parse(item.getString('payload') || '{}'))
           log.set('payload_recebido', null)
           $app.save(log)
         } catch (_) {}
+
+        errosCount++
+        resultados.push({ id: item.id, status: 'erro', erro: erroMsg })
+        continue
+      }
+
+      if (/\.aspx/i.test(urlBaseApi)) {
+        const erroMsg =
+          'Envio por SOAP (aws_oficina.aspx) ainda não implementado; nada foi enviado ao Workflow'
+        item.set('status', 'erro')
+        item.set('ultimo_erro', erroMsg)
+        $app.save(item)
 
         errosCount++
         resultados.push({ id: item.id, status: 'erro', erro: erroMsg })
@@ -222,7 +357,7 @@ routerAdd(
           log.set('registro_id', item.getString('registro_id'))
           log.set('status', 'erro')
           log.set('mensagem', erroMsg)
-          log.set('payload_enviado', item.get('payload'))
+          log.set('payload_enviado', JSON.parse(item.getString('payload') || '{}'))
           log.set('payload_recebido', null)
           $app.save(log)
         } catch (_) {}
@@ -235,11 +370,14 @@ routerAdd(
       // Preparar URL e método de destino conforme entidade
       const entidade = item.getString('entidade')
       const operacao = item.getString('operacao')
-      const payload = item.get('payload') || {}
+      const payload = JSON.parse(item.getString('payload') || '{}')
 
       let targetEndpoint = '/os'
       if (entidade === 'cliente') targetEndpoint = '/clientes'
       else if (entidade === 'veiculo') targetEndpoint = '/veiculos'
+      else if (entidade === 'kit_catalogo') targetEndpoint = '/catalogo/kits'
+      else if (entidade === 'peca_catalogo') targetEndpoint = '/catalogo/pecas'
+      else if (entidade === 'servico_catalogo') targetEndpoint = '/catalogo/servicos'
 
       let fullUrl = urlBaseApi
       if (fullUrl.endsWith('/')) {

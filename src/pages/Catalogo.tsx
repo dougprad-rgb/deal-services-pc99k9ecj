@@ -28,6 +28,9 @@ import {
   Check,
   X,
   AlertCircle,
+  Sparkles,
+  FileUp,
+  Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -129,6 +132,11 @@ export const Catalogo: React.FC = () => {
     id: string
     nome: string
   } | null>(null)
+
+  // Importação via IA (PDF/Excel das montadoras)
+  const [modalImportarOpen, setModalImportarOpen] = useState(false)
+  const [importando, setImportando] = useState(false)
+  const [etapaImportacao, setEtapaImportacao] = useState('')
 
   const carregarDados = async () => {
     if (!empresaAtiva) return
@@ -490,6 +498,45 @@ export const Catalogo: React.FC = () => {
     }
   }
 
+  // ===================== IMPORTAÇÃO VIA IA (PDF/EXCEL) =====================
+  const handleSelecionarArquivoImportar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivo = e.target.files?.[0]
+    e.target.value = ''
+    if (!arquivo || !empresaAtiva) return
+
+    setImportando(true)
+    setEtapaImportacao('Lendo arquivo e extraindo itens...')
+    try {
+      const { catalogoImportService } = await import('@/services/catalogoImport')
+      const resultado = await catalogoImportService.importarArquivo(arquivo, empresaAtiva.id)
+      await carregarDados()
+
+      const partes = [
+        resultado.kitsCriados > 0 ? `${resultado.kitsCriados} kit(s) criado(s)` : null,
+        resultado.kitsAtualizados > 0 ? `${resultado.kitsAtualizados} kit(s) atualizado(s)` : null,
+        resultado.pecasCriadas > 0 ? `${resultado.pecasCriadas} peça(s) criada(s)` : null,
+        resultado.pecasAtualizadas > 0 ? `${resultado.pecasAtualizadas} peça(s) atualizada(s)` : null,
+        resultado.servicosCriados > 0 ? `${resultado.servicosCriados} serviço(s) criado(s)` : null,
+        resultado.servicosAtualizados > 0
+          ? `${resultado.servicosAtualizados} serviço(s) atualizado(s)`
+          : null,
+      ].filter(Boolean)
+
+      toast.success(`Importação concluída: ${partes.join(', ')}.`)
+      if (resultado.itensIgnorados.length > 0) {
+        toast.warning(
+          `${resultado.itensIgnorados.length} linha(s) do arquivo não foram reconhecidas e precisam ser cadastradas manualmente.`,
+        )
+      }
+      setModalImportarOpen(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao importar arquivo.')
+    } finally {
+      setImportando(false)
+      setEtapaImportacao('')
+    }
+  }
+
   // ===================== FILTROS =====================
   const servicosFiltrados = useMemo(() => {
     return servicos.filter((s) => {
@@ -538,7 +585,7 @@ export const Catalogo: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <BookOpen className="w-7 h-7 text-[#FA1630]" />
+            <BookOpen className="w-7 h-7 text-[#2563EB]" />
             Cardápio de Serviços & Peças (Catálogo)
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -547,11 +594,19 @@ export const Catalogo: React.FC = () => {
           </p>
         </div>
 
-        <div>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => setModalImportarOpen(true)}
+            variant="outline"
+            className="border-[#2563EB]/30 text-[#2563EB] hover:bg-[#2563EB]/5 font-bold text-xs h-10 px-4 rounded-xl"
+          >
+            <Sparkles className="w-4 h-4 mr-1.5" />
+            Importar com IA
+          </Button>
           {abaAtiva === 'servicos' && (
             <Button
               onClick={handleNovoServico}
-              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+              className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-blue-500/20"
             >
               <Plus className="w-4 h-4 mr-1.5" />
               Novo Serviço
@@ -560,7 +615,7 @@ export const Catalogo: React.FC = () => {
           {abaAtiva === 'pecas' && (
             <Button
               onClick={handleNovaPeca}
-              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+              className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-blue-500/20"
             >
               <Plus className="w-4 h-4 mr-1.5" />
               Nova Peça
@@ -569,7 +624,7 @@ export const Catalogo: React.FC = () => {
           {abaAtiva === 'kits' && (
             <Button
               onClick={handleNovoKit}
-              className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-red-500/20"
+              className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-4 rounded-xl shadow-md shadow-blue-500/20"
             >
               <Plus className="w-4 h-4 mr-1.5" />
               Montar Novo Kit
@@ -587,7 +642,7 @@ export const Catalogo: React.FC = () => {
           }}
           className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
             abaAtiva === 'servicos'
-              ? 'border-[#FA1630] text-[#FA1630]'
+              ? 'border-[#2563EB] text-[#2563EB]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -605,7 +660,7 @@ export const Catalogo: React.FC = () => {
           }}
           className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
             abaAtiva === 'pecas'
-              ? 'border-[#FA1630] text-[#FA1630]'
+              ? 'border-[#2563EB] text-[#2563EB]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -623,7 +678,7 @@ export const Catalogo: React.FC = () => {
           }}
           className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
             abaAtiva === 'kits'
-              ? 'border-[#FA1630] text-[#FA1630]'
+              ? 'border-[#2563EB] text-[#2563EB]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -957,7 +1012,7 @@ export const Catalogo: React.FC = () => {
                               <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
                                 -{k.desconto_percentual}% OFF
                               </span>
-                              <div className="text-lg font-extrabold text-[#FA1630]">
+                              <div className="text-lg font-extrabold text-[#2563EB]">
                                 {formatCurrency(k.preco_total)}
                               </div>
                             </div>
@@ -1087,7 +1142,7 @@ export const Catalogo: React.FC = () => {
                       categoria: e.target.value as CategoriaServico,
                     })
                   }
-                  className="w-full h-10 px-3 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                  className="w-full h-10 px-3 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 >
                   {CATEGORIAS_SERVICO.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1130,7 +1185,7 @@ export const Catalogo: React.FC = () => {
                   id="servico_ativo"
                   checked={servicoForm.ativo}
                   onChange={(e) => setServicoForm({ ...servicoForm, ativo: e.target.checked })}
-                  className="w-4 h-4 rounded text-[#FA1630] focus:ring-[#FA1630]"
+                  className="w-4 h-4 rounded text-[#2563EB] focus:ring-[#2563EB]"
                 />
                 <Label
                   htmlFor="servico_ativo"
@@ -1163,7 +1218,7 @@ export const Catalogo: React.FC = () => {
               </Button>
               <Button
                 type="submit"
-                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs"
+                className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
               >
                 Salvar Serviço
               </Button>
@@ -1219,7 +1274,7 @@ export const Catalogo: React.FC = () => {
                   onChange={(e) =>
                     setPecaForm({ ...pecaForm, unidade: e.target.value as UnidadePeca })
                   }
-                  className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                  className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 >
                   {UNIDADES_PECA.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -1257,7 +1312,7 @@ export const Catalogo: React.FC = () => {
                 id="peca_ativo"
                 checked={pecaForm.ativo}
                 onChange={(e) => setPecaForm({ ...pecaForm, ativo: e.target.checked })}
-                className="w-4 h-4 rounded text-[#FA1630] focus:ring-[#FA1630]"
+                className="w-4 h-4 rounded text-[#2563EB] focus:ring-[#2563EB]"
               />
               <Label
                 htmlFor="peca_ativo"
@@ -1289,7 +1344,7 @@ export const Catalogo: React.FC = () => {
               </Button>
               <Button
                 type="submit"
-                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs"
+                className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
               >
                 Salvar Peça
               </Button>
@@ -1328,7 +1383,7 @@ export const Catalogo: React.FC = () => {
                   <select
                     value={kitForm.categoria}
                     onChange={(e) => setKitForm({ ...kitForm, categoria: e.target.value })}
-                    className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#FA1630]"
+                    className="w-full h-10 px-2 rounded-md border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   >
                     <option value="revisao">Revisão</option>
                     <option value="freios">Freios</option>
@@ -1375,7 +1430,7 @@ export const Catalogo: React.FC = () => {
               <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Wrench className="w-3.5 h-3.5 text-[#FA1630]" />
+                    <Wrench className="w-3.5 h-3.5 text-[#2563EB]" />
                     Mão de Obra no Kit
                   </span>
                   <span className="text-xs font-bold text-slate-600">
@@ -1465,7 +1520,7 @@ export const Catalogo: React.FC = () => {
               <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Package className="w-3.5 h-3.5 text-[#FA1630]" />
+                    <Package className="w-3.5 h-3.5 text-[#2563EB]" />
                     Peças & Insumos no Kit
                   </span>
                   <span className="text-xs font-bold text-slate-600">
@@ -1570,7 +1625,7 @@ export const Catalogo: React.FC = () => {
                 <span className="text-xs text-slate-400 block font-semibold">
                   Preço Final Promocional do Kit
                 </span>
-                <span className="text-2xl font-extrabold text-[#FA1630]">
+                <span className="text-2xl font-extrabold text-[#2563EB]">
                   {formatCurrency(totalCalculadoKit)}
                 </span>
               </div>
@@ -1587,12 +1642,53 @@ export const Catalogo: React.FC = () => {
               </Button>
               <Button
                 type="submit"
-                className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-6"
+                className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-6"
               >
                 Salvar Kit no Catálogo
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL DE IMPORTAÇÃO VIA IA ===================== */}
+      <Dialog open={modalImportarOpen} onOpenChange={(open) => !importando && setModalImportarOpen(open)}>
+        <DialogContent className="bg-white rounded-2xl max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900 font-bold flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-[#2563EB]" />
+              Importar Kits com IA
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-1">
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Envie o arquivo <strong>PDF ou Excel</strong> enviado pela montadora com a tabela de
+              peças, serviços ou kits de revisão. Nosso motor de extração local lê o arquivo e
+              cadastra automaticamente no catálogo — peças e serviços já existentes (mesmo nome) têm
+              o preço atualizado em vez de duplicados.
+            </p>
+
+            {importando ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-8 border-2 border-dashed border-slate-200 rounded-xl">
+                <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
+                <p className="text-xs text-slate-500 font-medium">{etapaImportacao}</p>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center gap-2 py-8 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-[#2563EB]/50 hover:bg-[#2563EB]/5 transition-colors">
+                <FileUp className="w-6 h-6 text-slate-400" />
+                <span className="text-xs text-slate-500 font-medium">
+                  Clique para selecionar o arquivo (.xlsx, .xls ou .pdf)
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.pdf"
+                  className="hidden"
+                  onChange={handleSelecionarArquivoImportar}
+                />
+              </label>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

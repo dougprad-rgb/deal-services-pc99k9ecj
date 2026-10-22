@@ -20,8 +20,9 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
   const headers = reqInfo.headers || {}
   const body = reqInfo.body || {}
 
-  // Extrair credencial do header
-  let apiKeyHeader = headers['x-api-key'] || headers['X-Api-Key'] || headers['X-API-Key'] || ''
+  // Extrair credencial do header. IMPORTANTE: o PocketBase normaliza os nomes de header
+  // pra lowercase com hífen -> underscore (ex.: "X-API-Key" chega aqui como "x_api_key").
+  let apiKeyHeader = headers['x_api_key'] || ''
   if (!apiKeyHeader && headers.authorization) {
     const authVal = headers.authorization
     if (authVal.startsWith('Bearer ')) {
@@ -33,16 +34,21 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
 
   // Identificar a empresa
   const codConcessionaria =
-    headers['x-concessionaria'] ||
-    headers['X-Concessionaria'] ||
-    body.codigo_concessionaria ||
-    body.concessionaria ||
-    ''
+    headers['x_concessionaria'] || body.codigo_concessionaria || body.concessionaria || ''
   const empresaIdParam = body.empresa_id || ''
 
   let config = null
 
+  // O código recebido é o "Código no DMS" do cadastro da empresa; o campo antigo da
+  // configuração (codigo_concessionaria) fica como reserva para quem ainda não migrou.
   if (codConcessionaria) {
+    try {
+      const empresaDms = $app.findFirstRecordByData('empresas', 'codigo_dms', codConcessionaria)
+      config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaDms.id)
+    } catch (_) {}
+  }
+
+  if (!config && codConcessionaria) {
     try {
       config = $app.findFirstRecordByData(
         'integracoes_config',
@@ -124,7 +130,12 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
   let mensagemRetorno = ''
 
   try {
-    if (entidade === 'ordem_servico' || evento.indexOf('os') !== -1) {
+    // `entidade !== 'agendamento'` é necessário aqui porque o valor padrão de `evento`
+    // ("atualizacao_os") contém a substring "os" e cairia neste branch por engano.
+    if (
+      entidade !== 'agendamento' &&
+      (entidade === 'ordem_servico' || evento.indexOf('os') !== -1)
+    ) {
       // Localiza a O.S. pelo id ou token ou filtro
       let os = null
       if (registroId) {
@@ -230,6 +241,42 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
         ' atualizada com sucesso via Dealernet Webhook (status: ' +
         os.getString('status') +
         ')'
+    } else if (entidade === 'agendamento') {
+      // Upsert por codigo_externo (idempotente) dentro da empresa identificada acima
+      const codigoExterno = dados.codigo_externo || dados.id || registroId || ''
+      let agendamento = null
+
+      if (codigoExterno) {
+        try {
+          agendamento = $app.findFirstRecordByFilter(
+            'agendamentos',
+            'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+            { empresa: empresaId, codigo: codigoExterno },
+          )
+        } catch (_) {}
+      }
+
+      if (!agendamento) {
+        const agendamentosCol = $app.findCollectionByNameOrId('agendamentos')
+        agendamento = new Record(agendamentosCol)
+        agendamento.set('empresa_id', empresaId)
+      }
+
+      if (dados.placa) agendamento.set('placa', dados.placa)
+      if (dados.data_agendada) agendamento.set('data_agendada', dados.data_agendada)
+      if (dados.consultor_nome) agendamento.set('consultor_nome', dados.consultor_nome)
+      if (dados.consultor_codigo_externo) {
+        agendamento.set('consultor_codigo_externo', dados.consultor_codigo_externo)
+      }
+      if (dados.cliente_nome) agendamento.set('cliente_nome', dados.cliente_nome)
+      if (dados.servico_previsto) agendamento.set('servico_previsto', dados.servico_previsto)
+      agendamento.set('status', dados.status || 'agendado')
+      if (codigoExterno) agendamento.set('codigo_externo', codigoExterno)
+
+      $app.save(agendamento)
+      sucesso = true
+      registroId = agendamento.id
+      mensagemRetorno = 'Agendamento ' + agendamento.id + ' sincronizado com sucesso'
     } else {
       // Outras entidades (ex: cliente, veiculo)
       sucesso = true
