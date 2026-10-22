@@ -22,7 +22,7 @@ export const Login: React.FC = () => {
   const [isCadastro, setIsCadastro] = useState(false)
   const [nome, setNome] = useState('')
   const [email, setEmail] = useState('contato@dealsys.com.br')
-  const [password, setPassword] = useState('Skip@Pass')
+  const [password, setPassword] = useState('Dealsys@123')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -80,11 +80,11 @@ export const Login: React.FC = () => {
       <div className="w-full max-w-md space-y-6">
         {/* Logo & Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#FA1630] text-white shadow-lg shadow-red-500/25 mb-2">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563EB] text-white shadow-lg shadow-blue-500/25 mb-2">
             <Wrench className="w-8 h-8 stroke-[2.2]" />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Dealsys <span className="text-[#FA1630]">Services</span>
+            Dealsys <span className="text-[#2563EB]">Services</span>
           </h1>
           <p className="text-sm text-slate-400">
             Gestão de pós-venda, recepção veicular e aprovação em tempo real
@@ -125,7 +125,7 @@ export const Login: React.FC = () => {
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
                     placeholder="Ex: Carlos Mecânico"
-                    className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#FA1630]"
+                    className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
                   />
                 </div>
               )}
@@ -141,7 +141,7 @@ export const Login: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu@email.com"
-                  className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#FA1630]"
+                  className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
                 />
               </div>
 
@@ -158,7 +158,7 @@ export const Login: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#FA1630]"
+                  className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
                 />
               </div>
 
@@ -174,7 +174,7 @@ export const Login: React.FC = () => {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#FA1630]"
+                    className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
                   />
                 </div>
               )}
@@ -186,7 +186,7 @@ export const Login: React.FC = () => {
                     <span>Acesso Demo pré-configurado:</span>
                   </div>
                   <div className="text-slate-400 font-mono text-[11px]">
-                    contato@dealsys.com.br / Skip@Pass
+                    contato@dealsys.com.br / Dealsys@123
                   </div>
                 </div>
               )}
@@ -196,7 +196,7 @@ export const Login: React.FC = () => {
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full h-11 bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold transition-all shadow-md shadow-red-500/20 active:scale-[0.98]"
+                className="w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold transition-all shadow-md shadow-blue-500/20 active:scale-[0.98]"
               >
                 {loading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />

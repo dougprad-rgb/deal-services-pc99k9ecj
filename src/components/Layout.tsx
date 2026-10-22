@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   LayoutDashboard,
   FileSpreadsheet,
+  BarChart3,
   BookOpen,
   Users,
   Settings,
@@ -20,6 +21,8 @@ import {
   RefreshCw,
   ChevronDown,
   CheckCircle2,
+  CalendarClock,
+  ArrowLeftRight,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -91,7 +94,7 @@ export default function Layout() {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-[#F5F7FA]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-[#FA1630] border-t-transparent rounded-full animate-spin" />
+          <div className="w-10 h-10 border-4 border-[#2563EB] border-t-transparent rounded-full animate-spin" />
           <p className="text-sm font-semibold text-slate-600">Carregando Dealsys Services...</p>
         </div>
       </div>
@@ -102,16 +105,45 @@ export default function Layout() {
     return null
   }
 
+  // Operação é o que se usa com o carro na porta. Cadastro é o que se mexe de vez
+  // em quando, sentado — por isso Clientes saiu daqui.
   const navItems = [
     { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { label: 'Agendamentos', path: '/agendamentos', icon: CalendarClock },
     { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
     { label: 'Oficina', path: '/oficina', icon: Wrench },
     { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
+    { label: 'Relatório de Vendas', path: '/relatorio-vendas', icon: BarChart3 },
     { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
+  ]
+
+  const cadastroNavItems = [
     { label: 'Clientes', path: '/clientes', icon: Users },
+    { label: 'Empresas', path: '/empresas', icon: Building2 },
+    { label: 'De/Para', path: '/de-para', icon: ArrowLeftRight },
   ]
 
   const empresaNavItems = [{ label: 'Integração Dealernet', path: '/integracao', icon: Network }]
+
+  const renderLink = (item: { label: string; path: string; icon: typeof Users }) => {
+    const Icon = item.icon
+    const isActive = location.pathname === item.path
+    return (
+      <NavLink
+        key={item.path}
+        to={item.path}
+        onClick={() => setMobileMenuOpen(false)}
+        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
+          isActive
+            ? 'bg-[#2563EB] text-white shadow-md shadow-blue-600/30 font-semibold'
+            : 'text-slate-300 hover:bg-[#253243] hover:text-white'
+        }`}
+      >
+        <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+        <span>{item.label}</span>
+      </NavLink>
+    )
+  }
   return (
     <div className="flex h-screen w-full bg-[#F5F7FA] overflow-hidden">
       {/* Mobile Drawer Backdrop */}
@@ -132,12 +164,12 @@ export default function Layout() {
         <div>
           <div className="h-16 flex items-center justify-between px-5 border-b border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#FA1630] flex items-center justify-center text-white shadow-md shadow-red-500/30">
+              <div className="w-9 h-9 rounded-xl bg-[#2563EB] flex items-center justify-center text-white shadow-md shadow-blue-500/30">
                 <Wrench className="w-5 h-5 stroke-[2.2]" />
               </div>
               <div>
                 <span className="font-extrabold text-lg tracking-tight text-white">
-                  Dealsys <span className="text-[#FA1630]">Services</span>
+                  Dealsys <span className="text-[#2563EB]">Services</span>
                 </span>
                 <span className="block text-[10px] text-slate-400 font-semibold tracking-wider uppercase">
                   Pós-Venda Automotivo
@@ -157,48 +189,17 @@ export default function Layout() {
             <div className="px-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Operação
             </div>
-            {navItems.map((item) => {
-              const Icon = item.icon
-              const isActive = location.pathname === item.path
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
-                    isActive
-                      ? 'bg-[#FA1630] text-white shadow-md shadow-red-600/30 font-semibold'
-                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                  <span>{item.label}</span>
-                </NavLink>
-              )
-            })}
+            {navItems.map(renderLink)}
+
+            <div className="px-3 pt-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              Cadastro
+            </div>
+            {cadastroNavItems.map(renderLink)}
 
             <div className="px-3 pt-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Empresa
             </div>
-            {empresaNavItems.map((item) => {
-              const Icon = item.icon
-              const isActive = location.pathname === item.path
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
-                    isActive
-                      ? 'bg-[#FA1630] text-white shadow-md shadow-red-600/30 font-semibold'
-                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                  <span>{item.label}</span>
-                </NavLink>
-              )
-            })}
+            {empresaNavItems.map(renderLink)}
           </nav>
         </div>
 
@@ -207,7 +208,7 @@ export default function Layout() {
           {/* Active Empresa Badge */}
           <div className="bg-[#131B24] p-2.5 rounded-xl border border-slate-800 flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#243142] flex items-center justify-center text-slate-300 shrink-0">
-              <Building2 className="w-4 h-4 text-[#FA1630]" />
+              <Building2 className="w-4 h-4 text-[#2563EB]" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-white truncate">
@@ -223,7 +224,7 @@ export default function Layout() {
           <div className="flex items-center justify-between pt-1 px-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <Avatar className="w-8 h-8 border border-slate-700">
-                <AvatarFallback className="bg-[#FA1630] text-white font-bold text-xs">
+                <AvatarFallback className="bg-[#2563EB] text-white font-bold text-xs">
                   {user.name ? user.name.slice(0, 2).toUpperCase() : 'OF'}
                 </AvatarFallback>
               </Avatar>
@@ -263,7 +264,7 @@ export default function Layout() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-left">
-                  <Building2 className="w-4 h-4 text-[#FA1630]" />
+                  <Building2 className="w-4 h-4 text-[#2563EB]" />
                   <span className="text-sm font-semibold text-slate-800 max-w-[140px] sm:max-w-[200px] truncate">
                     {empresaAtiva ? empresaAtiva.nome : 'Selecionar Oficina'}
                   </span>
@@ -314,7 +315,7 @@ export default function Layout() {
               <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline'}</span>
 
               {pendingCount > 0 ? (
-                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FA1630] text-white">
+                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#2563EB] text-white">
                   {syncing ? (
                     <RefreshCw className="w-3 h-3 animate-spin" />
                   ) : (

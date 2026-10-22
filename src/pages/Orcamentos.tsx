@@ -9,9 +9,17 @@ import type {
   ServicoOS,
   PlanoManutencao,
   KitCatalogo,
+  MotivoPerda,
 } from '@/types'
 import { catalogoService } from '@/services/catalogo'
-import { formatCurrency, formatDate, getStatusBadgeInfo } from '@/lib/formatters'
+import { formatCurrency, formatDate, getStatusBadgeInfo, MOTIVOS_PERDA_LABELS } from '@/lib/formatters'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   FileSpreadsheet,
   Search,
@@ -36,6 +44,23 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { toast } from 'sonner'
 
+const ItemStatusBadge: React.FC<{ status?: 'pendente' | 'aprovado' | 'recusado' }> = ({
+  status,
+}) => {
+  const info =
+    status === 'aprovado'
+      ? { label: 'Aprovado', color: 'bg-emerald-50 text-emerald-700' }
+      : status === 'recusado'
+        ? { label: 'Recusado', color: 'bg-red-50 text-red-700' }
+        : { label: 'Pendente', color: 'bg-slate-100 text-slate-500' }
+
+  return (
+    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${info.color}`}>
+      {info.label}
+    </span>
+  )
+}
+
 export const Orcamentos: React.FC = () => {
   const { empresaAtiva } = useAuth()
 
@@ -57,6 +82,7 @@ export const Orcamentos: React.FC = () => {
   // Motivo de recusa modal
   const [recusaModalOpen, setRecusaModalOpen] = useState(false)
   const [motivoRecusa, setMotivoRecusa] = useState('')
+  const [motivoPerdaConsultor, setMotivoPerdaConsultor] = useState<MotivoPerda | ''>('')
 
   const carregarOrdens = async () => {
     if (!empresaAtiva) return
@@ -141,37 +167,77 @@ export const Orcamentos: React.FC = () => {
     })
   }, [ordens, statusFiltro, busca])
 
-  // Aprovar Orçamento internamente
+  // Aprovar Orçamento internamente (marca O.S. e todos os itens como aprovados)
   const handleAprovar = async (osId: string) => {
     try {
+      const os = ordens.find((o) => o.id === osId) || selectedOS
+      const [itensServicos, itensPecas] = await Promise.all([
+        pb.collection('servicos_os').getFullList<ServicoOS>({ filter: `ordem_id = "${osId}"` }),
+        pb.collection('pecas_os').getFullList<PecaOS>({ filter: `ordem_id = "${osId}"` }),
+      ])
+      await Promise.all([
+        ...itensServicos.map((s) => pb.collection('servicos_os').update(s.id, { status: 'aprovado' })),
+        ...itensPecas.map((p) => pb.collection('pecas_os').update(p.id, { status: 'aprovado' })),
+      ])
+
       await pb.collection('ordens_servico').update(osId, {
         status: 'aprovado',
+        valor_aprovado: os?.valor_total || 0,
       })
       toast.success('Orçamento aprovado com sucesso!')
       carregarOrdens()
       if (selectedOS?.id === osId) {
         setSelectedOS((prev) => (prev ? { ...prev, status: 'aprovado' } : null))
+        setServicos((prev) => prev.map((s) => ({ ...s, status: 'aprovado' })))
+        setPecas((prev) => prev.map((p) => ({ ...p, status: 'aprovado' })))
       }
     } catch (_) {
       toast.error('Erro ao aprovar orçamento.')
     }
   }
 
-  // Recusar Orçamento com motivo
+  // Recusar Orçamento com motivo do cliente + motivo estruturado do consultor
   const handleConfirmarRecusa = async () => {
     if (!selectedOS) return
+    if (!motivoPerdaConsultor) {
+      toast.error('Selecione o motivo da venda perdida.')
+      return
+    }
     try {
+      const [itensServicos, itensPecas] = await Promise.all([
+        pb.collection('servicos_os').getFullList<ServicoOS>({
+          filter: `ordem_id = "${selectedOS.id}"`,
+        }),
+        pb.collection('pecas_os').getFullList<PecaOS>({ filter: `ordem_id = "${selectedOS.id}"` }),
+      ])
+      await Promise.all([
+        ...itensServicos.map((s) => pb.collection('servicos_os').update(s.id, { status: 'recusado' })),
+        ...itensPecas.map((p) => pb.collection('pecas_os').update(p.id, { status: 'recusado' })),
+      ])
+
       await pb.collection('ordens_servico').update(selectedOS.id, {
         status: 'recusado',
         motivo_recusa: motivoRecusa.trim() || 'Recusado pelo cliente',
+        motivo_perda_consultor: motivoPerdaConsultor,
+        valor_aprovado: 0,
       })
       toast.info('Orçamento marcado como recusado.')
       setRecusaModalOpen(false)
       setMotivoRecusa('')
+      setMotivoPerdaConsultor('')
       carregarOrdens()
       setSelectedOS((prev) =>
-        prev ? { ...prev, status: 'recusado', motivo_recusa: motivoRecusa } : null,
+        prev
+          ? {
+              ...prev,
+              status: 'recusado',
+              motivo_recusa: motivoRecusa,
+              motivo_perda_consultor: motivoPerdaConsultor,
+            }
+          : null,
       )
+      setServicos((prev) => prev.map((s) => ({ ...s, status: 'recusado' })))
+      setPecas((prev) => prev.map((p) => ({ ...p, status: 'recusado' })))
     } catch (_) {
       toast.error('Erro ao registrar recusa.')
     }
@@ -224,7 +290,7 @@ export const Orcamentos: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <FileSpreadsheet className="w-7 h-7 text-[#FA1630]" />
+            <FileSpreadsheet className="w-7 h-7 text-[#2563EB]" />
             Orçamentos & Ordens de Serviço
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -236,9 +302,9 @@ export const Orcamentos: React.FC = () => {
           <Link to="/catalogo">
             <Button
               variant="outline"
-              className="text-xs font-bold border-slate-300 hover:border-[#FA1630] hover:text-[#FA1630] bg-white h-9 rounded-xl"
+              className="text-xs font-bold border-slate-300 hover:border-[#2563EB] hover:text-[#2563EB] bg-white h-9 rounded-xl"
             >
-              <BookOpen className="w-3.5 h-3.5 mr-1.5 text-[#FA1630]" />
+              <BookOpen className="w-3.5 h-3.5 mr-1.5 text-[#2563EB]" />
               Ver Cardápio / Catálogo ({kits.length} Kits)
             </Button>
           </Link>
@@ -264,6 +330,7 @@ export const Orcamentos: React.FC = () => {
             { id: 'todos', label: 'Todos' },
             { id: 'aguardando_aprovacao', label: 'Aguardando' },
             { id: 'aprovado', label: 'Aprovados' },
+            { id: 'parcialmente_aprovado', label: 'Parcialmente Aprovados' },
             { id: 'recusado', label: 'Recusados' },
             { id: 'concluido', label: 'Concluídos' },
           ].map((f) => (
@@ -313,7 +380,7 @@ export const Orcamentos: React.FC = () => {
                   return (
                     <tr key={os.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-mono text-xs font-bold text-[#FA1630]">
+                        <div className="font-mono text-xs font-bold text-[#2563EB]">
                           {veiculo?.placa || 'PLACA'}
                         </div>
                         <div className="font-bold text-slate-900 text-xs sm:text-sm">
@@ -411,7 +478,7 @@ export const Orcamentos: React.FC = () => {
               {/* Header */}
               <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-start justify-between">
                 <div>
-                  <span className="font-mono text-xs font-bold text-[#FA1630]">
+                  <span className="font-mono text-xs font-bold text-[#2563EB]">
                     O.S. #{selectedOS.id.slice(0, 8).toUpperCase()}
                   </span>
                   <h2 className="text-xl font-extrabold text-slate-900 mt-0.5">
@@ -434,7 +501,7 @@ export const Orcamentos: React.FC = () => {
               </div>
 
               {/* Status Banner */}
-              <div className="p-3 bg-slate-100/70 border-b border-slate-200 flex items-center justify-between text-xs">
+              <div className="p-3 bg-slate-100/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-slate-600">Status atual:</span>
                   <span
@@ -442,15 +509,22 @@ export const Orcamentos: React.FC = () => {
                       getStatusBadgeInfo(selectedOS.status).color
                     }`}
                   >
-                    {selectedOS.status.replace('_', ' ')}
+                    {getStatusBadgeInfo(selectedOS.status).label}
                   </span>
                 </div>
 
-                {selectedOS.motivo_recusa && (
-                  <span className="text-red-600 font-medium italic">
-                    Motivo da recusa: {selectedOS.motivo_recusa}
-                  </span>
-                )}
+                <div className="flex flex-col items-end gap-0.5 text-right">
+                  {selectedOS.motivo_perda_consultor && (
+                    <span className="text-red-700 font-bold">
+                      Motivo (consultor): {MOTIVOS_PERDA_LABELS[selectedOS.motivo_perda_consultor]}
+                    </span>
+                  )}
+                  {selectedOS.motivo_recusa && (
+                    <span className="text-red-600 font-medium italic">
+                      Comentário do cliente: {selectedOS.motivo_recusa}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Corpo */}
@@ -487,12 +561,13 @@ export const Orcamentos: React.FC = () => {
                         <th className="py-2.5 px-3">Descrição</th>
                         <th className="py-2.5 px-3 text-center">Qtd</th>
                         <th className="py-2.5 px-3 text-right">Valor</th>
+                        <th className="py-2.5 px-3 text-center">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {servicos.length === 0 ? (
                         <tr>
-                          <td colSpan={3} className="py-4 text-center text-slate-400">
+                          <td colSpan={4} className="py-4 text-center text-slate-400">
                             Nenhum serviço lançado nesta O.S.
                           </td>
                         </tr>
@@ -505,6 +580,9 @@ export const Orcamentos: React.FC = () => {
                             </td>
                             <td className="py-2 px-3 text-right font-bold text-slate-900">
                               {formatCurrency(s.valor)}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <ItemStatusBadge status={s.status} />
                             </td>
                           </tr>
                         ))
@@ -525,12 +603,13 @@ export const Orcamentos: React.FC = () => {
                         <th className="py-2.5 px-3 text-center">Qtd</th>
                         <th className="py-2.5 px-3 text-right">Unitário</th>
                         <th className="py-2.5 px-3 text-right">Subtotal</th>
+                        <th className="py-2.5 px-3 text-center">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {pecas.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-4 text-center text-slate-400">
+                          <td colSpan={5} className="py-4 text-center text-slate-400">
                             Nenhuma peça incluída.
                           </td>
                         </tr>
@@ -544,6 +623,9 @@ export const Orcamentos: React.FC = () => {
                             </td>
                             <td className="py-2 px-3 text-right font-bold text-slate-900">
                               {formatCurrency((p.quantidade || 1) * (p.valor_unitario || 0))}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <ItemStatusBadge status={p.status} />
                             </td>
                           </tr>
                         ))
@@ -562,7 +644,7 @@ export const Orcamentos: React.FC = () => {
                     <span className="text-xs text-slate-400 block font-semibold">
                       Valor Total Final
                     </span>
-                    <span className="text-xl font-extrabold text-[#FA1630]">
+                    <span className="text-xl font-extrabold text-[#2563EB]">
                       {formatCurrency(totalGeral > 0 ? totalGeral : selectedOS.valor_total)}
                     </span>
                   </div>
@@ -630,8 +712,29 @@ export const Orcamentos: React.FC = () => {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 pt-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">
+                Motivo da venda perdida (consultor) *
+              </label>
+              <Select
+                value={motivoPerdaConsultor}
+                onValueChange={(v) => setMotivoPerdaConsultor(v as MotivoPerda)}
+              >
+                <SelectTrigger className="text-xs h-9">
+                  <SelectValue placeholder="Selecione o motivo..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(MOTIVOS_PERDA_LABELS).map(([valor, label]) => (
+                    <SelectItem key={valor} value={valor} className="text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <p className="text-xs text-slate-500">
-              Informe opcionalmente o motivo alegado pelo cliente (ex: valor elevado, adiamento para
+              Informe opcionalmente o comentário do cliente (ex: valor elevado, adiamento para
               próximo mês):
             </p>
             <Input
@@ -644,7 +747,10 @@ export const Orcamentos: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setRecusaModalOpen(false)}
+                onClick={() => {
+                  setRecusaModalOpen(false)
+                  setMotivoPerdaConsultor('')
+                }}
                 className="text-xs"
               >
                 Cancelar

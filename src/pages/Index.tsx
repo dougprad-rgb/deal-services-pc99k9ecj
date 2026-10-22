@@ -106,7 +106,7 @@ export const Index: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <Button
             onClick={() => navigate('/recepcao')}
-            className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold shadow-md shadow-red-500/20 active:scale-[0.98] transition-all rounded-xl"
+            className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all rounded-xl"
           >
             <Plus className="w-4 h-4 mr-1.5" />
             Nova Recepção
@@ -182,7 +182,7 @@ export const Index: React.FC = () => {
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Faturamento Aprovado
             </span>
-            <div className="w-9 h-9 rounded-xl bg-rose-50 text-[#FA1630] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center">
               <TrendingUp className="w-5 h-5" />
             </div>
           </CardHeader>
@@ -201,7 +201,7 @@ export const Index: React.FC = () => {
         <div className="lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-[#1B2430] flex items-center gap-2">
-              <ClipboardList className="w-5 h-5 text-[#FA1630]" />
+              <ClipboardList className="w-5 h-5 text-[#2563EB]" />
               Chegadas Recentes
             </h2>
             <Button
@@ -245,7 +245,7 @@ export const Index: React.FC = () => {
                             <div className="font-bold text-slate-900">
                               {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                             </div>
-                            <div className="text-xs font-mono font-semibold text-[#FA1630]">
+                            <div className="text-xs font-mono font-semibold text-[#2563EB]">
                               {veiculo ? veiculo.placa : '-'}
                             </div>
                           </td>
@@ -321,7 +321,7 @@ export const Index: React.FC = () => {
                   >
                     <div className="flex items-start justify-between">
                       <div>
-                        <span className="text-xs font-mono font-bold text-[#FA1630]">
+                        <span className="text-xs font-mono font-bold text-[#2563EB]">
                           {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
                         </span>
                         <div className="font-bold text-slate-900 text-sm">

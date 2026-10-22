@@ -12,5 +12,4 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   })
 }
 
-// @skip-protected: Do not remove. Required for React rendering.
 createRoot(document.getElementById('root')!).render(<App />)

@@ -13,6 +13,9 @@ export interface SalvarConfigInput {
   ativo: boolean
   url_base_api: string
   api_key: string
+  usuario_api: string
+  senha_api: string
+  tipo_os_padrao: number
   codigo_concessionaria: string
   direcao: DirecaoIntegracao
   eventos_habilitados: EventosIntegracao
@@ -64,6 +67,9 @@ export const integracaoService = {
       ativo: dados.ativo,
       url_base_api: dados.url_base_api,
       api_key: dados.api_key,
+      usuario_api: dados.usuario_api,
+      senha_api: dados.senha_api,
+      tipo_os_padrao: dados.tipo_os_padrao,
       codigo_concessionaria: dados.codigo_concessionaria,
       direcao: dados.direcao,
       eventos_habilitados: dados.eventos_habilitados,
@@ -97,6 +103,8 @@ export const integracaoService = {
     empresa_id?: string
     url_base_api: string
     api_key: string
+    usuario_api?: string
+    senha_api?: string
     codigo_concessionaria?: string
   }): Promise<TestarConexaoResposta> {
     return await pb.send<TestarConexaoResposta>('/backend/v1/integracao/enviar', {
@@ -106,6 +114,8 @@ export const integracaoService = {
         empresa_id: dados.empresa_id,
         url_base_api: dados.url_base_api,
         api_key: dados.api_key,
+        usuario_api: dados.usuario_api,
+        senha_api: dados.senha_api,
         codigo_concessionaria: dados.codigo_concessionaria,
       },
     })

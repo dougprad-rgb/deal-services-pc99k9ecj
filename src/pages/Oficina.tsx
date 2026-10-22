@@ -265,6 +265,7 @@ export const Oficina: React.FC = () => {
         valor,
         quantidade: 1,
         empresa_id: empresaAtiva.id,
+        status: 'pendente',
       })
       const atualizados = [...servicos, rec]
       setServicos(atualizados)
@@ -311,6 +312,7 @@ export const Oficina: React.FC = () => {
           valor: valorUnit,
           quantidade: s.quantidade || 1,
           empresa_id: empresaAtiva.id,
+          status: 'pendente',
         })
         novosServicosCriados.push(rec)
       }
@@ -325,6 +327,7 @@ export const Oficina: React.FC = () => {
           quantidade: p.quantidade || 1,
           valor_unitario: valorUnit,
           empresa_id: empresaAtiva.id,
+          status: 'pendente',
         })
         novasPecasCriadas.push(rec)
       }
@@ -369,6 +372,7 @@ export const Oficina: React.FC = () => {
         quantidade,
         valor_unitario,
         empresa_id: empresaAtiva.id,
+        status: 'pendente',
       })
       const atualizadas = [...pecas, rec]
       setPecas(atualizadas)
@@ -403,9 +407,9 @@ export const Oficina: React.FC = () => {
     )
     if (legenda === null) return
 
-    // Simula upload de arquivo com URL padronizada de CDN Curling
+    // Simula upload de arquivo com URL padronizada de placeholder de imagem
     const seed = Math.floor(Math.random() * 90) + 10
-    const url = `https://img.usecurling.com/p/800/600?q=engine+repair&seed=${seed}`
+    const url = `https://picsum.photos/seed/dealsys-os-${seed}/800/600`
 
     try {
       // Cria registro com arquivo simulado via fetch blob
@@ -466,7 +470,7 @@ export const Oficina: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <Wrench className="w-7 h-7 text-[#FA1630]" />
+            <Wrench className="w-7 h-7 text-[#2563EB]" />
             Oficina Digital
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -536,7 +540,7 @@ export const Oficina: React.FC = () => {
                         className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all cursor-pointer group active:cursor-grabbing"
                       >
                         <div className="flex items-start justify-between">
-                          <span className="font-mono text-xs font-bold text-[#FA1630]">
+                          <span className="font-mono text-xs font-bold text-[#2563EB]">
                             {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
                           </span>
                           <span className="text-[10px] font-bold text-slate-400">
@@ -545,7 +549,7 @@ export const Oficina: React.FC = () => {
                         </div>
 
                         <div className="mt-1">
-                          <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#FA1630] transition-colors">
+                          <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#2563EB] transition-colors">
                             {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                           </h4>
                           <p className="text-xs text-slate-500 mt-0.5">
@@ -608,7 +612,7 @@ export const Oficina: React.FC = () => {
               <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex items-start justify-between">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-[#FA1630]">
+                    <span className="font-mono text-sm font-bold text-[#2563EB]">
                       {selectedOS.expand?.veiculo_id?.placa || 'PLACA'}
                     </span>
                     <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-[#1B2430] text-white">
@@ -628,7 +632,7 @@ export const Oficina: React.FC = () => {
 
                 <div className="text-right">
                   <div className="text-xs text-slate-500 font-semibold uppercase">Total Atual</div>
-                  <div className="text-2xl font-extrabold text-[#FA1630]">
+                  <div className="text-2xl font-extrabold text-[#2563EB]">
                     {formatCurrency(selectedOS.valor_total || 0)}
                   </div>
                 </div>
@@ -667,7 +671,7 @@ export const Oficina: React.FC = () => {
                     onClick={() => setActiveTab(t.id as any)}
                     className={`py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
                       activeTab === t.id
-                        ? 'border-[#FA1630] text-[#FA1630]'
+                        ? 'border-[#2563EB] text-[#2563EB]'
                         : 'border-transparent text-slate-500 hover:text-slate-800'
                     }`}
                   >
@@ -786,7 +790,7 @@ export const Oficina: React.FC = () => {
                       <Button
                         type="button"
                         onClick={() => setModalKitAdicionarOpen(true)}
-                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                        className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
                         {catalogoKits.length})
@@ -805,9 +809,9 @@ export const Oficina: React.FC = () => {
                               key={sug.id}
                               type="button"
                               onClick={() => handleAddServico(sug.nome, sug.preco)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-xs font-medium text-slate-700 hover:text-[#2563EB] transition-colors flex items-center gap-1 shadow-sm"
                             >
-                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <Plus className="w-3 h-3 text-[#2563EB]" />
                               <span>{sug.nome}</span>
                               <span className="font-bold text-slate-900">
                                 ({formatCurrency(sug.preco)})
@@ -944,7 +948,7 @@ export const Oficina: React.FC = () => {
                       <Button
                         type="button"
                         onClick={() => setModalKitAdicionarOpen(true)}
-                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                        className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
                         {catalogoKits.length})
@@ -966,9 +970,9 @@ export const Oficina: React.FC = () => {
                                 setNovaPecaDesc(p.nome)
                                 setNovaPecaValor(p.preco.toString())
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-xs font-medium text-slate-700 hover:text-[#2563EB] transition-colors flex items-center gap-1 shadow-sm"
                             >
-                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <Plus className="w-3 h-3 text-[#2563EB]" />
                               <span>{p.nome}</span>
                               <span className="font-bold text-slate-900">
                                 ({formatCurrency(p.preco)})
@@ -1198,7 +1202,7 @@ export const Oficina: React.FC = () => {
                   <Button
                     onClick={() => handleEnviarOrcamento(selectedOS)}
                     disabled={enviandoWhats}
-                    className="w-full sm:w-auto bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-5 rounded-xl shadow-md shadow-red-500/20 active:scale-[0.98] transition-all"
+                    className="w-full sm:w-auto bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-5 rounded-xl shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
                   >
                     <MessageCircle className="w-4 h-4 mr-1.5" />
                     {enviandoWhats ? 'Enviando...' : 'Enviar Orçamento via WhatsApp'}
@@ -1215,7 +1219,7 @@ export const Oficina: React.FC = () => {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl p-6">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-5 h-5 text-[#FA1630]" />
+              <Layers className="w-5 h-5 text-[#2563EB]" />
               Cardápio de Kits Disponíveis
             </DialogTitle>
           </DialogHeader>
@@ -1263,7 +1267,7 @@ export const Oficina: React.FC = () => {
                               <span className="text-xs text-slate-400 line-through block">
                                 {formatCurrency(totalBruto)}
                               </span>
-                              <div className="text-base font-extrabold text-[#FA1630]">
+                              <div className="text-base font-extrabold text-[#2563EB]">
                                 {formatCurrency(k.preco_total)}
                               </div>
                             </div>
@@ -1319,7 +1323,7 @@ export const Oficina: React.FC = () => {
                           size="sm"
                           disabled={adicionandoKit}
                           onClick={() => handleAdicionarKitCompleto(k)}
-                          className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-4"
+                          className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-4"
                         >
                           {adicionandoKit ? 'Adicionando...' : 'Incluir Este Kit na O.S.'}
                         </Button>

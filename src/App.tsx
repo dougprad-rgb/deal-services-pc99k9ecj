@@ -1,4 +1,5 @@
 /* Main App Component - Handles routing (using react-router-dom), query client and other providers */
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
@@ -7,14 +8,21 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import Index from './pages/Index'
 import Login from './pages/Login'
 import Recepcao from './pages/Recepcao'
+import Agendamentos from './pages/Agendamentos'
 import Oficina from './pages/Oficina'
 import Orcamentos from './pages/Orcamentos'
 import Clientes from './pages/Clientes'
+import Empresas from './pages/Empresas'
+import DePara from './pages/DePara'
 import Catalogo from './pages/Catalogo'
 import Integracao from './pages/Integracao'
 import AprovacaoPublica from './pages/AprovacaoPublica'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
+
+// Carregado sob demanda: evita colocar o recharts (~380kB) no bundle principal
+// pra todo mundo, já que só quem abre essa tela precisa dele.
+const RelatorioVendas = lazy(() => import('./pages/RelatorioVendas'))
 
 const App = () => (
   <BrowserRouter>
@@ -33,11 +41,22 @@ const App = () => (
           {/* Rotas autenticadas sob o Layout global */}
           <Route element={<Layout />}>
             <Route path="/" element={<Index />} />
+            <Route path="/agendamentos" element={<Agendamentos />} />
             <Route path="/recepcao" element={<Recepcao />} />
             <Route path="/oficina" element={<Oficina />} />
             <Route path="/orcamentos" element={<Orcamentos />} />
+            <Route
+              path="/relatorio-vendas"
+              element={
+                <Suspense fallback={<div className="p-6 text-sm text-slate-500">Carregando...</div>}>
+                  <RelatorioVendas />
+                </Suspense>
+              }
+            />
             <Route path="/catalogo" element={<Catalogo />} />
             <Route path="/clientes" element={<Clientes />} />
+            <Route path="/empresas" element={<Empresas />} />
+            <Route path="/de-para" element={<DePara />} />
             <Route path="/integracao" element={<Integracao />} />
           </Route>
 

@@ -15,7 +15,7 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
 5. [Configuração de Variáveis de Ambiente](#-configuração-de-variáveis-de-ambiente)
 6. [Scripts Disponíveis](#-scripts-disponíveis)
 7. [Credenciais de Demonstração (Demo)](#-credenciais-de-demonstração-demo)
-8. [Arquitetura do Backend (PocketBase / Skip Cloud)](#-arquitetura-do-backend-pocketbase--skip-cloud)
+8. [Arquitetura do Backend (PocketBase)](#-arquitetura-do-backend-pocketbase)
 9. [Endpoints Customizados sob `/backend/v1/`](#-endpoints-customizados-sob-backendv1)
 10. [Fluxo de Trabalho Sugerido e Conexão GitHub](#-fluxo-de-trabalho-sugerido-e-conexão-github)
 
@@ -63,7 +63,7 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
 - **PocketBase SDK (`pocketbase ~0.26.9`)**
 
 ### Backend
-- **PocketBase (Skip Cloud)**: backend em Go embarcado com banco de dados SQLite, sistema de autenticação, controle de permissões (Rules), Realtime WebSocket e storage de arquivos.
+- **PocketBase**: backend em Go embarcado com banco de dados SQLite, sistema de autenticação, controle de permissões (Rules), Realtime WebSocket e storage de arquivos. Roda localmente via Docker ou em qualquer instância própria.
 - **JS Migrations (`pocketbase/migrations/`)**: schema versionado declarativamente.
 - **pb_hooks (`pocketbase/hooks/`)**: rotas e hooks acionados por eventos do banco ou chamadas HTTP sob `/backend/v1/`.
 
@@ -74,13 +74,13 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
 ```
 ├── pocketbase/
 │   ├── hooks/                     # Regras de negócio do backend (pb_hooks)
-│   │   ├── gerar_pdf.js           # Rota GET /backend/v1/orcamento/{id}/pdf
-│   │   ├── integracao_dispatch.js # Hooks acionados ao criar/alterar OS, clientes e veículos
-│   │   ├── integracao_webhook.js  # Rota POST /backend/v1/integracao/receber (DMS -> Oficina)
-│   │   ├── integracao_worker.js   # Rota POST /backend/v1/integracao/enviar (Fila -> DMS / Ping)
-│   │   ├── sincronizar_offline.js # Rota POST /backend/v1/sincronizar (Lote offline do PWA)
-│   │   ├── whatsapp_send.js       # Rota POST /backend/v1/whatsapp/send (Disparo ou link wa.me)
-│   │   └── whatsapp_webhook.js    # Rota GET/POST /backend/v1/whatsapp/webhook (Meta Cloud API)
+│   │   ├── gerar_pdf.pb.js           # Rota GET /backend/v1/orcamento/{id}/pdf
+│   │   ├── integracao_dispatch.pb.js # Hooks acionados ao criar/alterar OS, clientes e veículos
+│   │   ├── integracao_webhook.pb.js  # Rota POST /backend/v1/integracao/receber (DMS -> Oficina)
+│   │   ├── integracao_worker.pb.js   # Rota POST /backend/v1/integracao/enviar (Fila -> DMS / Ping)
+│   │   ├── sincronizar_offline.pb.js # Rota POST /backend/v1/sincronizar (Lote offline do PWA)
+│   │   ├── whatsapp_send.pb.js       # Rota POST /backend/v1/whatsapp/send (Disparo ou link wa.me)
+│   │   └── whatsapp_webhook.pb.js    # Rota GET/POST /backend/v1/whatsapp/webhook (Meta Cloud API)
 │   └── migrations/                # Migrações versionadas do PocketBase
 │       ├── 0001_create_schema.js  # Coleções base (empresas, users, clientes, veiculos, os, pecas, etc.)
 │       ├── 0002_seed_demo_data.js # Carga inicial de dados de demonstração
@@ -159,20 +159,27 @@ O projeto foi projetado com foco em agilidade na pista/oficina (consultor técni
    npm install
    ```
 
-4. **Configurar a variável de ambiente do backend**:
-   Crie um arquivo `.env` na raiz do projeto (ou `.env.local`) informando a URL do PocketBase remoto disponibilizado pelo Skip Cloud:
+4. **Subir o backend PocketBase local via Docker**:
+   ```bash
+   docker compose up -d pocketbase
+   docker compose exec pocketbase pocketbase superuser upsert admin@dealsys.local SUA_SENHA_AQUI
+   ```
+   As migrações em `pocketbase/migrations/` são executadas automaticamente na primeira inicialização, criando o schema completo e a carga de dados demo.
+
+5. **Configurar a variável de ambiente do backend**:
+   Crie um arquivo `.env` na raiz do projeto apontando para a instância local:
    ```env
-   VITE_POCKETBASE_URL=https://sua-instancia.cloud.goskip.dev
+   VITE_POCKETBASE_URL=http://127.0.0.1:8090
    ```
    *(Consulte a seção seguinte para entender como o frontend lê essa variável).*
 
-5. **Iniciar o servidor de desenvolvimento**:
+6. **Iniciar o servidor de desenvolvimento**:
    ```bash
    npm run dev
    # ou
    npm start
    ```
-   Acesse a aplicação no navegador em [http://localhost:5173](http://localhost:5173).
+   Acesse a aplicação no navegador em [http://localhost:8080](http://localhost:8080).
 
 ---
 
@@ -188,12 +195,12 @@ Variáveis suportadas:
 
 | Variável | Obrigatória? | Descrição | Exemplo |
 | :--- | :---: | :--- | :--- |
-| `VITE_POCKETBASE_URL` | **Sim** | URL base da instância remota do PocketBase (Skip Cloud) ou local (`http://127.0.0.1:8090`). | `https://sua-instancia.cloud.goskip.dev` |
-| `VITE_PUBLIC_URL` | Opcional | URL pública do frontend usada pelos hooks do backend na criação do link seguro de aprovação no WhatsApp. | `http://localhost:5173` ou `https://meuapp.com.br` |
+| `VITE_POCKETBASE_URL` | **Sim** | URL base da instância do PocketBase, local (`http://127.0.0.1:8090`) ou de produção própria. | `http://127.0.0.1:8090` |
+| `VITE_PUBLIC_URL` | Opcional | URL pública do frontend usada pelos hooks do backend na criação do link seguro de aprovação no WhatsApp. | `http://localhost:8080` ou `https://meuapp.com.br` |
 
 > **Nota para o ambiente local:** Crie o arquivo `.env.local` na raiz do projeto com o conteúdo:
 > ```env
-> VITE_POCKETBASE_URL=https://sua-instancia.cloud.goskip.dev
+> VITE_POCKETBASE_URL=http://127.0.0.1:8090
 > ```
 > O Vite carrega automaticamente arquivos `.env.local` sem necessidade de reinicializar processos de compilação complexos.
 
@@ -223,7 +230,7 @@ Definidos no `package.json`:
 A base de dados possui uma carga inicial pré-configurada (migração `0002_seed_demo_data.js`):
 
 - **E-mail de acesso:** `contato@dealsys.com.br`
-- **Senha:** `Skip@Pass`
+- **Senha:** `Dealsys@123`
 - **Empresa Demonstração:** `Oficina Demo Motors` (Slug: `demo`)
 - **Dados incluídos para teste:**
   - Clientes cadastrados: *João Silva*, *Maria Oliveira* e *Carlos Santos*.
@@ -233,9 +240,9 @@ A base de dados possui uma carga inicial pré-configurada (migração `0002_seed
 
 ---
 
-## 🏛️ Arquitetura do Backend (PocketBase / Skip Cloud)
+## 🏛️ Arquitetura do Backend (PocketBase)
 
-O backend é gerenciado pelo ecossistema **Skip Cloud / PocketBase**:
+O backend é gerenciado pelo **PocketBase**, rodando em container Docker próprio (`docker-compose.yml` / `pocketbase/Dockerfile`):
 
 1. **Migrações (`pocketbase/migrations/`)**:
    - Arquivos JavaScript executados ordenadamente na inicialização do servidor.
@@ -256,17 +263,17 @@ Todos os endpoints de regras de negócio customizadas residem sob o prefixo `/ba
 
 | Método | Rota | Arquivo Hook | Descrição |
 | :---: | :--- | :--- | :--- |
-| **POST** | `/backend/v1/whatsapp/send` | `whatsapp_send.js` | Dispara mensagem de orçamento para o cliente via Meta Cloud API (se configurada) ou gera o link formatado para abertura direta no `wa.me`. Vincula token seguro e atualiza status da O.S. |
-| **GET** | `/backend/v1/whatsapp/webhook` | `whatsapp_webhook.js` | Endpoint de verificação do Webhook da Meta (`hub.mode`, `hub.verify_token`, `hub.challenge`). |
-| **POST** | `/backend/v1/whatsapp/webhook` | `whatsapp_webhook.js` | Recebe atualizações de status de entrega/leitura do WhatsApp ou mensagens do cliente (ex.: respostas "aprovo", "recuso"). |
-| **GET** | `/backend/v1/orcamento/{id}/pdf` | `gerar_pdf.js` | Retorna página HTML estilizada e pronta para impressão/PDF do orçamento com dados da empresa, cliente, veículo, lista de peças e mão de obra. |
-| **POST** | `/backend/v1/sincronizar` | `sincronizar_offline.js` | Recebe lote de operações gravadas em modo offline pelo PWA e executa a persistência atômica no banco de dados. |
-| **POST** | `/backend/v1/integracao/enviar` | `integracao_worker.js` | Processa a fila de saída para o Dealernet Workflow DMS ou dispara ping de teste de conectividade. |
-| **POST** | `/backend/v1/integracao/receber` | `integracao_webhook.js` | Webhook público para receber eventos disparados pelo Dealernet Workflow (DMS -> Oficina), autenticado por `X-API-Key`. |
+| **POST** | `/backend/v1/whatsapp/send` | `whatsapp_send.pb.js` | Dispara mensagem de orçamento para o cliente via Meta Cloud API (se configurada) ou gera o link formatado para abertura direta no `wa.me`. Vincula token seguro e atualiza status da O.S. |
+| **GET** | `/backend/v1/whatsapp/webhook` | `whatsapp_webhook.pb.js` | Endpoint de verificação do Webhook da Meta (`hub.mode`, `hub.verify_token`, `hub.challenge`). |
+| **POST** | `/backend/v1/whatsapp/webhook` | `whatsapp_webhook.pb.js` | Recebe atualizações de status de entrega/leitura do WhatsApp ou mensagens do cliente (ex.: respostas "aprovo", "recuso"). |
+| **GET** | `/backend/v1/orcamento/{id}/pdf` | `gerar_pdf.pb.js` | Retorna página HTML estilizada e pronta para impressão/PDF do orçamento com dados da empresa, cliente, veículo, lista de peças e mão de obra. |
+| **POST** | `/backend/v1/sincronizar` | `sincronizar_offline.pb.js` | Recebe lote de operações gravadas em modo offline pelo PWA e executa a persistência atômica no banco de dados. |
+| **POST** | `/backend/v1/integracao/enviar` | `integracao_worker.pb.js` | Processa a fila de saída para o Dealernet Workflow DMS ou dispara ping de teste de conectividade. |
+| **POST** | `/backend/v1/integracao/receber` | `integracao_webhook.pb.js` | Webhook público para receber eventos disparados pelo Dealernet Workflow (DMS -> Oficina), autenticado por `X-API-Key`. |
 
 ---
 
-## 🚀 Fluxo de Trabalho Sugerido e Conexão GitHub
+## 🚀 Fluxo de Trabalho Sugerido
 
 ### Fluxo de Trabalho Local
 1. Crie uma branch para a funcionalidade:
@@ -285,14 +292,6 @@ Todos os endpoints de regras de negócio customizadas residem sob o prefixo `/ba
    git commit -m "feat: adiciona nova funcionalidade"
    git push origin feature/minha-melhoria
    ```
-
-### Conectando ao GitHub via Painel Skip Cloud
-Quando você conectar o repositório GitHub através do painel do **Skip Cloud**:
-1. No painel do projeto no Skip Cloud, clique na opção **Connect GitHub** / **Conectar Repositório**.
-2. Selecione sua organização e repositório (ou autorize a criação de um novo).
-3. Uma vez conectado:
-   - Todo commit enviado para a branch principal (`main`) disparará o deploy contínuo do frontend.
-   - As migrações em `pocketbase/migrations/` e os hooks em `pocketbase/hooks/` são sincronizados e aplicados automaticamente na sua instância em nuvem do PocketBase.
 
 ---
 

@@ -1,3 +1,13 @@
+import type { MotivoPerda } from '@/types'
+
+/**
+ * Formata uma Date para o formato que o PocketBase espera em filtros contra campos
+ * date/autodate ("YYYY-MM-DD HH:MM:SS.sssZ", com espaço). `date.toISOString()` sozinho
+ * (formato com "T") faz o filtro silenciosamente não bater com nada — comparação
+ * >=/< sempre retorna vazio apesar do valor existir.
+ */
+export const toPocketBaseFilterDate = (date: Date): string => date.toISOString().replace('T', ' ')
+
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = typeof val === 'number' ? val : 0
   return new Intl.NumberFormat('pt-BR', {
@@ -40,6 +50,16 @@ export const formatDate = (dateStr: string | undefined | null): string => {
   }
 }
 
+export const MOTIVOS_PERDA_LABELS: Record<MotivoPerda, string> = {
+  preco_elevado: 'Preço elevado',
+  concorrencia: 'Foi para a concorrência',
+  cliente_desistiu: 'Cliente desistiu do reparo',
+  sem_prazo: 'Sem prazo disponível',
+  divergencia_diagnostico: 'Cliente não concordou com o diagnóstico',
+  sem_peca_disponivel: 'Peça/serviço sem disponibilidade',
+  outro: 'Outro',
+}
+
 export const getStatusBadgeInfo = (status: string) => {
   switch (status) {
     case 'rascunho':
@@ -62,6 +82,11 @@ export const getStatusBadgeInfo = (status: string) => {
       return { label: 'Aprovado', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
     case 'recusado':
       return { label: 'Recusado', color: 'bg-red-50 text-red-700 border-red-200' }
+    case 'parcialmente_aprovado':
+      return {
+        label: 'Parcialmente Aprovado',
+        color: 'bg-amber-50 text-amber-700 border-amber-200',
+      }
     case 'concluido':
       return { label: 'Concluído', color: 'bg-gray-100 text-gray-800 border-gray-300' }
     default:
