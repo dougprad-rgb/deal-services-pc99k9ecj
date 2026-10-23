@@ -8,6 +8,8 @@ export interface Empresa extends RecordModel {
   dominio?: string
   /** Código que identifica esta loja no Dealernet. */
   codigo_dms?: string
+  /** Marca (montadora) da loja, ex.: FIAT. Padrão do checklist quando o veículo não traz. */
+  marca?: string
   /**
    * ParametroEmpresaOfc_ModeloChecklist, cru como vem do DMS.
    * Na base da Milazzo assume NULL, '007', 'FCA' e 'JEP' — já é por montadora.
@@ -66,12 +68,28 @@ export type WhatsAppEnvioStatus = 'pendente' | 'enviado' | 'entregue' | 'lido' |
 
 export type CategoriaChecklist = 'Externas' | 'Internas' | 'Mecânicas'
 
+/** Opção de resposta de um grupo do walkaround do Dealernet. */
+export interface OpcaoChecklist {
+  codigo: string
+  rotulo: string
+  /** Escolher esta opção marca o item como avaria. */
+  avaria: boolean
+}
+
 export interface ChecklistItem {
   categoria: CategoriaChecklist
   item: string
   status: 'ok' | 'avaria' | 'nao_verificado'
   descricao?: string
   fotos?: string[]
+  /** Item do checklist de walkaround do Dealernet: grupo, código e opções de resposta do grupo. */
+  grupo?: string
+  grupo_codigo?: number
+  codigo_dealernet?: number
+  critico?: boolean
+  opcoes?: OpcaoChecklist[]
+  /** Código da opção escolhida (A, B, M ou N, como no Dealernet). */
+  resposta?: string
   /** Vista de cada foto (mesmo índice de `fotos`); ausente nas fotos antigas = vale para qualquer vista. */
   fotos_vistas?: string[]
   /** Marcas feitas sobre as fotos desta avaria. */
@@ -99,6 +117,13 @@ export interface AvariaMarcada {
   foto_index?: number
   /** Croqui (tipo de carroceria) sobre o qual a marca foi feita, quando não foi na foto. */
   croqui?: string
+  /**
+   * Retângulo ocupado pelo veículo na superfície marcada [x0, y0, x1, y1], em percentual.
+   * Serve para levar a marca ao desenho padrão do Dealernet, que tem outras margens.
+   */
+  caixa?: [number, number, number, number]
+  /** Ponto marcado direto no croqui do Dealernet, em pixels do desenho (481x357). */
+  dealernet?: [number, number]
 }
 
 /** Região clicável de uma vista: polígono em percentual da imagem. */

@@ -20,6 +20,26 @@ export interface AgendamentoWF {
   consultor_nome: string
   cliente_aguarda: boolean
   cadastro_ok?: boolean
+  /** Registro deste agendamento no sistema (coleção agendamentos). */
+  local_id?: string
+  /** Número da O.S. já aberta no Dealernet a partir deste agendamento. */
+  os_dealernet?: string
+  /** O.S. local do checklist de entrada (feito na Recepção). */
+  checklist_os_id?: string
+  /** Itens do checklist sem verificação; -1 = checklist ainda não feito. */
+  checklist_pendentes?: number
+  checklist_ok?: boolean
+  /** Vistoria (walkaround) já gravada no Dealernet para a O.S. deste agendamento. */
+  vistoria_dealernet?: string
+  /** Resultado da última tentativa de envio da vistoria. */
+  vistoria_mensagem?: string
+  /** Primeiro orçamento do agendamento (o que vira a O.S.). */
+  orcamento_dealernet?: string
+  /** Todos os orçamentos do agendamento: o primeiro e os complementares. */
+  orcamentos?: OrcamentoAgendamento[]
+  /** Quando o Dealernet enviou o orçamento por e-mail ao cliente. */
+  orcamento_enviado_em?: string
+  orcamento_mensagem?: string
   tmos: Array<{
     codigo: number
     referencia: string
@@ -83,6 +103,20 @@ export interface KitWF {
   }>
 }
 
+/** Kit do De/Para que contém o TMO do atendimento. */
+export interface KitDoTmo {
+  kit_codigo: number
+  descricao: string
+  marca: string
+  modelo: string
+  ano_inicial: number
+  ano_final: number
+  km: number
+  /** Referências do atendimento que estão no kit. */
+  tmos_coincidentes: string[]
+  tmos_do_kit: string[]
+}
+
 export interface PrecoServicoWF {
   referencia: string
   codigo: number
@@ -117,6 +151,104 @@ interface Resposta {
   mensagem?: string
 }
 
+/** Itens enviados ao Dealernet: só referências, quantidades e tempo; o DMS define os valores. */
+export interface DadosAtendimento {
+  agendamento_codigo: number
+  placa: string
+  km: number
+  consultor_codigo: number
+  observacao: string
+  servicos: Array<{
+    referencia: string
+    /** Código do TMO, quando já conhecido: poupa a busca pela referência no servidor. */
+    codigo?: number
+    /** Tempo em horas (do kit ou digitado). Sem ele, o servidor usa o padrão do Dealernet. */
+    tempo?: number
+    quantidade: number
+    kit_codigo?: number
+    pecas: Array<{ referencia: string; quantidade: number }>
+  }>
+}
+
+/** Orçamento gerado no Dealernet a partir do agendamento. */
+export interface OrcamentoAgendamento {
+  codigo: string
+  /** Gerado depois do primeiro orçamento do atendimento. */
+  complementar: boolean
+  gerado_em?: string
+  /** Quando o orçamento foi enviado por e-mail ao cliente. */
+  enviado_em?: string
+  sms_em?: string
+  whatsapp_em?: string
+  mensagem?: string
+  /** O.S. que já estava aberta quando o orçamento foi gerado. */
+  os_vinculada?: string
+  /** O.S. em que os itens autorizados entraram (conversão). */
+  os?: string
+  convertido_em?: string
+}
+
+/** PEN = pendente, AUT = autorizado pelo cliente, CAN = não autorizado. */
+export type StatusAutorizacao = 'PEN' | 'AUT' | 'CAN' | string
+
+export interface ServicoOrcamentoWF {
+  chave: number
+  referencia: string
+  descricao: string
+  tempo: number
+  quantidade: number
+  valor: number
+  /** Desconto do item em reais (para a quantidade toda). */
+  desconto: number
+  kit: number
+  status: StatusAutorizacao
+  pecas: Array<{
+    chave: number
+    referencia: string
+    descricao: string
+    quantidade: number
+    valor: number
+    desconto: number
+    status: StatusAutorizacao
+  }>
+}
+
+/** Cabeçalho do orçamento como está gravado no Dealernet. */
+export interface CabecalhoOrcamentoWF {
+  numero: number
+  data: string
+  validade: string
+  cliente_codigo: number
+  cliente_nome: string
+  cliente_documento: string
+  cliente_email: string
+  placa: string
+  modelo: string
+  km: number
+  observacao: string
+  complementar: boolean
+}
+
+export interface ItensOrcamentoWF {
+  orcamento_codigo: number
+  servicos: ServicoOrcamentoWF[]
+  cabecalho: CabecalhoOrcamentoWF | null
+  contagem: { PEN: number; AUT: number; CAN: number }
+  /** Conferência feita depois de gravar (itens que não ficaram como pedido). */
+  aviso: string
+}
+
+export interface ResultadoEnvioOrcamento {
+  success: boolean
+  mensagem: string
+}
+
+export interface ResultadoVistoria {
+  success: boolean
+  vistoria: number
+  mensagem: string
+}
+
 async function chamar<T extends Resposta>(acao: string, body: Record<string, unknown>): Promise<T> {
   return await pb.send<T>('/backend/v1/dealernet/atendimento', {
     method: 'POST',
@@ -141,6 +273,36 @@ export const dealernetService = {
   },
 
   /** Cadastro do cliente no Dealernet e o que falta atualizar. */
+  /** Reenvia ao Dealernet a vistoria (respostas do walkaround) da O.S. do agendamento. */
+  enviarVistoria(
+    empresaId: string,
+    agendamentoCodigo: number,
+    veiculoCodigo: number,
+    placa: string,
+  ) {
+    return chamar<Resposta & ResultadoVistoria>('enviar_vistoria', {
+      empresa_id: empresaId,
+      agendamento_codigo: agendamentoCodigo,
+      veiculo_codigo: veiculoCodigo,
+      placa,
+    })
+  },
+
+  /** Checklist de walkaround configurado no Dealernet (grupos, itens e opções de resposta). */
+  checklistWalkaround(empresaId: string, marca: string, km: number) {
+    return chamar<
+      Resposta & {
+        grupos: Array<{
+          codigo: number
+          nome: string
+          ordem: number
+          opcoes: Array<{ codigo: string; rotulo: string; avaria: boolean }>
+          itens: Array<{ codigo: number; descricao: string; ordem: number; critico: boolean }>
+        }>
+      }
+    >('checklist_walkaround', { empresa_id: empresaId, marca, km })
+  },
+
   conferirCliente(empresaId: string, clienteCodigo: number) {
     return chamar<Resposta & { cliente: ClienteWF; pendencias: string[]; cadastro_ok: boolean }>(
       'cliente',
@@ -148,8 +310,49 @@ export const dealernetService = {
     )
   },
 
+  /**
+   * Kits do De/Para (marca da loja) que contêm algum dos TMOs informados. `pendentes` =
+   * kits cuja composição ainda está sendo lida do Dealernet (consultar de novo).
+   */
+  kitsDoTmo(ctx: ContextoAtendimento, referencias: string[]) {
+    return chamar<Resposta & { kits: KitDoTmo[]; pendentes: number }>('kits_do_tmo', {
+      ...ctx,
+      referencias,
+    })
+  },
+
+  /** Peças pela descrição ou referência (catálogo de produtos do Dealernet, marca da loja). */
+  buscarPeca(empresaId: string, termo: string) {
+    return chamar<
+      Resposta & {
+        pecas: Array<{ codigo: number; referencia: string; descricao: string; marca: string }>
+        catalogo: {
+          total: number
+          atualizado_em: string | null
+          sincronizando: boolean
+          erro: string
+        }
+      }
+    >('buscar_peca', { empresa_id: empresaId, termo })
+  },
+
+  /** TMOs do Dealernet pela descrição ou pela referência (busca por semelhança). */
+  buscarTmo(empresaId: string, termo: string) {
+    return chamar<
+      Resposta & { tmos: Array<{ codigo: number; referencia: string; descricao: string }> }
+    >('buscar_tmo', { empresa_id: empresaId, termo })
+  },
+
   consultarKit(ctx: ContextoAtendimento, kitCodigo: number) {
-    return chamar<Resposta & { kit: KitWF; aviso: string; incluivel: boolean }>('kit', {
+    return chamar<
+      Resposta & {
+        kit: KitWF
+        aviso: string
+        incluivel: boolean
+        /** Por que o kit não pode entrar (outra marca, peça sem preço na tabela da loja). */
+        motivo?: string
+      }
+    >('kit', {
       ...ctx,
       kit_codigo: kitCodigo,
     })
@@ -172,26 +375,143 @@ export const dealernetService = {
   },
 
   /** Abre a O.S. no Dealernet. Envia só referências e quantidades; o DMS define os valores. */
-  abrirOS(
+  abrirOS(ctx: ContextoAtendimento, dados: DadosAtendimento) {
+    return chamar<
+      Resposta & {
+        os_codigo: number
+        ja_aberta?: boolean
+        vistoria?: ResultadoVistoria | null
+        /** Conferência da O.S. convertida do orçamento (itens fora do autorizado). */
+        aviso?: string
+      }
+    >('abrir_os', {
+      ...ctx,
+      ...dados,
+    })
+  },
+
+  /**
+   * Gera o orçamento no Dealernet (mesmos itens da O.S.) e, se pedido, manda o Dealernet
+   * enviá-lo por e-mail ao cliente, com o modelo de orçamento da loja.
+   */
+  gerarOrcamento(
     ctx: ContextoAtendimento,
-    dados: {
-      agendamento_codigo: number
-      placa: string
-      km: number
-      consultor_codigo: number
-      observacao: string
-      servicos: Array<{
-        referencia: string
-        /** Código do TMO, quando já conhecido: poupa a busca pela referência no servidor. */
-        codigo?: number
-        /** Tempo em horas (do kit ou digitado). Sem ele, o servidor usa o padrão do Dealernet. */
-        tempo?: number
-        quantidade: number
-        kit_codigo?: number
-        pecas: Array<{ referencia: string; quantidade: number }>
-      }>
+    dados: DadosAtendimento & {
+      validade_dias: number
+      /** Prazo de entrega em dias (obrigatório no orçamento do Dealernet). */
+      prazo_entrega_dias: number
+      enviar_email: boolean
+      email?: string
     },
   ) {
-    return chamar<Resposta & { os_codigo: number }>('abrir_os', { ...ctx, ...dados })
+    return chamar<
+      Resposta & {
+        orcamento_codigo: number
+        complementar: boolean
+        orcamentos: OrcamentoAgendamento[]
+        validade: string
+        email: string
+        envio: ResultadoEnvioOrcamento | null
+      }
+    >('orcamento', { ...ctx, ...dados })
+  },
+
+  /** Reenvia por e-mail (pelo Dealernet) o orçamento já gerado para o agendamento. */
+  enviarOrcamento(
+    empresaId: string,
+    agendamentoCodigo: number,
+    orcamentoCodigo: string,
+    clienteCodigo: number,
+    envio: {
+      canal: 'email' | 'sms' | 'whatsapp'
+      email?: string
+      telefone?: string
+      /** HTML da prévia: usado se o e-mail sair pelo sistema (Dealernet falhou). */
+      html?: string
+    },
+  ) {
+    return chamar<
+      Resposta &
+        ResultadoEnvioOrcamento & {
+          /** dealernet | sistema | api | link */
+          via: string
+          /** WhatsApp sem API: link wa.me com a mensagem pronta. */
+          link?: string
+          orcamentos: OrcamentoAgendamento[]
+        }
+    >('enviar_orcamento', {
+      empresa_id: empresaId,
+      agendamento_codigo: agendamentoCodigo,
+      orcamento_codigo: orcamentoCodigo,
+      cliente_codigo: clienteCodigo,
+      ...envio,
+    })
+  },
+
+  /** Inclui na O.S. já aberta os itens autorizados de um orçamento complementar. */
+  incluirOrcamentoNaOS(
+    empresaId: string,
+    agendamentoCodigo: number,
+    orcamentoCodigo: string,
+    km: number,
+  ) {
+    return chamar<
+      Resposta & { os_codigo: number; aviso: string; orcamentos: OrcamentoAgendamento[] }
+    >('orcamento_incluir_os', {
+      empresa_id: empresaId,
+      agendamento_codigo: agendamentoCodigo,
+      orcamento_codigo: orcamentoCodigo,
+      km,
+    })
+  },
+
+  /**
+   * Leva ao Dealernet o documento assinado: a assinatura na O.S./orçamento (webservice) e o
+   * PDF nos documentos digitalizados. `etapa` limita a uma das duas.
+   */
+  assinaturaDealernet(empresaId: string, assinaturaId: string, etapa?: 'assinatura' | 'documento') {
+    type Parte = { success: boolean; mensagem: string; codigo?: string } | null
+    return chamar<Resposta & { assinatura: Parte; documento: Parte }>('assinatura_dealernet', {
+      empresa_id: empresaId,
+      assinatura_id: assinaturaId,
+      etapa,
+    })
+  },
+
+  /** Ordem de serviço do agendamento como está no Dealernet + avarias do checklist. */
+  osDocumento(empresaId: string, agendamentoCodigo: number) {
+    return chamar<
+      Resposta & {
+        os_codigo: number
+        cabecalho: CabecalhoOrcamentoWF | null
+        servicos: ServicoOrcamentoWF[]
+        avarias: Array<{ item: string; descricao: string; marcas: string[] }>
+        consultor: string
+      }
+    >('os_documento', { empresa_id: empresaId, agendamento_codigo: agendamentoCodigo })
+  },
+
+  /** Itens do orçamento do agendamento, com a situação de autorização no Dealernet. */
+  itensOrcamento(empresaId: string, agendamentoCodigo: number, orcamentoCodigo: string) {
+    return chamar<Resposta & ItensOrcamentoWF>('orcamento_itens', {
+      empresa_id: empresaId,
+      agendamento_codigo: agendamentoCodigo,
+      orcamento_codigo: orcamentoCodigo,
+    })
+  },
+
+  /** Grava no orçamento do Dealernet o que o cliente autorizou (serviço S / peça P). */
+  autorizarOrcamento(
+    empresaId: string,
+    agendamentoCodigo: number,
+    orcamentoCodigo: string,
+    decisoes: Array<{ tipo: 'S' | 'P'; chave: number; autorizado: boolean }>,
+  ) {
+    return chamar<Resposta & ItensOrcamentoWF>('orcamento_autorizar', {
+      empresa_id: empresaId,
+      agendamento_codigo: agendamentoCodigo,
+      orcamento_codigo: orcamentoCodigo,
+      decisoes,
+    })
   },
 }

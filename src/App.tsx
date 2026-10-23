@@ -14,9 +14,11 @@ import Orcamentos from './pages/Orcamentos'
 import Clientes from './pages/Clientes'
 import Empresas from './pages/Empresas'
 import DePara from './pages/DePara'
+import ChecklistMarca from './pages/ChecklistMarca'
 import Catalogo from './pages/Catalogo'
 import Integracao from './pages/Integracao'
 import AprovacaoPublica from './pages/AprovacaoPublica'
+import AssinarDocumento from './pages/AssinarDocumento'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
 
@@ -37,6 +39,8 @@ const App = () => (
           {/* Rota pública de aprovação de orçamento (sem autenticação) */}
           <Route path="/o/:id" element={<AprovacaoPublica />} />
           <Route path="/recusar/:id" element={<AprovacaoPublica />} />
+          {/* Assinatura digital de documentos pelo cliente (sem autenticação, pelo token) */}
+          <Route path="/assinar/:token" element={<AssinarDocumento />} />
 
           {/* Rotas autenticadas sob o Layout global */}
           <Route element={<Layout />}>
@@ -48,7 +52,9 @@ const App = () => (
             <Route
               path="/relatorio-vendas"
               element={
-                <Suspense fallback={<div className="p-6 text-sm text-slate-500">Carregando...</div>}>
+                <Suspense
+                  fallback={<div className="p-6 text-sm text-slate-500">Carregando...</div>}
+                >
                   <RelatorioVendas />
                 </Suspense>
               }
@@ -57,6 +63,7 @@ const App = () => (
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/empresas" element={<Empresas />} />
             <Route path="/de-para" element={<DePara />} />
+            <Route path="/checklist-marca" element={<ChecklistMarca />} />
             <Route path="/integracao" element={<Integracao />} />
           </Route>
 

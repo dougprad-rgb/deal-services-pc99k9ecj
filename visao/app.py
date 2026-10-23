@@ -29,6 +29,16 @@ from pydantic import BaseModel
 from rembg import new_session, remove
 
 app = FastAPI(title="Dealsys Visão", version="1.0")
+
+# Catálogo de peças do Dealernet (busca por descrição): ver produtos.py.
+from produtos import router as rotas_produtos  # noqa: E402
+
+app.include_router(rotas_produtos)
+
+# Documento assinado: PDF e documentos digitalizados do Dealernet (ver documentos.py).
+from documentos import router as rotas_documentos  # noqa: E402
+
+app.include_router(rotas_documentos)
 SESSAO = new_session("u2net")
 
 LARGURA_LATERAL = 200.0
@@ -62,10 +72,43 @@ def ler_imagem(dados: str) -> np.ndarray:
     return np.array(img)
 
 
-def recortar_veiculo(rgb: np.ndarray) -> np.ndarray:
-    """Máscara 0/1 do veículo: U²-Net + limpeza + maior componente."""
-    mascara = np.array(remove(Image.fromarray(rgb), session=SESSAO, only_mask=True))
-    mascara = (mascara > 127).astype(np.uint8)
+def eh_desenho(rgb: np.ndarray) -> bool:
+    """
+    Desenho técnico (folha de vistoria, blueprint) e não foto: fundo quase todo claro e
+    sem cor. Nesse caso o traço já está pronto e o recorte é feito pelas linhas.
+    """
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    claro = (hsv[..., 2] > 200).mean()
+    saturacao = hsv[..., 1].mean()
+    return claro > 0.6 and saturacao < 35
+
+
+def recortar_desenho(rgb: np.ndarray) -> np.ndarray:
+    """
+    Máscara do veículo num desenho: o envoltório (casco convexo) de todas as linhas.
+    As linhas de um desenho técnico não se tocam, então juntar por proximidade deixa
+    buracos; o envoltório cobre o veículo inteiro e o fundo do desenho já é limpo.
+    """
+    cinza = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    linhas = (cinza < 200).astype(np.uint8)
+    qtde, rotulos, stats, _ = cv2.connectedComponentsWithStats(linhas, 8)
+    minimo = max(6, int(linhas.size * 0.00002))
+    validos = np.zeros(qtde, bool)
+    validos[1:] = stats[1:, cv2.CC_STAT_AREA] >= minimo
+    pontos = cv2.findNonZero((validos[rotulos]).astype(np.uint8))
+    mascara = np.zeros_like(linhas)
+    if pontos is not None:
+        cv2.fillConvexPoly(mascara, cv2.convexHull(pontos), 1)
+    return mascara
+
+
+def recortar_veiculo(rgb: np.ndarray, desenho: bool = False) -> np.ndarray:
+    """Máscara 0/1 do veículo: U²-Net (foto) ou pelas linhas (desenho) + limpeza + maior componente."""
+    if desenho:
+        mascara = recortar_desenho(rgb)
+    else:
+        mascara = np.array(remove(Image.fromarray(rgb), session=SESSAO, only_mask=True))
+        mascara = (mascara > 127).astype(np.uint8)
     nucleo = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, nucleo, iterations=2)
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, nucleo, iterations=1)
@@ -95,6 +138,50 @@ def enquadrar(mascara: np.ndarray, rgb: np.ndarray, margem: float = 0.03):
     x0, y0 = max(0, x0 - mx), max(0, y0 - my)
     x1, y1 = min(mascara.shape[1] - 1, x1 + mx), min(mascara.shape[0] - 1, y1 + my)
     return mascara[y0 : y1 + 1, x0 : x1 + 1], rgb[y0 : y1 + 1, x0 : x1 + 1]
+
+
+def desenho_de_traco(rgb: np.ndarray, mascara: np.ndarray, desenho: bool) -> str:
+    """
+    Desenho de traço do próprio veículo, a partir da imagem enviada: contornos, vincos,
+    faróis, rodas e portas ficam idênticos aos do modelo. Foto vira traço (diferença de
+    gaussianas + bordas); desenho técnico é só limpo. Fundo branco, PNG em data URL.
+    """
+    cinza = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    dentro = cv2.dilate(mascara, np.ones((3, 3), np.uint8)) > 0
+    if desenho:
+        # Desenho técnico: o traço original é mantido como está (só o fundo é limpo e o
+        # contraste reforçado). Redesenhar estragaria as linhas finas da folha.
+        imagem = np.where(dentro, cinza, 255).astype(np.float32)
+        # Fundo da folha (papel acinzentado, compressão) vira branco; o traço escurece.
+        imagem = np.clip((imagem - 205) * (255 / 50), 0, 255)
+        imagem = np.where(cinza > 205, 255, np.clip(imagem * 0.6, 0, 255)).astype(np.uint8)
+    else:
+        suave = cv2.bilateralFilter(cinza, 7, 40, 40).astype(np.float32)
+        g1 = cv2.GaussianBlur(suave, (0, 0), 1.0)
+        g2 = cv2.GaussianBlur(suave, (0, 0), 1.8)
+        dog = g1 - 0.985 * g2
+        linhas = dog < -3.0
+        bordas = cv2.Canny(cv2.GaussianBlur(cinza, (0, 0), 1.2), 50, 130) > 0
+        linhas = linhas | bordas
+        # Tira pontinhos soltos (reflexos, textura do asfalto dentro da máscara).
+        qtde, rotulos, stats, _ = cv2.connectedComponentsWithStats(linhas.astype(np.uint8), 8)
+        pequenos = np.zeros(qtde, bool)
+        pequenos[1:] = stats[1:, cv2.CC_STAT_AREA] < max(8, int(mascara.size * 0.00004))
+        linhas = linhas & ~pequenos[rotulos]
+        linhas = linhas & dentro
+        imagem = np.full(mascara.shape, 255, np.uint8)
+        imagem[linhas] = 60
+        # Contorno externo firme, como nas folhas de vistoria.
+        contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        espessura = max(1, int(mascara.shape[1] / 400))
+        cv2.drawContours(imagem, contornos, -1, 30, espessura)
+
+    # Tamanho de exibição: até 900 px de largura basta para tela de celular e de PC.
+    if imagem.shape[1] > 900:
+        f = 900 / imagem.shape[1]
+        imagem = cv2.resize(imagem, (900, int(imagem.shape[0] * f)), interpolation=cv2.INTER_AREA)
+    ok, png = cv2.imencode(".png", imagem, [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    return "data:image/png;base64," + base64.b64encode(png.tobytes()).decode()
 
 
 def contorno_principal(mascara: np.ndarray, precisao: float = 0.0025) -> np.ndarray:
@@ -381,7 +468,8 @@ def saude():
 @app.post("/croqui")
 def gerar(pedido: Pedido):
     rgb = ler_imagem(pedido.imagem)
-    mascara = recortar_veiculo(rgb)
+    desenho = eh_desenho(rgb)
+    mascara = recortar_veiculo(rgb, desenho)
     mascara, rgb = enquadrar(mascara, rgb)
     proporcao = mascara.shape[1] / mascara.shape[0]
 
@@ -398,6 +486,7 @@ def gerar(pedido: Pedido):
         if frente_a_direita:
             mascara, rgb = mascara[:, ::-1].copy(), rgb[:, ::-1].copy()
         croqui, avisos = croqui_lateral(mascara, rgb, pedido.carroceria)
+        croqui["imagem"] = desenho_de_traco(rgb, mascara, desenho)
         if pedido.vista == "LATERAL_DIR":
             croqui["espelhado"] = True
             for r in croqui["regioes"]:
@@ -409,10 +498,11 @@ def gerar(pedido: Pedido):
         espelho = mascara[:, ::-1]
         uniao = np.logical_or(mascara, espelho).sum()
         simetria = np.logical_and(mascara, espelho).sum() / uniao if uniao else 0
-        if simetria < 0.8:
+        if simetria < (0.6 if desenho else 0.8):
             raise HTTPException(
                 422, "A foto está em diagonal. Fotografe o veículo de frente (ou de trás), alinhado ao centro."
             )
         croqui, avisos = croqui_frontal(mascara, pedido.vista, pedido.carroceria)
+        croqui["imagem"] = desenho_de_traco(rgb, mascara, desenho)
 
-    return {"croqui": croqui, "avisos": avisos}
+    return {"croqui": croqui, "avisos": avisos, "origem": "desenho" if desenho else "foto"}

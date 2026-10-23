@@ -16,14 +16,18 @@ import type { AvariaMarcada, RegiaoVista, SeveridadeAvaria, VistaChecklist } fro
 import {
   croquiDaVista,
   nomeCarroceria,
+  VISTAS_PADRAO,
   type Carroceria,
   type CroquiVista,
+  type PerfilModelo,
 } from '@/lib/croquis/carrocerias'
+import { caixaDasRegioes, regiaoEm } from '@/lib/croquis/regioes'
+import { fotoService, useTokenArquivos } from '@/services/fotos'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Camera, Trash2, X } from 'lucide-react'
 
-const TIPOS = ['Risco', 'Amassado', 'Trinca', 'Quebrado', 'Faltando', 'Oxidação']
+const TIPOS = ['Risco', 'Amassado', 'Descascado', 'Trinca', 'Quebrado', 'Faltando', 'Oxidação']
 
 const SEVERIDADES: Array<{ valor: SeveridadeAvaria; nome: string; classe: string }> = [
   { valor: 'leve', nome: 'Leve', classe: 'bg-amber-500' },
@@ -35,26 +39,6 @@ const COR_PINO: Record<SeveridadeAvaria, string> = {
   leve: 'bg-amber-500',
   media: 'bg-orange-600',
   grave: 'bg-red-600',
-}
-
-/** Ray casting sobre o polígono em percentual. Mesma conta que o servidor faria. */
-function regiaoEm(regioes: RegiaoVista[] | undefined, x: number, y: number): RegiaoVista | null {
-  for (const regiao of regioes || []) {
-    const p = regiao.poligono
-    if (!p || p.length < 3) continue
-
-    let dentro = false
-    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-      const [xi, yi] = p[i]
-      const [xj, yj] = p[j]
-      if (yi > y !== yj > y) {
-        const xNaAresta = xi + ((y - yi) * (xj - xi)) / (yj - yi)
-        if (x < xNaAresta) dentro = !dentro
-      }
-    }
-    if (dentro) return regiao
-  }
-  return null
 }
 
 interface Props {
@@ -71,6 +55,12 @@ interface Props {
   carroceria?: Carroceria | null
   /** Croquis gerados pela foto do modelo; quando existem, valem no lugar do genérico. */
   croquisDoModelo?: Partial<Record<string, CroquiVista>>
+  /** false = só croqui (mapa geral de avarias do veículo), sem anexar fotos. */
+  permitirFotos?: boolean
+  /** Medidas do modelo reconhecido: o croqui sai nas proporções dele. */
+  perfil?: PerfilModelo | null
+  /** false = sem croqui: a vista sem foto só pede a foto (o croqui é o do Dealernet). */
+  mostrarCroqui?: boolean
 }
 
 const ESTILO_TRACO: Record<
@@ -95,9 +85,20 @@ function DesenhoCroqui({ croqui }: { croqui: CroquiVista }) {
       aria-label="Croqui do veículo"
     >
       <g transform={croqui.espelhado ? `translate(${largura} 0) scale(-1 1)` : undefined}>
-        {croqui.tracos.map((t, i) => (
-          <path key={i} d={t.d} {...ESTILO_TRACO[t.tipo]} strokeLinejoin="round" />
-        ))}
+        {croqui.imagem ? (
+          <image
+            href={croqui.imagem}
+            x={0}
+            y={0}
+            width={largura}
+            height={altura}
+            preserveAspectRatio="none"
+          />
+        ) : (
+          croqui.tracos.map((t, i) => (
+            <path key={i} d={t.d} {...ESTILO_TRACO[t.tipo]} strokeLinejoin="round" />
+          ))
+        )}
       </g>
       {/* Regiões já vêm em percentual (e espelhadas): voltam para o quadro do desenho. */}
       {[...croqui.regioes].reverse().map((r) => (
@@ -126,9 +127,12 @@ export default function MarcadorAvarias({
   maxFotos = 5,
   carroceria,
   croquisDoModelo,
+  permitirFotos = true,
+  perfil,
+  mostrarCroqui = true,
 }: Props) {
   const vistasOrdenadas = useMemo(
-    () => [...(vistas || [])].sort((a, b) => a.ordem - b.ordem),
+    () => [...(vistas?.length ? vistas : VISTAS_PADRAO)].sort((a, b) => a.ordem - b.ordem),
     [vistas],
   )
 
@@ -155,13 +159,16 @@ export default function MarcadorAvarias({
   const indiceExibido = fotosDaVista.includes(fotoAtual) ? fotoAtual : fotosDaVista[0]
   const temFoto = indiceExibido !== undefined
   const fotoExibida = temFoto ? fotos[indiceExibido] : null
+  // Fotos guardadas como arquivo protegido precisam do token de arquivo para abrir.
+  const tokenArquivos = useTokenArquivos()
   // Sem foto, o croqui recebe a marca e nomeia a peça pelo próprio desenho: o do modelo
   // (gerado pela foto) se existir, senão o da carroceria; sem modelo informado, o de hatch.
   const croquiDoModelo = croquisDoModelo?.[vistaAtual] ?? null
   const carroceriaDoCroqui: Carroceria = carroceria ?? 'hatch'
-  const croqui = fotoExibida
-    ? null
-    : (croquiDoModelo ?? croquiDaVista(carroceriaDoCroqui, vistaAtual))
+  const croqui =
+    fotoExibida || !mostrarCroqui
+      ? null
+      : (croquiDoModelo ?? croquiDaVista(carroceriaDoCroqui, vistaAtual, perfil))
   const regioesAtivas = croqui ? croqui.regioes : vista?.regioes
 
   // No palco só aparecem as marcas da superfície exibida: as feitas no croqui não caem
@@ -178,6 +185,8 @@ export default function MarcadorAvarias({
   const aoTocar = (ev: React.MouseEvent<HTMLDivElement>) => {
     if ((ev.target as HTMLElement).closest('[data-pino]')) return
     if (!imagemRef.current) return
+    // Sem croqui, só se marca sobre a foto.
+    if (!temFoto && !mostrarCroqui) return
 
     const r = imagemRef.current.getBoundingClientRect()
     const x = ((ev.clientX - r.left) / r.width) * 100
@@ -211,6 +220,7 @@ export default function MarcadorAvarias({
       observacao: observacao.trim() || undefined,
       foto_index: temFoto ? indiceExibido : undefined,
       croqui: !temFoto && croqui ? (croquiDoModelo ? 'modelo' : carroceriaDoCroqui) : undefined,
+      caixa: caixaDasRegioes(regioesAtivas),
     }
 
     onChange([...marcacoes, nova])
@@ -260,7 +270,7 @@ export default function MarcadorAvarias({
             ref={(el) => {
               imagemRef.current = el
             }}
-            src={fotoExibida}
+            src={fotoService.url(fotoExibida, tokenArquivos)}
             alt={`Foto da vista ${vista?.nome ?? ''}`}
             className="w-full block"
             draggable={false}
@@ -318,17 +328,21 @@ export default function MarcadorAvarias({
       {croqui && (
         <p className="text-[11px] text-slate-500">
           {croquiDoModelo
-            ? 'Croqui gerado pela foto deste modelo'
-            : carroceria
-              ? `Croqui de ${nomeCarroceria(carroceria)}`
-              : 'Croqui genérico (informe o modelo para o desenho certo)'}
+            ? croquiDoModelo.imagem
+              ? 'Desenho do próprio modelo (gerado da foto ou da folha de vistoria)'
+              : 'Croqui gerado pela foto deste modelo'
+            : perfil
+              ? `Croqui 2D do ${perfil.marca} ${perfil.modelo} (proporções do modelo)`
+              : carroceria
+                ? `Croqui de ${nomeCarroceria(carroceria)}`
+                : 'Croqui genérico (informe o modelo para o desenho certo)'}
           : toque no ponto da avaria e a peça é identificada pelo desenho. A foto da vista continua
           sendo a prova em caso de contestação.
         </p>
       )}
 
       {/* ------------------------------------------------------------- fotos */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className={`flex items-center gap-2 flex-wrap ${permitirFotos ? '' : 'hidden'}`}>
         <input
           ref={inputRef}
           type="file"
@@ -369,7 +383,11 @@ export default function MarcadorAvarias({
                 i === indiceExibido ? 'border-[#2563EB]' : 'border-slate-200'
               }`}
             >
-              <img src={fotos[i]} alt={`Foto ${i + 1}`} className="w-full h-full object-cover" />
+              <img
+                src={fotoService.url(fotos[i], tokenArquivos, true)}
+                alt={`Foto ${i + 1}`}
+                className="w-full h-full object-cover"
+              />
             </button>
             <button
               type="button"

@@ -31,6 +31,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { croquiService } from '@/services/croqui'
 
 interface FormularioEmpresa {
   id?: string
@@ -39,6 +40,7 @@ interface FormularioEmpresa {
   telefone_whatsapp: string
   dominio: string
   codigo_dms: string
+  marca: string
 }
 
 const VAZIO: FormularioEmpresa = {
@@ -47,6 +49,7 @@ const VAZIO: FormularioEmpresa = {
   telefone_whatsapp: '',
   dominio: '',
   codigo_dms: '',
+  marca: '',
 }
 
 /** Slug entra na URL pública de aprovação: sem acento, sem espaço, sem surpresa. */
@@ -69,6 +72,14 @@ export default function Empresas() {
   const [form, setForm] = useState<FormularioEmpresa | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [lendoParametro, setLendoParametro] = useState<string | null>(null)
+  const [marcasCatalogo, setMarcasCatalogo] = useState<string[]>([])
+
+  useEffect(() => {
+    croquiService
+      .modelos('')
+      .then((r) => setMarcasCatalogo(r.marcas))
+      .catch(() => undefined)
+  }, [])
 
   const carregar = async () => {
     setCarregando(true)
@@ -109,6 +120,7 @@ export default function Empresas() {
       telefone_whatsapp: e.telefone_whatsapp ?? '',
       dominio: e.dominio ?? '',
       codigo_dms: e.codigo_dms ?? '',
+      marca: e.marca ?? '',
     })
 
   const salvar = async () => {
@@ -136,6 +148,7 @@ export default function Empresas() {
         telefone_whatsapp: form.telefone_whatsapp.trim(),
         dominio: form.dominio.trim(),
         codigo_dms: form.codigo_dms.trim(),
+        marca: form.marca.trim().toUpperCase(),
       }
 
       if (form.id) {
@@ -247,6 +260,7 @@ export default function Empresas() {
                     <p className="text-xs text-slate-500 mt-0.5 truncate">
                       /{empresa.slug}
                       {empresa.codigo_dms ? ` · DMS ${empresa.codigo_dms}` : ''}
+                      {empresa.marca ? ` · ${empresa.marca}` : ''}
                     </p>
                   </div>
                   <Button
@@ -356,6 +370,26 @@ export default function Empresas() {
                     código da empresa no Dealernet, usado em toda a integração
                   </p>
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="marca_loja">Marca da loja</Label>
+                <Input
+                  id="marca_loja"
+                  list="marcas-catalogo"
+                  value={form.marca}
+                  onChange={(e) => setForm({ ...form, marca: e.target.value.toUpperCase() })}
+                  placeholder="FIAT"
+                />
+                <datalist id="marcas-catalogo">
+                  {marcasCatalogo.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+                <p className="text-[11px] text-slate-400">
+                  montadora da loja: o checklist, os modelos e o croqui partem dela quando o veículo
+                  não traz a marca
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
