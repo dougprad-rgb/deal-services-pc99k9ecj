@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   CalendarClock,
   ArrowLeftRight,
+  ListChecks,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -121,6 +122,7 @@ export default function Layout() {
     { label: 'Clientes', path: '/clientes', icon: Users },
     { label: 'Empresas', path: '/empresas', icon: Building2 },
     { label: 'De/Para', path: '/de-para', icon: ArrowLeftRight },
+    { label: 'Checklist por marca', path: '/checklist-marca', icon: ListChecks },
   ]
 
   const empresaNavItems = [{ label: 'Integração Dealernet', path: '/integracao', icon: Network }]

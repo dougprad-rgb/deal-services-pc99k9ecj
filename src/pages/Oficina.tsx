@@ -40,6 +40,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
+import { fotoService, useTokenArquivos } from '@/services/fotos'
 
 // 4 Colunas Kanban da Oficina
 const KANBAN_COLUMNS: { id: OSStatus; label: string; color: string; badgeBg: string }[] = [
@@ -81,6 +82,8 @@ const SERVICOS_SUGERIDOS = [
 
 export const Oficina: React.FC = () => {
   const { empresaAtiva } = useAuth()
+  // Fotos do checklist em arquivo protegido: abrem com o token de arquivo do usuário.
+  const tokenArquivos = useTokenArquivos()
 
   const [ordens, setOrdens] = useState<OrdemServico[]>([])
   const [loading, setLoading] = useState(true)
@@ -758,7 +761,7 @@ export const Oficina: React.FC = () => {
                                 {item.fotos.map((f, fi) => (
                                   <img
                                     key={fi}
-                                    src={f}
+                                    src={fotoService.url(f, tokenArquivos, true)}
                                     alt="Foto Avaria"
                                     className="w-16 h-12 object-cover rounded border border-amber-300"
                                   />

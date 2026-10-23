@@ -26,14 +26,20 @@ routerAdd(
       empresaId = e.auth.getString('empresa_id') || ''
     }
     if (!empresaId) {
-      return e.json(400, { success: false, mensagem: 'Parâmetro empresa_id é obrigatório.' })
+      return e.json(400, {
+        success: false,
+        mensagem: 'Parâmetro empresa_id é obrigatório.',
+      })
     }
 
     let cfg
     try {
       cfg = wf.carregarConfig(empresaId)
     } catch (err) {
-      return e.json(200, { success: false, mensagem: err.message || String(err) })
+      return e.json(200, {
+        success: false,
+        mensagem: err.message || String(err),
+      })
     }
 
     const inteiro = (v) => {
@@ -54,7 +60,9 @@ routerAdd(
       if (!res.ok) return { erro: res.erro }
       const c = wf.achar(res.raiz, 'Sdt_cliente')
       if (!c || !wf.num(c, 'Codigo')) {
-        return { erro: wf.retorno(res.raiz).mensagem || 'Cliente não encontrado no Dealernet.' }
+        return {
+          erro: wf.retorno(res.raiz).mensagem || 'Cliente não encontrado no Dealernet.',
+        }
       }
 
       const contatos = wf.filhos(wf.filho(c, 'Contatos'), 'ContatosItem').map((t) => ({
@@ -119,7 +127,461 @@ routerAdd(
         pendencias.push('Pendência no Dealernet: ' + pendenciasDms[i])
       }
 
-      return { cliente: cliente, pendencias: pendencias, cadastro_ok: pendencias.length === 0 }
+      return {
+        cliente: cliente,
+        pendencias: pendencias,
+        cadastro_ok: pendencias.length === 0,
+      }
+    }
+
+    /**
+     * Checklist do agendamento: a O.S. local mais recente ligada a ele (feita na Recepção).
+     * Concluído = existe e nenhum item ficou "não verificado".
+     */
+    const situacaoChecklist = (agendamentoLocalId) => {
+      try {
+        const lista = $app.findRecordsByFilter(
+          'ordens_servico',
+          'agendamento_id = {:ag}',
+          '-created',
+          1,
+          0,
+          { ag: agendamentoLocalId },
+        )
+        if (!lista || lista.length === 0) return { osId: '', pendentes: -1, ok: false }
+        const itens = JSON.parse(lista[0].getString('itens_checklist') || '[]') || []
+        const pendentes = itens.filter((i) => !i || i.status === 'nao_verificado').length
+        return {
+          osId: lista[0].id,
+          pendentes: pendentes,
+          ok: itens.length > 0 && pendentes === 0,
+        }
+      } catch (_) {
+        return { osId: '', pendentes: -1, ok: false }
+      }
+    }
+
+    /**
+     * O.S. já aberta para o agendamento que não ficou gravada nele (aberta antes de o
+     * vínculo existir, ou falha ao gravar depois do sucesso no Dealernet): recupera pelo
+     * log da integração e grava no agendamento. Devolve o número ou ''.
+     */
+    const recuperarOsDoLog = (agRec) => {
+      if (!agRec) return ''
+      if (agRec.getString('os_dealernet')) return agRec.getString('os_dealernet')
+      try {
+        const logs = $app.findRecordsByFilter(
+          'integracoes_logs',
+          "empresa_id = {:empresa} && entidade = 'ordem_servico' && status = 'sucesso' && payload_enviado ~ {:trecho}",
+          '-created',
+          1,
+          0,
+          {
+            empresa: agRec.getString('empresa_id'),
+            trecho: '"agendamento":' + agRec.getString('codigo_externo') + ',',
+          },
+        )
+        if (!logs || logs.length === 0) return ''
+        const os = String(inteiro(logs[0].getString('registro_id')) || '')
+        if (!os) return ''
+        agRec.set('os_dealernet', os)
+        agRec.set('os_aberta_em', logs[0].getString('created'))
+        $app.save(agRec)
+        return os
+      } catch (err) {
+        console.log('[dealernet] não foi possível recuperar a O.S. do log: ' + err)
+        return ''
+      }
+    }
+
+    /**
+     * Orçamentos do agendamento: o primeiro (que vira a O.S.) e os complementares.
+     * Agendamentos de antes da lista só tinham orcamento_dealernet: entra como o primeiro.
+     */
+    const orcamentosDo = (rec) => {
+      let lista = []
+      try {
+        // Campo JSON: getString devolve o JSON cru ('' ou 'null' quando vazio).
+        lista = JSON.parse(rec.getString('orcamentos') || '[]') || []
+      } catch (_) {
+        lista = []
+      }
+      if (!Array.isArray(lista)) lista = []
+      const principal = rec.getString('orcamento_dealernet')
+      if (principal && !lista.some((o) => String(o.codigo) === principal)) {
+        lista.unshift({
+          codigo: principal,
+          complementar: false,
+          gerado_em: rec.getString('orcamento_em'),
+          enviado_em: rec.getString('orcamento_enviado_em'),
+          mensagem: rec.getString('orcamento_mensagem'),
+        })
+      }
+      return lista
+    }
+
+    /** Altera um orçamento da lista do agendamento (ou acrescenta) e grava. */
+    const atualizarOrcamentoDo = (agId, codigo, dados) => {
+      try {
+        const ag = $app.findRecordById('agendamentos', agId)
+        const lista = orcamentosDo(ag)
+        const i = lista.findIndex((o) => String(o.codigo) === String(codigo))
+        if (i >= 0) lista[i] = Object.assign({}, lista[i], dados)
+        else lista.push(Object.assign({ codigo: String(codigo) }, dados))
+        ag.set('orcamentos', lista)
+        $app.save(ag)
+        return lista
+      } catch (err) {
+        console.log('[dealernet] falha ao gravar a lista de orçamentos: ' + err)
+        return null
+      }
+    }
+
+    /**
+     * Converte as marcas do croqui/fotos no Vistoria_JSON do Dealernet.
+     *
+     * O Dealernet desenha a vistoria numa tela de 900x600 com o desenho padrão
+     * (ImagemVistoria 1, VEICULO.JPG, 481x357) no canto superior esquerdo. Cada marca é
+     * {"id": tipo, "position": "[topo,esquerda]"} da caixa do ícone (~34x30 px).
+     * Tipos, na ordem da legenda atual: 1 Risco, 2 Amassado, 3 Descascado, 4 Trinca,
+     * 5 Corrosão. Marca de peça faltando não tem ícone lá e vai só na observação do item.
+     *
+     * No desenho padrão (frente sempre para a esquerda):
+     *   lateral direita  em cima, de ponta-cabeça   x 63-418  y 17-135
+     *   teto             no meio                    x 77-414  y 118-248
+     *   lateral esquerda embaixo                    x 63-418  y 228-349
+     *   frente           à esquerda, deitada        x 29-77   (teto do carro para a direita)
+     *   traseira         à direita, deitada         x 414-472 (teto do carro para a esquerda)
+     */
+    const TIPO_MARCA_DEALERNET = {
+      risco: 1,
+      amassado: 2,
+      descascado: 3,
+      trinca: 4,
+      quebrado: 4,
+      oxidacao: 5,
+      corrosao: 5,
+    }
+    const posicaoNoDesenhoDealernet = (m) => {
+      // Marca feita direto no croqui do Dealernet: já está em pixels do desenho.
+      if (Array.isArray(m.dealernet) && m.dealernet.length === 2) {
+        return [Number(m.dealernet[0]), Number(m.dealernet[1])]
+      }
+      const caixa = Array.isArray(m.caixa) && m.caixa.length === 4 ? m.caixa : [0, 0, 100, 100]
+      const lim = (v) => Math.max(0, Math.min(1, v))
+      const u = lim((Number(m.x) - caixa[0]) / (caixa[2] - caixa[0] || 100))
+      const v = lim((Number(m.y) - caixa[1]) / (caixa[3] - caixa[1] || 100))
+      switch (m.vista) {
+        case 'LATERAL_ESQ':
+          return [63 + u * 355, 228 + v * 121]
+        case 'LATERAL_DIR':
+          // Nossa lateral direita tem a frente à direita; lá ela fica de ponta-cabeça
+          // com a frente à esquerda.
+          return [63 + (1 - u) * 355, 135 - v * 118]
+        case 'TETO':
+          return [77 + u * 337, 118 + v * 130]
+        case 'FRENTE':
+          // Nossa frente: esquerda da imagem = lado direito do carro (em cima, lá).
+          return [77 - v * 48, 115 + u * 137]
+        case 'TRASEIRA':
+          // Nossa traseira: esquerda da imagem = lado esquerdo do carro (embaixo, lá).
+          return [414 + v * 58, 252 - u * 144]
+        default:
+          return null
+      }
+    }
+    const marcasParaDealernet = (itensChecklist) => {
+      const marcas = []
+      for (const it of itensChecklist || []) {
+        for (const m of (it && it.marcacoes) || []) {
+          const tipo =
+            TIPO_MARCA_DEALERNET[
+              String(m.tipo || '')
+                .normalize('NFD')
+                .replace(/[̀-ͯ]/g, '')
+                .toLowerCase()
+            ]
+          const ponto = tipo ? posicaoNoDesenhoDealernet(m) : null
+          if (!ponto) continue
+          // position = [topo, esquerda] da caixa do ícone, centrada no ponto marcado.
+          marcas.push({
+            id: tipo,
+            position: '[' + Math.round(ponto[1] - 15) + ',' + Math.round(ponto[0] - 17) + ']',
+          })
+        }
+      }
+      return marcas
+    }
+
+    /**
+     * Envia ao Dealernet as respostas do walkaround feito na Recepção, como vistoria da
+     * O.S. (operação VISTORIA). Só vão os itens que vieram do walkaround do Dealernet
+     * (têm código e resposta). Se o agendamento já tem vistoria enviada, ela é atualizada.
+     * Grava o resultado no agendamento; nunca lança.
+     */
+    const enviarVistoria = (agLocal, osCodigo, veiculoCodigo, placa) => {
+      const resultado = { success: false, vistoria: 0, mensagem: '' }
+      try {
+        const ck = situacaoChecklist(agLocal.id)
+        if (!ck.osId) {
+          resultado.mensagem = 'Checklist do agendamento não encontrado.'
+          return resultado
+        }
+        const osLocal = $app.findRecordById('ordens_servico', ck.osId)
+        const todosItens = JSON.parse(osLocal.getString('itens_checklist') || '[]') || []
+        const itens = todosItens.filter((i) => i && i.codigo_dealernet && i.resposta)
+        const marcas = marcasParaDealernet(todosItens)
+        if (itens.length === 0) {
+          resultado.mensagem =
+            'O checklist não é o walkaround do Dealernet (sem códigos de item); nada a enviar.'
+          return resultado
+        }
+
+        let avaliacaoXml = ''
+        for (let k = 0; k < itens.length; k++) {
+          const it = itens[k]
+          // Observação: descrição da avaria + peças marcadas no croqui.
+          const marcas = (it.marcacoes || [])
+            .map((m) => m.regiao + ' (' + String(m.tipo || '').toLowerCase() + ')')
+            .join('; ')
+          const obs = [it.descricao || '', marcas]
+            .filter((x) => x)
+            .join(' | ')
+            .slice(0, 500)
+          avaliacaoXml += wf.campos([
+            [
+              'AvaliacaoItem',
+              {
+                xml: wf.campos([
+                  ['ItemAvaliaUsado_Codigo', it.codigo_dealernet],
+                  ['ItemAvaliaUsadoGrupo_Codigo', it.grupo_codigo || null],
+                  ['ItemAvaliaUsadoResposta_Avaliacao', it.resposta],
+                  ['VistoriaResposta_Observacao', obs || null],
+                ]),
+              },
+            ],
+          ])
+        }
+
+        const vistoriaAnterior = inteiro(agLocal.getString('vistoria_dealernet'))
+        const res = wf.chamar(
+          cfg,
+          'VISTORIA',
+          wf.credenciais(cfg) +
+            wf.campos([
+              [
+                'Sdt_vistoria',
+                {
+                  xml: wf.campos([
+                    ['Vistoria_Codigo', vistoriaAnterior],
+                    ['Vistoria_Chave', inteiro(osCodigo)],
+                    ['Vistoria_Origem', 'OS'],
+                    ['Vistoria_VeiculoPlaca', placa || null],
+                    ['Vistoria_VeiculoCod', inteiro(veiculoCodigo) || null],
+                    ['Vistoria_JSON', marcas.length ? JSON.stringify(marcas) : null],
+                    // Na tabela Vistoria o walkaround fica gravado como 'W'
+                    // (a consulta de itens, ITEMAVALIACAOGET, é que usa 'WAL').
+                    ['Vistoria_ItemAvaliaUsadoUso', 'W'],
+                    ['Avaliacao', { xml: avaliacaoXml }],
+                  ]),
+                },
+              ],
+            ]),
+        )
+        if (!res.ok) {
+          resultado.mensagem = res.erro
+        } else {
+          const ret = wf.retorno(res.raiz)
+          const codigo = wf.num(wf.achar(res.raiz, 'Sdt_vistoria'), 'Vistoria_Codigo')
+          resultado.success = ret.status === '1' && codigo > 0
+          resultado.vistoria = codigo
+          resultado.mensagem = resultado.success
+            ? 'Vistoria ' +
+              codigo +
+              ' gravada no Dealernet com ' +
+              itens.length +
+              ' itens' +
+              (marcas.length ? ' e ' + marcas.length + ' marca(s) de avaria' : '') +
+              '.' +
+              (ret.mensagem ? ' ' + ret.mensagem : '')
+            : ret.mensagem || 'O Dealernet não devolveu o número da vistoria.'
+        }
+
+        const ag = $app.findRecordById('agendamentos', agLocal.id)
+        if (resultado.success) {
+          ag.set('vistoria_dealernet', String(resultado.vistoria))
+          ag.set('vistoria_enviada_em', new Date().toISOString())
+        }
+        ag.set('vistoria_mensagem', resultado.mensagem.slice(0, 500))
+        $app.save(ag)
+
+        const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+        log.set('empresa_id', empresaId)
+        log.set('direcao', 'envio')
+        log.set('entidade', 'vistoria')
+        log.set('registro_id', String(resultado.vistoria || 'O.S. ' + osCodigo))
+        log.set('status', resultado.success ? 'sucesso' : 'erro')
+        log.set('mensagem', resultado.mensagem)
+        log.set('payload_enviado', {
+          operacao: 'VISTORIA',
+          os: osCodigo,
+          itens: itens.length,
+        })
+        log.set('payload_recebido', resultado)
+        $app.save(log)
+      } catch (err) {
+        resultado.mensagem = 'Falha ao enviar a vistoria: ' + err
+      }
+      return resultado
+    }
+
+    /**
+     * Monta o Sdt_oficina (cabeçalho, serviços, peças e Tipo de O.S.) usado tanto na
+     * abertura da O.S. (ORDEMSERVICO) quanto no orçamento (ORCAMENTO), que têm a mesma
+     * estrutura. Devolve { corpo } ou { erro }.
+     */
+    const montarSdtOficina = (servicosIn, extras) => {
+      // Só referência e quantidade: valor unitário fica em branco para o Dealernet precificar.
+      let servicosXml = ''
+      for (let i = 0; i < servicosIn.length; i++) {
+        const s = servicosIn[i]
+        const kit = inteiro(s.kit_codigo)
+        let produtosXml = ''
+        const pecasIn = s.pecas || []
+        for (let j = 0; j < pecasIn.length; j++) {
+          const p = pecasIn[j]
+          produtosXml += wf.campos([
+            [
+              'Produto',
+              {
+                xml: wf.campos([
+                  ['TipoOS', tipoOs],
+                  ['ProdutoReferencia', String(p.referencia || '').trim()],
+                  ['Quantidade', p.quantidade || 1],
+                  ['Kit', kit || null],
+                ]),
+              },
+            ],
+          ])
+        }
+        // O Dealernet recusa serviço com hora zero: o tempo vai junto. Vale o da tela (o do
+        // kit ou o que o consultor digitou, que pode ser fracionado); sem ele, o tempo padrão
+        // do TMO para este veículo e Tipo de O.S.
+        const tmo = precoTmo({
+          referencia: s.referencia,
+          codigo: s.codigo,
+          quantidade: s.quantidade,
+        })
+        if (Number(s.tempo) > 0) tmo.tempo = Number(s.tempo)
+        if (!tmo.tempo) {
+          return {
+            erro:
+              'O TMO ' +
+              String(s.referencia || '')
+                .trim()
+                .toUpperCase() +
+              ' não tem tempo cadastrado no Dealernet para este veículo e Tipo de O.S. ' +
+              tipoOs +
+              (tmo.erro ? ' (' + tmo.erro + ')' : '') +
+              '. O Dealernet não grava serviço com hora zero: cadastre o tempo do TMO no DMS.',
+          }
+        }
+
+        servicosXml += wf.campos([
+          [
+            'Servico',
+            {
+              xml: wf.campos([
+                ['TipoOS', tipoOs],
+                ['TMO', tmo.codigo || null],
+                ['TMOReferencia', String(s.referencia || '').trim()],
+                ['Tempo', tmo.tempo],
+                ['Quantidade', s.quantidade || 1],
+                ['Executar', 'true'],
+                ['Cobrar', 'true'],
+                ['Kit', kit || null],
+                ['Produtos', produtosXml ? { xml: produtosXml } : null],
+              ]),
+            },
+          ],
+        ])
+      }
+
+      // Sigla do Tipo de O.S. (ex.: V1): vem do De/Para, cuja descrição começa por ela
+      // ("V1 - SERVIÇO CLIENTE"). Sem ela, vai só o código.
+      let siglaTipoOs = String(body.tipo_os_sigla || '').trim()
+      if (!siglaTipoOs) {
+        try {
+          const dp = $app.findFirstRecordByFilter(
+            'de_para',
+            "empresa_id = {:empresa} && tipo = 'tipo_os' && codigo_dealernet = {:codigo}",
+            { empresa: empresaId, codigo: String(tipoOs) },
+          )
+          const m = /^\s*([A-Za-z0-9]{1,5})\s*-/.exec(dp.getString('descricao'))
+          if (m) siglaTipoOs = m[1].toUpperCase()
+        } catch (_) {}
+      }
+
+      const agora = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19)
+      const agendamentoCodigo = inteiro(body.agendamento_codigo)
+      const corpo = wf.campos([
+        [
+          'Sdt_oficina',
+          {
+            xml:
+              wf.credenciais(cfg) +
+              wf.campos([
+                ['Chave', 0],
+                ['Empresa', cfg.empresaWf],
+                ['Veiculo', inteiro(body.veiculo_codigo) || null],
+                ['VeiculoPlaca', body.placa || null],
+                ['VeiculoKM', inteiro(body.km) || null],
+                ['Cliente', inteiro(body.cliente_codigo)],
+                ['Consultor', inteiro(body.consultor_codigo) || null],
+                ['Data', agora],
+                ['Observacao', body.observacao || null],
+                // Orçamento: o Dealernet exige prazo de entrega (dias) e validade.
+                ['DiasPrazoEntrega', extras.diasPrazoEntrega || null],
+                ['DataValidade', extras.dataValidade || null],
+                ['ClienteEmail', extras.clienteEmail || null],
+                // Orçamento complementar: vem depois do primeiro orçamento do atendimento.
+                ['Complementar', extras.complementar ? 'true' : null],
+                [
+                  'SDT_OficinaLinks',
+                  agendamentoCodigo || extras.osCodigo
+                    ? {
+                        xml: wf.campos([
+                          ['Agendamento_Codigo', agendamentoCodigo || null],
+                          ['OS_Codigo', inteiro(extras.osCodigo) || null],
+                        ]),
+                      }
+                    : null,
+                ],
+                ['Servicos', { xml: servicosXml }],
+                // Cabeçalho do Tipo de O.S.: o Dealernet só grava o serviço se a O.S. tiver
+                // o tipo declarado aqui, além de no próprio serviço.
+                [
+                  'TipoOS',
+                  {
+                    xml: wf.campos([
+                      [
+                        'TipoOSItem',
+                        {
+                          xml: wf.campos([
+                            ['TipoOS', tipoOs],
+                            ['TipoOSSigla', siglaTipoOs || null],
+                            ['Consultor', inteiro(body.consultor_codigo) || null],
+                          ]),
+                        },
+                      ],
+                    ]),
+                  },
+                ],
+              ]),
+          },
+        ],
+      ])
+      return { corpo: corpo }
     }
 
     // ------------------------------------------------------------------ agendamentos
@@ -177,9 +639,24 @@ routerAdd(
 
       // Na agenda do Workflow: CON = confirmado, AGE = agendado ainda sem confirmação,
       // CAN = cancelado. A lista traz os dois primeiros; a tela mostra qual é qual.
+      // Com a O.S. aberta o Workflow pode mudar o status do agendamento; ele continua
+      // na lista se a O.S. foi aberta por aqui (para acompanhar O.S. e vistoria).
+      const comOsAberta = (a) => {
+        if (a.status === 'CAN') return false
+        try {
+          const rec = $app.findFirstRecordByFilter(
+            'agendamentos',
+            'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+            { empresa: empresaId, codigo: String(a.codigo) },
+          )
+          return !!recuperarOsDoLog(rec)
+        } catch (_) {
+          return false
+        }
+      }
       const itens = body.incluir_todos
         ? todos
-        : todos.filter((a) => a.status === 'CON' || a.status === 'AGE')
+        : todos.filter((a) => a.status === 'CON' || a.status === 'AGE' || comOsAberta(a))
 
       // Nome do cliente e código do veículo: a lista só traz códigos e placa.
       const clientes = {}
@@ -216,7 +693,9 @@ routerAdd(
               wf.campos([
                 [
                   'Sdt_oficina',
-                  { xml: wf.credenciais(cfg) + wf.campos([['Empresa', cfg.empresaWf]]) },
+                  {
+                    xml: wf.credenciais(cfg) + wf.campos([['Empresa', cfg.empresaWf]]),
+                  },
                 ],
                 ['Usuario_codigoin', a.consultor_codigo],
               ]),
@@ -257,6 +736,20 @@ routerAdd(
           if (a.cliente_nome) rec.set('cliente_nome', a.cliente_nome)
           rec.set('servico_previsto', a.tmos.map((t) => t.descricao).join('; '))
           $app.save(rec)
+
+          // O que a tela precisa saber deste agendamento no sistema.
+          a.local_id = rec.id
+          a.os_dealernet = recuperarOsDoLog(rec)
+          a.orcamento_dealernet = rec.getString('orcamento_dealernet')
+          a.orcamentos = orcamentosDo(rec)
+          a.orcamento_enviado_em = rec.getString('orcamento_enviado_em')
+          a.orcamento_mensagem = rec.getString('orcamento_mensagem')
+          a.vistoria_dealernet = rec.getString('vistoria_dealernet')
+          a.vistoria_mensagem = rec.getString('vistoria_mensagem')
+          const ck = situacaoChecklist(rec.id)
+          a.checklist_os_id = ck.osId
+          a.checklist_pendentes = ck.pendentes
+          a.checklist_ok = ck.ok
         }
 
         // O que foi cancelado no Dealernet deixa de valer aqui também (o Workflow cancela
@@ -285,6 +778,78 @@ routerAdd(
       })
     }
 
+    // ------------------------------------------------------------------ checklist_walkaround
+    // Roteiro de vistoria (walkaround) configurado no Dealernet: grupos, itens e as
+    // opções de resposta de cada grupo (ex.: SIM/NÃO, OK/Não OK, SIM/INCOMPLETO/NÃO TEM/AVARIADO).
+    if (acao === 'checklist_walkaround') {
+      // Marca: a da loja (cadastro da empresa) — o checklist é o da montadora da loja.
+      // Sem ela, a do veículo; por último FIAT.
+      let marcaLoja = ''
+      try {
+        marcaLoja = $app.findRecordById('empresas', empresaId).getString('marca')
+      } catch (_) {}
+      const res = wf.chamar(
+        cfg,
+        'ITEMAVALIACAOGET',
+        wf.campos([
+          [
+            'Sdt_oficina',
+            {
+              xml: wf.credenciais(cfg) + wf.campos([['Empresa', cfg.empresaWf]]),
+            },
+          ],
+          ['Itemavaliausadouso', 'WAL'],
+          [
+            'Marca_sigla',
+            String(marcaLoja || body.marca || 'FIAT')
+              .trim()
+              .toUpperCase(),
+          ],
+          ['Veiculokm', Math.max(1, inteiro(body.km) || 1)],
+        ]),
+      )
+      if (!res.ok) return e.json(200, { success: false, mensagem: res.erro })
+
+      const ehAvaria = (rotulo) => /avari|n[ãa]o ok/i.test(rotulo)
+      const grupos = wf
+        .filhos(wf.achar(res.raiz, 'Sdt_itemavaliausado'), 'SDT_ItemAvaliaUsadoGrupo.Grupo')
+        .map((g) => {
+          // A, B, M, N são as colunas de resposta; cada grupo dá o próprio nome a elas.
+          const opcoes = ['A', 'N', 'M', 'B']
+            .map((cod) => ({
+              codigo: cod,
+              rotulo: wf.txt(g, 'Avaliacao' + cod).trim(),
+            }))
+            .filter((o) => o.rotulo)
+            .map((o) => ({
+              codigo: o.codigo,
+              rotulo: o.rotulo,
+              avaria: ehAvaria(o.rotulo),
+            }))
+          return {
+            codigo: wf.num(g, 'ItemAvaliaUsadoGrupo_Codigo'),
+            nome: wf.txt(g, 'ItemAvaliaUsadoGrupo_Descricao').trim(),
+            ordem: wf.num(g, 'ItemAvaliaUsadoGrupo_Ordem'),
+            opcoes: opcoes,
+            itens: wf.filhos(wf.filho(g, 'Item'), 'ItemItem').map((it) => ({
+              codigo: wf.num(it, 'ItemAvaliaUsado_Codigo'),
+              descricao: wf.txt(it, 'ItemAvaliaUsado_Descricao').trim(),
+              ordem: wf.num(it, 'ItemAvaliaUsado_Ordem'),
+              critico: wf.bool(it, 'ItemAvaliaUsado_Critico'),
+            })),
+          }
+        })
+        .filter((g) => g.itens.length > 0)
+
+      if (grupos.length === 0) {
+        return e.json(200, {
+          success: false,
+          mensagem: wf.retorno(res.raiz).mensagem || 'Nenhum checklist de walkaround configurado.',
+        })
+      }
+      return e.json(200, { success: true, grupos: grupos })
+    }
+
     // ------------------------------------------------------------------ cliente
     if (acao === 'cliente') {
       const r = lerCliente(inteiro(body.cliente_codigo))
@@ -307,7 +872,231 @@ routerAdd(
         ]),
     })
 
+    // ------------------------------------------------------------------ kits_do_tmo
+    // Kits do De/Para (marca da loja) que contêm alguma das referências de TMO informadas.
+    // A composição de cada kit vem do Dealernet (OFICINAKIT) e fica guardada no próprio
+    // De/Para por 24 h. Para não segurar a tela, cada pedido atualiza no máximo ~15 s de
+    // kits; os que faltarem são lidos no próximo (a resposta diz quantos faltam).
+    if (acao === 'kits_do_tmo') {
+      const referencias = (body.referencias || [])
+        .map((r) =>
+          String(r || '')
+            .trim()
+            .toUpperCase(),
+        )
+        .filter((r) => r)
+      if (referencias.length === 0) return e.json(200, { success: true, kits: [], pendentes: 0 })
+      if (!tipoOs) {
+        return e.json(200, { success: false, mensagem: 'Informe o Tipo de O.S.', kits: [] })
+      }
+
+      let marcaLoja = ''
+      try {
+        marcaLoja = $app.findRecordById('empresas', empresaId).getString('marca').trim()
+      } catch (_) {}
+      const semAcento = (t) =>
+        String(t || '')
+          .normalize('NFD')
+          .replace(/[̀-ͯ]/g, '')
+          .toUpperCase()
+          .trim()
+
+      let kits = []
+      try {
+        kits = $app.findRecordsByFilter(
+          'de_para',
+          "empresa_id = {:empresa} && tipo = 'kit' && ativo = true",
+          'descricao',
+          500,
+          0,
+          { empresa: empresaId },
+        )
+      } catch (_) {}
+      kits = kits.filter(
+        (k) =>
+          !marcaLoja ||
+          !k.getString('marca') ||
+          semAcento(k.getString('marca')) === semAcento(marcaLoja),
+      )
+
+      const inicio = Date.now()
+      let pendentes = 0
+      const achados = []
+      for (const k of kits) {
+        let tmos = []
+        try {
+          tmos = JSON.parse(k.getString('kit_tmos') || '[]') || []
+        } catch (_) {
+          tmos = []
+        }
+        const lidoEm = k.getDateTime('kit_tmos_em')
+        const velho = lidoEm.isZero() || Date.now() - lidoEm.unix() * 1000 > 24 * 3600 * 1000
+        if (velho) {
+          if (Date.now() - inicio > 15000) {
+            pendentes++
+            if (!tmos.length) continue
+          } else {
+            const res = wf.chamar(
+              cfg,
+              'OFICINAKIT',
+              wf.campos([
+                ['Sdt_oficina', oficinaContexto()],
+                ['Tipoos_codigo', tipoOs],
+                ['Kit_codigo', inteiro(k.getString('codigo_dealernet'))],
+              ]),
+            )
+            const sdt = res.ok ? wf.achar(res.raiz, 'Sdt_oficinakit') : null
+            if (sdt && wf.txt(sdt, 'Kit_Descricao')) {
+              tmos = wf
+                .filhos(wf.filho(sdt, 'TMO'), 'TMOItem')
+                .map((t) => ({
+                  referencia: wf.txt(t, 'KitTMO_TMOReferencia').trim().toUpperCase(),
+                  descricao: wf.txt(t, 'KitTMO_TMODes'),
+                }))
+                .filter((t) => t.referencia)
+              try {
+                k.set('kit_tmos', tmos)
+                k.set('kit_tmos_em', new Date().toISOString())
+                $app.save(k)
+              } catch (_) {}
+            }
+          }
+        }
+        const coincidentes = tmos.filter((t) => referencias.indexOf(t.referencia) >= 0)
+        if (coincidentes.length) {
+          achados.push({
+            kit_codigo: inteiro(k.getString('codigo_dealernet')),
+            descricao: k.getString('descricao'),
+            marca: k.getString('marca'),
+            modelo: k.getString('modelo'),
+            ano_inicial: k.getInt('ano_inicial'),
+            ano_final: k.getInt('ano_final'),
+            km: k.getInt('km'),
+            tmos_coincidentes: coincidentes.map((t) => t.referencia),
+            tmos_do_kit: tmos.map((t) => t.referencia),
+          })
+        }
+      }
+      return e.json(200, { success: true, kits: achados, pendentes: pendentes })
+    }
+
     // ------------------------------------------------------------------ kit
+    // ------------------------------------------------------------------ buscar_peca
+    // Peças por descrição ou referência. O Dealernet não tem busca de produto por descrição:
+    // o serviço interno (visao) guarda o cadastro de produtos do gateway (CONSULTA_PRODUTO)
+    // e pesquisa nele. O catálogo é renovado quando passa de 24 h.
+    if (acao === 'buscar_peca' || acao === 'sincronizar_pecas') {
+      const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
+      const sincronizar = () => {
+        try {
+          const r = $http.send({
+            url: visao + '/produtos/sincronizar',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url_gateway: cfg.url.replace(/aws_oficina\.aspx/i, 'aws_gateway.aspx'),
+              usuario: cfg.usuario,
+              senha: cfg.senha,
+              empresa: cfg.empresaWf,
+            }),
+            timeout: 30,
+          })
+          return r.json || null
+        } catch (err) {
+          return { erro: 'Serviço de catálogo indisponível: ' + err }
+        }
+      }
+
+      if (acao === 'sincronizar_pecas') {
+        const s = sincronizar()
+        return e.json(200, { success: !(s && s.erro && !s.sincronizando), catalogo: s })
+      }
+
+      const termo = String(body.termo || '').trim()
+      let marcaLoja = ''
+      try {
+        marcaLoja = $app.findRecordById('empresas', empresaId).getString('marca').trim()
+      } catch (_) {}
+
+      let r
+      try {
+        r = $http.send({
+          url:
+            visao +
+            '/produtos/busca?termo=' +
+            encodeURIComponent(termo) +
+            (marcaLoja ? '&marca=' + encodeURIComponent(marcaLoja) : '') +
+            '&limite=30',
+          method: 'GET',
+          timeout: 20,
+        })
+      } catch (err) {
+        return e.json(200, { success: false, mensagem: 'Serviço de catálogo indisponível: ' + err })
+      }
+      const dados = r.json || {}
+      let catalogo = {
+        total: dados.total || 0,
+        atualizado_em: dados.atualizado_em || null,
+        sincronizando: !!dados.sincronizando,
+        erro: dados.erro || '',
+      }
+      // Catálogo vazio ou com mais de 24 h: pede a renovação (roda em segundo plano).
+      const idade = catalogo.atualizado_em
+        ? Date.now() - new Date(catalogo.atualizado_em + 'Z').getTime()
+        : Infinity
+      if (!catalogo.sincronizando && (!catalogo.total || idade > 24 * 3600 * 1000)) {
+        const s = sincronizar()
+        if (s && s.sincronizando) catalogo.sincronizando = true
+      }
+      return e.json(200, { success: true, pecas: dados.itens || [], catalogo: catalogo })
+    }
+
+    // ------------------------------------------------------------------ buscar_tmo
+    // Busca de TMO por descrição ("ALINHAMENTO") ou por referência ("0010C"). O Dealernet
+    // pesquisa por semelhança nos dois campos.
+    if (acao === 'buscar_tmo') {
+      const termo = String(body.termo || '').trim()
+      if (termo.length < 2) return e.json(200, { success: true, tmos: [] })
+      const consultar = (campo) => {
+        const r = wf.chamar(
+          cfg,
+          'TMOCONSULTA',
+          wf.credenciais(cfg) +
+            wf.campos([
+              ['Codigoempresa', cfg.empresaWf],
+              ['Tmo', { xml: wf.campos([[campo, termo]]) }],
+            ]),
+        )
+        return r.ok ? wf.filhos(wf.achar(r.raiz, 'Listatmo'), 'SDT_TMO') : []
+      }
+      // Sem espaço e com número parece referência: pesquisa também por ela.
+      const pareceReferencia = !/\s/.test(termo) && /\d/.test(termo)
+      const achados = (pareceReferencia ? consultar('TMO_Referencia') : []).concat(
+        consultar('TMO_Descricao'),
+      )
+      const vistos = {}
+      const termoMaiusculo = termo.toUpperCase()
+      const tmos = achados
+        .map((t) => ({
+          codigo: wf.num(t, 'TMO_Codigo'),
+          referencia: wf.txt(t, 'TMO_Referencia'),
+          descricao: wf.txt(t, 'TMO_Descricao'),
+        }))
+        .filter((t) => {
+          if (!t.codigo || vistos[t.codigo]) return false
+          vistos[t.codigo] = true
+          return true
+        })
+        // Referência que começa com o termo primeiro; depois por descrição.
+        .sort((a, b) => {
+          const ra = a.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
+          const rb = b.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
+          return ra - rb || a.descricao.localeCompare(b.descricao)
+        })
+        .slice(0, 40)
+      return e.json(200, { success: true, tmos: tmos })
+    }
+
     if (acao === 'kit') {
       if (!tipoOs) {
         return e.json(200, {
@@ -335,14 +1124,59 @@ routerAdd(
         })
       }
 
+      // Kit de outra montadora: o De/Para diz a marca do kit; o Dealernet não diz, mas as
+      // peças dele ficam sem preço na tabela da loja (ex.: kit Citroën numa loja FIAT).
+      let marcaLoja = ''
+      let marcaKit = ''
+      try {
+        marcaLoja = $app.findRecordById('empresas', empresaId).getString('marca').trim()
+      } catch (_) {}
+      try {
+        marcaKit = $app
+          .findFirstRecordByFilter(
+            'de_para',
+            "empresa_id = {:empresa} && tipo = 'kit' && codigo_dealernet = {:codigo}",
+            { empresa: empresaId, codigo: String(inteiro(body.kit_codigo)) },
+          )
+          .getString('marca')
+          .trim()
+      } catch (_) {}
+      const mesmaMarca = (a, b) =>
+        String(a).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase() ===
+        String(b).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+
+      let motivo = ''
+      if (marcaLoja && marcaKit && !mesmaMarca(marcaLoja, marcaKit)) {
+        motivo =
+          'O kit ' +
+          wf.txt(k, 'Kit_Codigo') +
+          ' é da marca ' +
+          marcaKit.toUpperCase() +
+          ' e a loja é ' +
+          marcaLoja.toUpperCase() +
+          '.'
+      } else if (/n[ãa]o [ée] poss[íi]vel incluir o kit/i.test(ret.mensagem)) {
+        motivo = 'O Dealernet não permite incluir este kit neste atendimento.'
+      } else if (
+        /n[ãa]o foi encontrado pre[çc]o v[áa]lido|n[ãa]o foi poss[íi]vel determinar o pre[çc]o/i.test(
+          ret.mensagem,
+        )
+      ) {
+        motivo =
+          'Peças do kit sem preço na tabela da loja' +
+          (marcaLoja ? ' (' + marcaLoja.toUpperCase() + ')' : '') +
+          ': o kit é de outra marca ou falta cadastro de preço no Dealernet.'
+      }
+
       return e.json(200, {
         success: true,
         // O Dealernet devolve a composição mesmo quando não consegue precificar algum item;
         // nesse caso a mensagem explica o motivo e a tela mostra o aviso.
         aviso: ret.mensagem,
-        // Quando o próprio Dealernet diz que o kit não pode ser incluído (peça sem preço na
-        // tabela da loja, por exemplo), a O.S. com esse kit também será recusada.
-        incluivel: !/n[ãa]o [ée] poss[íi]vel incluir o kit/i.test(ret.mensagem),
+        // Kit de outra marca ou com peça sem preço na tabela da loja: a O.S. com ele seria
+        // recusada pelo Dealernet, então nem entra no atendimento.
+        incluivel: !motivo,
+        motivo: motivo,
         kit: {
           codigo: wf.num(k, 'Kit_Codigo'),
           descricao: wf.txt(k, 'Kit_Descricao'),
@@ -560,10 +1394,610 @@ routerAdd(
         }
       }
 
-      return e.json(200, { success: true, tipo_os: tipoOs, servicos: servicos, pecas: pecas })
+      return e.json(200, {
+        success: true,
+        tipo_os: tipoOs,
+        servicos: servicos,
+        pecas: pecas,
+      })
     }
 
     // ------------------------------------------------------------------ abrir_os
+    // ------------------------------------------------------------------ orçamento: itens,
+    // autorização do cliente e conversão em O.S.
+    // No Dealernet cada serviço e cada peça do orçamento tem StatusAutorizacao:
+    // PEN = pendente, AUT = autorizado pelo cliente, CAN = não autorizado.
+
+    /** Sdt_oficina de um orçamento (tipo 'ORC') ou O.S. ('OS'), lido com OFICINAGETSDT. */
+    const lerSdtOficina = (chave, tipo) => {
+      const res = wf.chamar(
+        cfg,
+        'OFICINAGETSDT',
+        wf.campos([
+          [
+            'Sdt_oficina',
+            {
+              xml:
+                wf.credenciais(cfg) +
+                wf.campos([
+                  ['Chave', inteiro(chave)],
+                  ['Empresa', cfg.empresaWf],
+                  ['OficinaTipo', tipo],
+                ]),
+            },
+          ],
+        ]),
+      )
+      if (!res.ok) return { erro: res.erro }
+      const sdt = wf.achar(res.raiz, 'Sdt_oficina')
+      if (!sdt || !wf.num(sdt, 'Cliente')) {
+        return {
+          erro: (tipo === 'ORC' ? 'Orçamento ' : 'O.S. ') + chave + ' não encontrado no Dealernet.',
+        }
+      }
+      const servicos = wf.filhos(wf.filho(sdt, 'Servicos'), 'Servico').map((s) => ({
+        chave: wf.num(s, 'Chave'),
+        referencia: wf.txt(s, 'TMOReferencia'),
+        descricao: wf.txt(s, 'Descricao'),
+        tempo: wf.num(s, 'Tempo'),
+        quantidade: wf.num(s, 'Quantidade'),
+        valor: wf.num(s, 'ValorUnitario'),
+        // Desconto do item em reais (já para a quantidade toda).
+        desconto: wf.num(s, 'Desconto'),
+        kit: wf.num(s, 'Kit'),
+        status: wf.txt(s, 'StatusAutorizacao'),
+        pecas: wf.filhos(wf.filho(s, 'Produtos'), 'Produto').map((p) => ({
+          chave: wf.num(p, 'Chave'),
+          referencia: wf.txt(p, 'ProdutoReferencia'),
+          descricao: wf.txt(p, 'Descricao'),
+          quantidade: wf.num(p, 'Quantidade'),
+          valor: wf.num(p, 'ValorUnitario'),
+          desconto: wf.num(p, 'Desconto'),
+          status: wf.txt(p, 'StatusAutorizacao'),
+        })),
+      }))
+      const raw = res.raw || ''
+      const ini = raw.indexOf('<Sdt_oficina>')
+      const fim = raw.lastIndexOf('</Sdt_oficina>')
+      return {
+        servicos: servicos,
+        cabecalho: {
+          numero: wf.num(sdt, 'Chave'),
+          data: wf.txt(sdt, 'Data'),
+          validade: wf.txt(sdt, 'DataValidade'),
+          cliente_codigo: wf.num(sdt, 'Cliente'),
+          cliente_nome: wf.txt(sdt, 'ClienteNome'),
+          cliente_documento: wf.txt(sdt, 'ClienteDocumento'),
+          cliente_email: wf.txt(sdt, 'ClienteEmail'),
+          placa: wf.txt(sdt, 'VeiculoPlaca'),
+          modelo: wf.txt(sdt, 'ModeloVeiculo').trim(),
+          km: wf.num(sdt, 'VeiculoKM'),
+          observacao: wf.txt(sdt, 'Observacao'),
+          complementar: wf.bool(sdt, 'Complementar'),
+        },
+        status: wf.txt(sdt, 'StatusAutorizacao'),
+        xml: ini >= 0 && fim > ini ? raw.slice(ini + '<Sdt_oficina>'.length, fim) : '',
+      }
+    }
+
+    /** Quantos itens (serviços + peças) estão em cada situação de autorização. */
+    const contarAutorizacao = (servicos) => {
+      const c = { PEN: 0, AUT: 0, CAN: 0 }
+      for (const s of servicos) {
+        c[s.status] = (c[s.status] || 0) + 1
+        for (const p of s.pecas) c[p.status] = (c[p.status] || 0) + 1
+      }
+      return c
+    }
+
+    /**
+     * Grava no orçamento do Dealernet a resposta do cliente, item a item. Lê o orçamento,
+     * troca só o StatusAutorizacao dos itens decididos e devolve o mesmo Sdt_oficina pela
+     * operação ORCAMENTO (Chave = número do orçamento). Depois relê para conferir.
+     * decisoes: { 'S:<chave do serviço>': 'AUT' | 'CAN', 'P:<chave da peça>': ... }
+     */
+    const gravarAutorizacao = (orcamento, decisoes) => {
+      const lido = lerSdtOficina(orcamento, 'ORC')
+      if (lido.erro) return { erro: lido.erro }
+      if (!lido.xml) return { erro: 'Resposta do Dealernet sem o orçamento completo.' }
+
+      const xml = lido.xml
+      const TAG = '<StatusAutorizacao>'
+      let out = ''
+      let pos = 0
+      let alterados = 0
+      for (;;) {
+        const i = xml.indexOf(TAG, pos)
+        if (i < 0) break
+        const j = xml.indexOf('</StatusAutorizacao>', i)
+        if (j < 0) break
+        // O item é o da <Chave> mais próxima antes do status: serviço ou peça, conforme
+        // o status esteja dentro de <Produtos> ou direto no <Servico>.
+        const antes = xml.slice(0, i)
+        const c = antes.lastIndexOf('<Chave>')
+        const chaveItem =
+          c >= 0 ? parseInt(antes.slice(c + 7, antes.indexOf('</Chave>', c)), 10) : 0
+        const abreServ = antes.lastIndexOf('<Servico>')
+        const abreProd = antes.lastIndexOf('<Produtos>')
+        const ehPeca = abreProd > abreServ && abreProd > antes.lastIndexOf('</Produtos>')
+        const ehServico = !ehPeca && abreServ > antes.lastIndexOf('</Servico>')
+        const novo = ehPeca || ehServico ? decisoes[(ehPeca ? 'P:' : 'S:') + chaveItem] : null
+        out += xml.slice(pos, i + TAG.length)
+        if (novo) {
+          out += novo
+          if (novo !== xml.slice(i + TAG.length, j)) alterados++
+        } else {
+          out += xml.slice(i + TAG.length, j)
+        }
+        pos = j
+      }
+      out += xml.slice(pos)
+      if (alterados === 0)
+        return { servicos: lido.servicos, cabecalho: lido.cabecalho, alterados: 0 }
+
+      // Credenciais da integração no lugar das que vieram na leitura.
+      const fimSenha = out.indexOf('</Senha>')
+      const resto = fimSenha >= 0 ? out.slice(fimSenha + '</Senha>'.length) : out
+      const res = wf.chamar(
+        cfg,
+        'ORCAMENTO',
+        '<deal:Sdt_oficina xmlns="DealerNet">' +
+          wf.credenciais(cfg) +
+          resto +
+          '</deal:Sdt_oficina>',
+      )
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+      if (!res.ok || ret.status !== '1') {
+        return {
+          erro: 'O Dealernet não gravou a autorização: ' + (ret.mensagem || 'sem resposta.'),
+        }
+      }
+
+      // Confere: os itens são os mesmos e cada um ficou com a decisão do cliente.
+      const relido = lerSdtOficina(orcamento, 'ORC')
+      if (relido.erro)
+        return { erro: 'Autorização enviada, mas a releitura falhou: ' + relido.erro }
+      const divergencias = []
+      for (const s of relido.servicos) {
+        const d = decisoes['S:' + s.chave]
+        if (d && d !== s.status) divergencias.push(s.referencia)
+        for (const p of s.pecas) {
+          const dp = decisoes['P:' + p.chave]
+          if (dp && dp !== p.status) divergencias.push(p.referencia)
+        }
+      }
+      const antes = lido.servicos.reduce((n, s) => n + 1 + s.pecas.length, 0)
+      const depois = relido.servicos.reduce((n, s) => n + 1 + s.pecas.length, 0)
+      if (antes !== depois) {
+        divergencias.push('o orçamento tinha ' + antes + ' itens e ficou com ' + depois)
+      }
+      return {
+        servicos: relido.servicos,
+        cabecalho: relido.cabecalho,
+        alterados: alterados,
+        aviso: divergencias.length
+          ? 'Conferência após gravar: ' + divergencias.join(', ') + '.'
+          : '',
+      }
+    }
+
+    /**
+     * Converte o orçamento em O.S. (OFICINAORCAMENTOCONFIRMA). O Dealernet leva os itens
+     * autorizados. Sem osAberta cria a O.S.; com ela (orçamento complementar), os itens
+     * entram na O.S. já aberta. A O.S. é relida para conferir que nenhum item não
+     * autorizado entrou. Devolve { ret, aviso }.
+     */
+    const converterOrcamento = (orcamento, autorizados, km, osAberta) => {
+      let itensAntes = 0
+      if (osAberta) {
+        const antes = lerSdtOficina(osAberta, 'OS')
+        if (!antes.erro) itensAntes = antes.servicos.reduce((n, s) => n + 1 + s.pecas.length, 0)
+      }
+      // Data prometida: hoje às 18h (Brasília); depois das 17h, amanhã às 18h.
+      const agora = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      if (agora.getUTCHours() >= 17) agora.setUTCDate(agora.getUTCDate() + 1)
+      const prometida = agora.toISOString().slice(0, 10) + 'T18:00:00'
+
+      const res = wf.chamar(
+        cfg,
+        'OFICINAORCAMENTOCONFIRMA',
+        wf.credenciais(cfg) +
+          wf.campos([
+            ['Oficinaorcamento_codigo', inteiro(orcamento)],
+            ['Os_codigoaberta', inteiro(osAberta) || 0],
+            ['Os_km', inteiro(km) || 0],
+            ['Os_dataprometida', prometida],
+            ['Prisma_codigo', 0],
+            ['Os_perccombustivel', 0],
+            ['Os_nroprisma', ''],
+          ]),
+      )
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+      if (osAberta && res.ok && ret.status === '1' && !(ret.chave > 0))
+        ret.chave = inteiro(osAberta)
+      if (!res.ok || ret.status !== '1' || !(ret.chave > 0)) return { ret: ret, aviso: '' }
+
+      // Conferência da O.S.
+      let aviso = ''
+      const os = lerSdtOficina(ret.chave, 'OS')
+      if (os.erro) {
+        aviso = 'Não foi possível conferir os itens da O.S.: ' + os.erro
+      } else {
+        const naoAutorizados = []
+        let itens = 0
+        for (const s of os.servicos) {
+          itens += 1 + s.pecas.length
+          if (s.status === 'CAN' || s.status === 'PEN') naoAutorizados.push(s.referencia)
+          for (const p of s.pecas) {
+            if (p.status === 'CAN' || p.status === 'PEN') naoAutorizados.push(p.referencia)
+          }
+        }
+        if (naoAutorizados.length) {
+          aviso =
+            'Atenção: a O.S. ' +
+            ret.chave +
+            ' recebeu itens não autorizados (' +
+            naoAutorizados.join(', ') +
+            '). Retire-os no Dealernet.'
+        } else if (itens !== itensAntes + autorizados) {
+          aviso =
+            'A O.S. ' +
+            ret.chave +
+            ' tem ' +
+            itens +
+            ' itens; eram esperados ' +
+            (itensAntes + autorizados) +
+            (itensAntes ? ' (' + itensAntes + ' já existentes + ' : ' (') +
+            autorizados +
+            ' autorizados do orçamento). Confira no Dealernet.'
+        }
+      }
+      return { ret: ret, aviso: aviso }
+    }
+
+    // ------------------------------------------------------------------ os_documento
+    // Conteúdo da ordem de serviço para o documento a assinar: a O.S. como está no Dealernet
+    // (serviços, peças, valores) e as avarias registradas no checklist de entrada.
+    if (acao === 'os_documento') {
+      let agRec = null
+      try {
+        agRec = $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          { empresa: empresaId, codigo: String(inteiro(body.agendamento_codigo)) },
+        )
+      } catch (_) {}
+      const os = inteiro(body.os_codigo) || (agRec ? inteiro(recuperarOsDoLog(agRec)) : 0)
+      if (!os) return e.json(200, { success: false, mensagem: 'Este agendamento não tem O.S.' })
+      const lido = lerSdtOficina(os, 'OS')
+      if (lido.erro) return e.json(200, { success: false, mensagem: lido.erro })
+
+      // Avarias do checklist de entrada (Recepção) ligado ao agendamento.
+      const avarias = []
+      if (agRec) {
+        const ck = situacaoChecklist(agRec.id)
+        if (ck.osId) {
+          try {
+            const itens =
+              JSON.parse(
+                $app.findRecordById('ordens_servico', ck.osId).getString('itens_checklist') || '[]',
+              ) || []
+            for (const it of itens) {
+              const marcas = (it.marcacoes || []).map(
+                (m) => m.regiao + ' (' + String(m.tipo || '').toLowerCase() + ')',
+              )
+              if (it.status === 'avaria' || marcas.length) {
+                avarias.push({
+                  item: it.item,
+                  descricao: it.descricao || '',
+                  marcas: marcas,
+                })
+              }
+            }
+          } catch (_) {}
+        }
+      }
+      return e.json(200, {
+        success: true,
+        os_codigo: os,
+        cabecalho: lido.cabecalho,
+        servicos: lido.servicos,
+        avarias: avarias,
+        consultor: agRec ? agRec.getString('consultor_nome') : '',
+      })
+    }
+
+    // ------------------------------------------------------------------ assinatura_dealernet
+    // Leva ao Dealernet um documento assinado no sistema:
+    //  1) a assinatura do cliente na O.S. / no orçamento (bloco Assinatura do Sdt_oficina,
+    //     tipo OSA = abertura), pelo webservice: lê o documento, acrescenta a assinatura e
+    //     regrava com a mesma chave (ORDEMSERVICO / ORCAMENTO); depois relê para conferir
+    //     que os itens não mudaram e que a assinatura entrou;
+    //  2) o PDF assinado nos documentos digitalizados (ImagemDocumento), pelo serviço
+    //     interno, quando o banco do Dealernet estiver configurado para isso.
+    if (acao === 'assinatura_dealernet') {
+      let ass
+      try {
+        ass = $app.findRecordById('assinaturas', String(body.assinatura_id || ''))
+      } catch (_) {
+        return e.json(200, { success: false, mensagem: 'Assinatura não encontrada.' })
+      }
+      if (ass.getString('empresa_id') !== empresaId) {
+        return e.json(200, { success: false, mensagem: 'Assinatura de outra empresa.' })
+      }
+      if (ass.getString('status') !== 'assinado') {
+        return e.json(200, { success: false, mensagem: 'O documento ainda não foi assinado.' })
+      }
+      const ehOS = ass.getString('tipo') === 'os'
+      const chave = inteiro(ass.getString('referencia'))
+      const imagem = ass.getString('assinatura_imagem')
+      const base64 = imagem.indexOf(',') > 0 ? imagem.slice(imagem.indexOf(',') + 1) : ''
+      const resultado = { assinatura: null, documento: null }
+
+      // ---- 1) assinatura pelo webservice
+      if (body.etapa !== 'documento') {
+        const r = { success: false, mensagem: '' }
+        const lido = lerSdtOficina(chave, ehOS ? 'OS' : 'ORC')
+        if (lido.erro || !lido.xml) {
+          r.mensagem = lido.erro || 'Resposta do Dealernet sem o documento completo.'
+        } else if (!base64) {
+          r.mensagem = 'Assinatura sem imagem.'
+        } else {
+          const item =
+            '<AssinaturaItem><AssinaturaTipo>OSA</AssinaturaTipo>' +
+            '<Assinatura_Image>' +
+            base64 +
+            '</Assinatura_Image><Assinatura_ImageURL></Assinatura_ImageURL>' +
+            '<Assinatura_Codigo>0</Assinatura_Codigo><Assinatura_ImageGUID></Assinatura_ImageGUID>' +
+            '</AssinaturaItem>'
+          let xml = lido.xml
+          const ini = xml.indexOf('<Assinatura>')
+          const fim = xml.indexOf('</Assinatura>')
+          if (ini >= 0 && fim > ini) {
+            // Mantém as demais assinaturas (ex.: entrega, OSE) e troca a de abertura.
+            let bloco = xml.slice(ini + '<Assinatura>'.length, fim)
+            let p = bloco.indexOf('<AssinaturaItem>')
+            let mantidos = ''
+            while (p >= 0) {
+              const q = bloco.indexOf('</AssinaturaItem>', p)
+              const it = bloco.slice(p, q + '</AssinaturaItem>'.length)
+              if (it.indexOf('<AssinaturaTipo>OSA</AssinaturaTipo>') < 0) mantidos += it
+              p = bloco.indexOf('<AssinaturaItem>', q)
+            }
+            xml = xml.slice(0, ini) + '<Assinatura>' + mantidos + item + xml.slice(fim)
+          } else if (xml.indexOf('<Assinatura />') >= 0) {
+            xml = xml.replace('<Assinatura />', '<Assinatura>' + item + '</Assinatura>')
+          } else {
+            const s = xml.indexOf('<Servicos')
+            xml =
+              s >= 0 ? xml.slice(0, s) + '<Assinatura>' + item + '</Assinatura>' + xml.slice(s) : ''
+          }
+          if (!xml) {
+            r.mensagem = 'Não foi possível montar o documento com a assinatura.'
+          } else {
+            const fimSenha = xml.indexOf('</Senha>')
+            const resto = fimSenha >= 0 ? xml.slice(fimSenha + '</Senha>'.length) : xml
+            const res = wf.chamar(
+              cfg,
+              ehOS ? 'ORDEMSERVICO' : 'ORCAMENTO',
+              '<deal:Sdt_oficina xmlns="DealerNet">' +
+                wf.credenciais(cfg) +
+                resto +
+                '</deal:Sdt_oficina>',
+            )
+            const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+            if (!res.ok || ret.status !== '1') {
+              r.mensagem =
+                'O Dealernet não gravou a assinatura: ' + (ret.mensagem || 'sem resposta.')
+            } else {
+              // Conferência: mesmos itens e assinatura de abertura presente.
+              const relido = lerSdtOficina(chave, ehOS ? 'OS' : 'ORC')
+              const contar = (l) => (l.servicos || []).reduce((n, x) => n + 1 + x.pecas.length, 0)
+              // Identificador da assinatura de abertura: tem de existir e ser outro que o de antes.
+              const guidOSA = (x) => {
+                const m =
+                  /<AssinaturaTipo>OSA<\/AssinaturaTipo>(?:(?!<\/AssinaturaItem>)[\s\S])*?<Assinatura_ImageGUID>([0-9a-f-]{36})</i.exec(
+                    x || '',
+                  )
+                return m && !/^0{8}-0{4}/.test(m[1]) ? m[1] : ''
+              }
+              const temOSA =
+                !relido.erro && !!guidOSA(relido.xml) && guidOSA(relido.xml) !== guidOSA(lido.xml)
+              r.success = !relido.erro && temOSA
+              r.mensagem = relido.erro
+                ? 'Assinatura enviada, mas a releitura falhou: ' + relido.erro
+                : !temOSA
+                  ? 'O Dealernet respondeu ok, mas a assinatura não aparece no documento.'
+                  : 'Assinatura do cliente gravada na ' +
+                    (ehOS ? 'O.S. ' : 'orçamento ') +
+                    chave +
+                    ' no Dealernet.'
+              if (!relido.erro && contar(relido) !== contar(lido)) {
+                r.mensagem +=
+                  ' Atenção: o documento tinha ' +
+                  contar(lido) +
+                  ' itens e ficou com ' +
+                  contar(relido) +
+                  '. Confira no Dealernet.'
+              }
+            }
+          }
+        }
+        ass.set('dealernet_assinatura_msg', r.mensagem.slice(0, 1000))
+        if (r.success) ass.set('dealernet_assinatura_em', new Date().toISOString())
+        resultado.assinatura = r
+      }
+
+      // ---- 2) PDF nos documentos digitalizados
+      if (body.etapa !== 'assinatura') {
+        const r = { success: false, mensagem: '', codigo: '' }
+        const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
+        let loja = ''
+        try {
+          loja = $app.findRecordById('empresas', empresaId).getString('nome')
+        } catch (_) {}
+        let itens = []
+        let decisoes = []
+        try {
+          itens = JSON.parse(ass.getString('itens') || '[]') || []
+          decisoes = JSON.parse(ass.getString('decisoes') || '[]') || []
+        } catch (_) {}
+        try {
+          const pdf = $http.send({
+            url: visao + '/documentos/pdf',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              documento_html: ass.getString('documento_html'),
+              assinatura: {
+                tipo: ass.getString('tipo'),
+                referencia: ass.getString('referencia'),
+                loja: loja,
+                signatario_nome: ass.getString('signatario_nome'),
+                signatario_documento: ass.getString('signatario_documento'),
+                assinado_em: ass.getString('assinado_em'),
+                ip: ass.getString('ip'),
+                navegador: ass.getString('navegador'),
+                modo: ass.getString('modo') || 'remoto',
+                documento_hash: ass.getString('documento_hash'),
+                aceite_texto: ass.getString('aceite_texto'),
+                assinatura_imagem: imagem,
+                decisoes: decisoes,
+                itens: itens,
+              },
+            }),
+            timeout: 60,
+          })
+          if (pdf.statusCode !== 200 || !pdf.json || !pdf.json.pdf) {
+            r.mensagem = 'Não foi possível gerar o PDF assinado (HTTP ' + pdf.statusCode + ').'
+          } else {
+            const grava = $http.send({
+              url: visao + '/documentos/dealernet',
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                tipo: ass.getString('tipo'),
+                chave: chave,
+                nome_arquivo: (ehOS ? 'OS_' : 'ORC_') + chave + '_assinado_' + ass.id + '.pdf',
+                pdf: pdf.json.pdf,
+              }),
+              timeout: 90,
+            })
+            const d = grava.json || {}
+            r.success = grava.statusCode === 200 && !!d.codigo
+            r.codigo = r.success ? String(d.codigo) : ''
+            r.mensagem = r.success
+              ? 'PDF assinado gravado nos documentos digitalizados do Dealernet (código ' +
+                d.codigo +
+                ').'
+              : d.detail || 'Falha ao gravar o PDF (HTTP ' + grava.statusCode + ').'
+          }
+        } catch (err) {
+          r.mensagem = 'Serviço de documentos indisponível: ' + err
+        }
+        ass.set('dealernet_documento_msg', r.mensagem.slice(0, 1000))
+        if (r.success) {
+          ass.set('dealernet_documento_codigo', r.codigo)
+          ass.set('dealernet_documento_em', new Date().toISOString())
+        }
+        resultado.documento = r
+      }
+
+      $app.save(ass)
+      try {
+        const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+        log.set('empresa_id', empresaId)
+        log.set('direcao', 'envio')
+        log.set('entidade', 'assinatura')
+        log.set('registro_id', (ehOS ? 'OS ' : 'ORC ') + chave)
+        const ok =
+          (!resultado.assinatura || resultado.assinatura.success) &&
+          (!resultado.documento || resultado.documento.success)
+        log.set('status', ok ? 'sucesso' : 'erro')
+        log.set(
+          'mensagem',
+          [
+            resultado.assinatura && resultado.assinatura.mensagem,
+            resultado.documento && resultado.documento.mensagem,
+          ]
+            .filter((x) => x)
+            .join(' | ')
+            .slice(0, 1000),
+        )
+        log.set('payload_enviado', {
+          assinatura: ass.id,
+          tipo: ass.getString('tipo'),
+          chave: chave,
+          etapa: body.etapa || 'ambas',
+        })
+        $app.save(log)
+      } catch (_) {}
+      return e.json(200, Object.assign({ success: true }, resultado))
+    }
+
+    if (acao === 'orcamento_itens' || acao === 'orcamento_autorizar') {
+      let agRec = null
+      try {
+        agRec = $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          { empresa: empresaId, codigo: String(inteiro(body.agendamento_codigo)) },
+        )
+      } catch (_) {}
+      const orcamento =
+        inteiro(body.orcamento_codigo) ||
+        (agRec ? inteiro(agRec.getString('orcamento_dealernet')) : 0)
+      if (!orcamento) {
+        return e.json(200, { success: false, mensagem: 'Este agendamento não tem orçamento.' })
+      }
+
+      let r
+      if (acao === 'orcamento_autorizar') {
+        const decisoes = {}
+        for (const d of body.decisoes || []) {
+          if (!inteiro(d.chave)) continue
+          decisoes[(d.tipo === 'P' ? 'P:' : 'S:') + inteiro(d.chave)] = d.autorizado ? 'AUT' : 'CAN'
+        }
+        r = gravarAutorizacao(orcamento, decisoes)
+        try {
+          const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+          log.set('empresa_id', empresaId)
+          log.set('direcao', 'envio')
+          log.set('entidade', 'orcamento')
+          log.set('registro_id', String(orcamento))
+          log.set('status', r.erro ? 'erro' : 'sucesso')
+          log.set(
+            'mensagem',
+            r.erro
+              ? r.erro
+              : 'Autorização do cliente gravada no orçamento ' +
+                  orcamento +
+                  (r.aviso ? '. ' + r.aviso : '.'),
+          )
+          log.set('payload_enviado', { operacao: 'ORCAMENTO (autorização)', decisoes: decisoes })
+          $app.save(log)
+        } catch (_) {}
+      } else {
+        r = lerSdtOficina(orcamento, 'ORC')
+      }
+      if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
+      const contagem = contarAutorizacao(r.servicos)
+      return e.json(200, {
+        success: true,
+        orcamento_codigo: orcamento,
+        servicos: r.servicos,
+        cabecalho: r.cabecalho || null,
+        contagem: contagem,
+        aviso: r.aviso || '',
+        mensagem:
+          acao === 'orcamento_autorizar'
+            ? r.alterados
+              ? 'Autorização do cliente gravada no orçamento ' + orcamento + '.'
+              : 'Nada a alterar no orçamento ' + orcamento + '.'
+            : '',
+      })
+    }
+
     if (acao === 'abrir_os') {
       const servicosIn = body.servicos || []
       if (!tipoOs) {
@@ -578,144 +2012,164 @@ routerAdd(
           mensagem: 'Agendamento sem cliente cadastrado no Dealernet (apenas prospect).',
         })
       }
-      if (servicosIn.length === 0) {
-        return e.json(200, { success: false, mensagem: 'Selecione ao menos um serviço (TMO).' })
+      // Uma O.S. por agendamento, e só depois do checklist de entrada.
+      const codigoAgendamento = String(inteiro(body.agendamento_codigo) || '')
+      if (!codigoAgendamento) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O.S. só pode ser aberta a partir de um agendamento.',
+        })
+      }
+      let agLocal = null
+      try {
+        agLocal = $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          { empresa: empresaId, codigo: codigoAgendamento },
+        )
+      } catch (_) {}
+      if (!agLocal) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Agendamento não encontrado no sistema. Atualize a agenda e tente de novo.',
+        })
+      }
+      const checklist = situacaoChecklist(agLocal.id)
+      if (!checklist.ok) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            checklist.osId === ''
+              ? 'Faça o checklist de entrada do veículo antes de abrir a O.S.'
+              : 'Conclua o checklist: ' + checklist.pendentes + ' item(ns) sem verificação.',
+        })
       }
 
-      // Só referência e quantidade: valor unitário fica em branco para o Dealernet precificar.
-      let servicosXml = ''
-      for (let i = 0; i < servicosIn.length; i++) {
-        const s = servicosIn[i]
-        const kit = inteiro(s.kit_codigo)
-        let produtosXml = ''
-        const pecasIn = s.pecas || []
-        for (let j = 0; j < pecasIn.length; j++) {
-          const p = pecasIn[j]
-          produtosXml += wf.campos([
-            [
-              'Produto',
-              {
-                xml: wf.campos([
-                  ['TipoOS', tipoOs],
-                  ['ProdutoReferencia', String(p.referencia || '').trim()],
-                  ['Quantidade', p.quantidade || 1],
-                  ['Kit', kit || null],
-                ]),
-              },
-            ],
-          ])
-        }
-        // O Dealernet recusa serviço com hora zero: o tempo vai junto. Vale o da tela (o do
-        // kit ou o que o consultor digitou, que pode ser fracionado); sem ele, o tempo padrão
-        // do TMO para este veículo e Tipo de O.S.
-        const tmo = precoTmo({
-          referencia: s.referencia,
-          codigo: s.codigo,
-          quantidade: s.quantidade,
+      if (recuperarOsDoLog(agLocal)) {
+        return e.json(200, {
+          success: false,
+          ja_aberta: true,
+          mensagem:
+            'Este agendamento já gerou a O.S. ' +
+            agLocal.getString('os_dealernet') +
+            ' no Dealernet.',
         })
-        if (Number(s.tempo) > 0) tmo.tempo = Number(s.tempo)
-        if (!tmo.tempo) {
+      }
+
+      // Com orçamento, a O.S. é a conversão dele e leva só o que o cliente autorizou;
+      // sem orçamento, é aberta com os itens da tela.
+      const orcamentoAg = inteiro(agLocal.getString('orcamento_dealernet'))
+      let autorizados = 0
+      let corpo = ''
+      if (orcamentoAg) {
+        const orc = lerSdtOficina(orcamentoAg, 'ORC')
+        if (orc.erro) return e.json(200, { success: false, mensagem: orc.erro })
+        const c = contarAutorizacao(orc.servicos)
+        if (c.PEN > 0) {
           return e.json(200, {
             success: false,
             mensagem:
-              'O TMO ' +
-              String(s.referencia || '')
-                .trim()
-                .toUpperCase() +
-              ' não tem tempo cadastrado no Dealernet para este veículo e Tipo de O.S. ' +
-              tipoOs +
-              (tmo.erro ? ' (' + tmo.erro + ')' : '') +
-              '. O Dealernet não grava serviço com hora zero: cadastre o tempo do TMO no DMS.',
+              'O orçamento ' +
+              orcamentoAg +
+              ' tem ' +
+              c.PEN +
+              ' item(ns) sem resposta do cliente. Registre o que foi autorizado antes de abrir a O.S.',
           })
         }
-
-        servicosXml += wf.campos([
-          [
-            'Servico',
-            {
-              xml: wf.campos([
-                ['TipoOS', tipoOs],
-                ['TMO', tmo.codigo || null],
-                ['TMOReferencia', String(s.referencia || '').trim()],
-                ['Tempo', tmo.tempo],
-                ['Quantidade', s.quantidade || 1],
-                ['Executar', 'true'],
-                ['Cobrar', 'true'],
-                ['Kit', kit || null],
-                ['Produtos', produtosXml ? { xml: produtosXml } : null],
-              ]),
-            },
-          ],
-        ])
+        if (!c.AUT) {
+          return e.json(200, {
+            success: false,
+            mensagem: 'Nenhum item do orçamento ' + orcamentoAg + ' foi autorizado pelo cliente.',
+          })
+        }
+        autorizados = c.AUT
+      } else {
+        if (servicosIn.length === 0) {
+          return e.json(200, { success: false, mensagem: 'Selecione ao menos um serviço (TMO).' })
+        }
+        const montado = montarSdtOficina(servicosIn, {})
+        if (montado.erro) return e.json(200, { success: false, mensagem: montado.erro })
+        corpo = montado.corpo
       }
-
-      // Sigla do Tipo de O.S. (ex.: V1): vem do De/Para, cuja descrição começa por ela
-      // ("V1 - SERVIÇO CLIENTE"). Sem ela, vai só o código.
-      let siglaTipoOs = String(body.tipo_os_sigla || '').trim()
-      if (!siglaTipoOs) {
-        try {
-          const dp = $app.findFirstRecordByFilter(
-            'de_para',
-            "empresa_id = {:empresa} && tipo = 'tipo_os' && codigo_dealernet = {:codigo}",
-            { empresa: empresaId, codigo: String(tipoOs) },
-          )
-          const m = /^\s*([A-Za-z0-9]{1,5})\s*-/.exec(dp.getString('descricao'))
-          if (m) siglaTipoOs = m[1].toUpperCase()
-        } catch (_) {}
-      }
-
-      const agora = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19)
       const agendamentoCodigo = inteiro(body.agendamento_codigo)
-      const corpo = wf.campos([
-        [
-          'Sdt_oficina',
-          {
-            xml:
-              wf.credenciais(cfg) +
-              wf.campos([
-                ['Chave', 0],
-                ['Empresa', cfg.empresaWf],
-                ['Veiculo', inteiro(body.veiculo_codigo) || null],
-                ['VeiculoPlaca', body.placa || null],
-                ['VeiculoKM', inteiro(body.km) || null],
-                ['Cliente', inteiro(body.cliente_codigo)],
-                ['Consultor', inteiro(body.consultor_codigo) || null],
-                ['Data', agora],
-                ['Observacao', body.observacao || null],
-                [
-                  'SDT_OficinaLinks',
-                  agendamentoCodigo
-                    ? { xml: wf.campos([['Agendamento_Codigo', agendamentoCodigo]]) }
-                    : null,
-                ],
-                ['Servicos', { xml: servicosXml }],
-                // Cabeçalho do Tipo de O.S.: o Dealernet só grava o serviço se a O.S. tiver
-                // o tipo declarado aqui, além de no próprio serviço.
-                [
-                  'TipoOS',
-                  {
-                    xml: wf.campos([
-                      [
-                        'TipoOSItem',
-                        {
-                          xml: wf.campos([
-                            ['TipoOS', tipoOs],
-                            ['TipoOSSigla', siglaTipoOs || null],
-                            ['Consultor', inteiro(body.consultor_codigo) || null],
-                          ]),
-                        },
-                      ],
-                    ]),
-                  },
-                ],
-              ]),
-          },
-        ],
-      ])
 
-      const res = wf.chamar(cfg, 'ORDEMSERVICO', corpo)
-      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
-      const sucesso = res.ok && ret.status === '1' && ret.chave > 0
+      // Reserva atômica: só um pedido por agendamento passa daqui. Uma reserva com mais de
+      // 3 minutos é de uma tentativa que caiu no meio e pode ser retomada.
+      let bloqueio = ''
+      try {
+        $app.runInTransaction((txApp) => {
+          const ag = txApp.findRecordById('agendamentos', agLocal.id)
+          if (ag.getString('os_dealernet')) {
+            bloqueio =
+              'Este agendamento já gerou a O.S. ' + ag.getString('os_dealernet') + ' no Dealernet.'
+            return
+          }
+          const reserva = ag.getDateTime('os_reserva_em')
+          if (!reserva.isZero() && Date.now() - reserva.unix() * 1000 < 3 * 60 * 1000) {
+            bloqueio = 'A O.S. deste agendamento já está sendo aberta. Aguarde alguns segundos.'
+            return
+          }
+          ag.set('os_reserva_em', new Date().toISOString())
+          txApp.save(ag)
+        })
+      } catch (err) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Não foi possível reservar o agendamento: ' + err,
+        })
+      }
+      if (bloqueio)
+        return e.json(200, {
+          success: false,
+          mensagem: bloqueio,
+          ja_aberta: true,
+        })
+
+      const liberarReserva = (numeroOs) => {
+        try {
+          const ag = $app.findRecordById('agendamentos', agLocal.id)
+          ag.set('os_reserva_em', '')
+          if (numeroOs) {
+            ag.set('os_dealernet', String(numeroOs))
+            ag.set('os_aberta_em', new Date().toISOString())
+            ag.set('status', 'atendido')
+          }
+          $app.save(ag)
+          if (numeroOs && checklist.osId) {
+            const osLocal = $app.findRecordById('ordens_servico', checklist.osId)
+            osLocal.set('os_dealernet', String(numeroOs))
+            $app.save(osLocal)
+          }
+        } catch (err) {
+          console.log('[dealernet] falha ao gravar vínculo agendamento/O.S.: ' + err)
+        }
+      }
+
+      let ret
+      let avisoConversao = ''
+      try {
+        if (orcamentoAg) {
+          const conv = converterOrcamento(orcamentoAg, autorizados, body.km)
+          ret = conv.ret
+          avisoConversao = conv.aviso
+        } else {
+          const res = wf.chamar(cfg, 'ORDEMSERVICO', corpo)
+          ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+        }
+      } catch (err) {
+        liberarReserva(0)
+        throw err
+      }
+      const sucesso = ret.status === '1' && ret.chave > 0
+      const origem = orcamentoAg ? ' (orçamento ' + orcamentoAg + ' convertido)' : ''
+      // Grava que a O.S. veio deste agendamento (ou libera para nova tentativa, se falhou).
+      liberarReserva(sucesso ? ret.chave : 0)
+      if (sucesso && orcamentoAg) {
+        atualizarOrcamentoDo(agLocal.id, orcamentoAg, {
+          os: String(ret.chave),
+          convertido_em: new Date().toISOString(),
+        })
+      }
 
       try {
         const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
@@ -727,12 +2181,17 @@ routerAdd(
         log.set(
           'mensagem',
           sucesso
-            ? 'O.S. ' + ret.chave + ' aberta no Dealernet Workflow.'
-            : 'Falha ao abrir O.S.: ' + (ret.mensagem || 'Dealernet não devolveu o número da O.S.'),
+            ? 'O.S. ' + ret.chave + ' aberta no Dealernet Workflow' + origem + '.'
+            : 'Falha ao abrir O.S.' +
+                origem +
+                ': ' +
+                (ret.mensagem || 'Dealernet não devolveu o número da O.S.'),
         )
         log.set('payload_enviado', {
-          operacao: 'ORDEMSERVICO',
+          operacao: orcamentoAg ? 'OFICINAORCAMENTOCONFIRMA' : 'ORDEMSERVICO',
           agendamento: agendamentoCodigo,
+          orcamento: orcamentoAg || undefined,
+          autorizados: orcamentoAg ? autorizados : undefined,
           cliente: inteiro(body.cliente_codigo),
           veiculo: inteiro(body.veiculo_codigo),
           placa: body.placa || '',
@@ -743,19 +2202,692 @@ routerAdd(
         $app.save(log)
       } catch (_) {}
 
+      // Com a O.S. aberta, a vistoria (respostas do walkaround) vai junto para o Dealernet.
+      // Falha aqui não desfaz a O.S.: o resultado volta para a tela, que permite reenviar.
+      const vistoria = sucesso
+        ? enviarVistoria(agLocal, ret.chave, body.veiculo_codigo, body.placa)
+        : null
+
       return e.json(200, {
         success: sucesso,
         os_codigo: ret.chave,
+        vistoria: vistoria,
+        aviso: avisoConversao,
         mensagem: sucesso
           ? 'O.S. ' +
             ret.chave +
-            ' aberta no Dealernet Workflow.' +
+            ' aberta no Dealernet Workflow' +
+            origem +
+            '.' +
             (ret.mensagem ? ' ' + ret.mensagem : '')
           : ret.mensagem || 'Dealernet não devolveu o número da O.S.',
       })
     }
 
-    return e.json(400, { success: false, mensagem: 'Ação desconhecida: ' + acao })
+    // ------------------------------------------------------------------ orcamento
+    // Orçamento no Dealernet (operação ORCAMENTO, mesma estrutura da O.S.) com os serviços,
+    // peças e kits escolhidos. O Dealernet precifica e guarda o orçamento com o modelo dele;
+    // o envio ao cliente sai pelo próprio Dealernet (OFICINAEMAIL), com o layout da loja.
+    const lerAgendamentoLocal = (codigo) => {
+      try {
+        return $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          { empresa: empresaId, codigo: String(inteiro(codigo)) },
+        )
+      } catch (_) {
+        return null
+      }
+    }
+
+    const logOrcamento = (sucesso, registro, mensagem, enviado, recebido) => {
+      try {
+        const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+        log.set('empresa_id', empresaId)
+        log.set('direcao', 'envio')
+        log.set('entidade', 'orcamento')
+        log.set('registro_id', registro)
+        log.set('status', sucesso ? 'sucesso' : 'erro')
+        log.set('mensagem', String(mensagem || '').slice(0, 1000))
+        log.set('payload_enviado', enviado)
+        log.set('payload_recebido', recebido)
+        $app.save(log)
+      } catch (_) {}
+    }
+
+    // ------------------------------------------------------------------ envio do orçamento
+    // Canais: e-mail, SMS e WhatsApp. O Dealernet é sempre tentado primeiro (e-mail e SMS
+    // saem com o modelo da loja); se falhar, o sistema usa o canal próprio, quando
+    // configurado: SMTP do PocketBase (e-mail), provedor de SMS (SMS_API_URL/SMS_API_TOKEN)
+    // e API oficial do WhatsApp (WHATSAPP_API_TOKEN/WHATSAPP_PHONE_NUMBER_ID). Sem API de
+    // WhatsApp, devolve o link wa.me com a mensagem pronta para o consultor enviar.
+
+    const segredo = (nome) => {
+      try {
+        return $secrets.get(nome) || $os.getenv(nome) || ''
+      } catch (_) {
+        return $os.getenv(nome) || ''
+      }
+    }
+
+    /** Totais e dados do orçamento gravado no Dealernet, para montar as mensagens. */
+    const resumoOrcamento = (orcamentoCodigo) => {
+      const lido = lerSdtOficina(orcamentoCodigo, 'ORC')
+      if (lido.erro) return { erro: lido.erro }
+      let total = 0
+      const itens = []
+      for (const sv of lido.servicos) {
+        if (sv.status !== 'CAN') {
+          total += sv.valor * (sv.quantidade || 1) - (sv.desconto || 0)
+          itens.push(sv.descricao || sv.referencia)
+        }
+        for (const p of sv.pecas) {
+          if (p.status !== 'CAN') total += p.valor * (p.quantidade || 1) - (p.desconto || 0)
+        }
+      }
+      return { cab: lido.cabecalho, total: Math.round(total * 100) / 100, itens: itens }
+    }
+
+    const reais = (v) =>
+      'R$ ' +
+      Number(v || 0)
+        .toFixed(2)
+        .replace('.', ',')
+        .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+    const dataBr = (iso) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '')
+      return m && m[1] !== '0001' ? m[3] + '/' + m[2] + '/' + m[1] : ''
+    }
+    const nomeLoja = () => {
+      try {
+        return $app.findRecordById('empresas', empresaId).getString('nome')
+      } catch (_) {
+        return ''
+      }
+    }
+    const telefoneLoja = () => {
+      try {
+        return $app.findRecordById('empresas', empresaId).getString('telefone_whatsapp')
+      } catch (_) {
+        return ''
+      }
+    }
+    /** Só dígitos, com DDI 55 (celular brasileiro). */
+    const telefoneE164 = (fone) => {
+      let d = String(fone || '').replace(/\D/g, '')
+      if (d.length >= 10 && d.indexOf('55') !== 0) d = '55' + d
+      return d
+    }
+
+    const registrarEnvio = (agLocal, orcamentoCodigo, canal, resultado, enviado, recebido) => {
+      if (agLocal) {
+        const dados = { mensagem: resultado.mensagem.slice(0, 500) }
+        if (resultado.success) {
+          dados[canal === 'email' ? 'enviado_em' : canal + '_em'] = new Date().toISOString()
+        }
+        atualizarOrcamentoDo(agLocal.id, orcamentoCodigo, dados)
+      }
+      logOrcamento(
+        resultado.success,
+        String(orcamentoCodigo),
+        resultado.mensagem,
+        enviado,
+        recebido,
+      )
+    }
+
+    /** Cabeçalho do Sdt_oficina que identifica o orçamento (e-mail e SMS do Dealernet). */
+    const sdtDoOrcamento = (orcamentoCodigo, clienteCodigo, extras) =>
+      wf.credenciais(cfg) +
+      wf.campos([
+        ['Chave', inteiro(orcamentoCodigo)],
+        ['Empresa', cfg.empresaWf],
+        ['Cliente', inteiro(clienteCodigo) || null],
+        ['ClienteTelefone', (extras && extras.telefone) || null],
+        ['OficinaTipo', 'ORC'],
+      ])
+
+    /** E-mail: pelo Dealernet; se ele falhar, pelo SMTP do sistema (com o HTML da prévia). */
+    const enviarOrcamentoPorEmail = (orcamentoCodigo, clienteCodigo, email, agLocal, html) => {
+      const resultado = { success: false, mensagem: '', via: '' }
+      if (!email || email.indexOf('@') < 0) {
+        resultado.mensagem = 'Cliente sem e-mail no cadastro do Dealernet.'
+        return resultado
+      }
+      const res = wf.chamar(
+        cfg,
+        'OFICINAEMAIL',
+        wf.campos([
+          ['Sdt_oficina', { xml: sdtDoOrcamento(orcamentoCodigo, clienteCodigo) }],
+          [
+            'Sdt_oficinaemail',
+            {
+              xml: wf.campos([
+                ['Empresa_Codigo', cfg.empresaWf],
+                ['OficinaOrcamento_Codigo', inteiro(orcamentoCodigo)],
+                ['Pessoa_Codigo', inteiro(clienteCodigo) || null],
+                ['Pessoa_Email', email],
+              ]),
+            },
+          ],
+        ]),
+      )
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro }
+      if (res.ok && ret.status === '1') {
+        resultado.success = true
+        resultado.via = 'dealernet'
+        resultado.mensagem =
+          'Orçamento ' + orcamentoCodigo + ' enviado pelo Dealernet para ' + email + '.'
+      } else {
+        const erroDealernet = (ret.mensagem || 'sem resposta').trim()
+        let smtp = false
+        try {
+          smtp = !!$app.settings().smtp.enabled
+        } catch (_) {}
+        if (smtp && html) {
+          try {
+            const meta = $app.settings().meta
+            const loja = nomeLoja()
+            $app.newMailClient().send(
+              new MailerMessage({
+                from: { address: meta.senderAddress, name: loja || meta.senderName },
+                to: [{ address: email }],
+                subject: 'Orçamento ' + orcamentoCodigo + (loja ? ' — ' + loja : ''),
+                html: String(html),
+              }),
+            )
+            resultado.success = true
+            resultado.via = 'sistema'
+            resultado.mensagem =
+              'Orçamento ' +
+              orcamentoCodigo +
+              ' enviado para ' +
+              email +
+              ' pelo e-mail do sistema (o Dealernet respondeu: ' +
+              erroDealernet +
+              ').'
+          } catch (err) {
+            resultado.mensagem =
+              'Falha no envio: Dealernet (' + erroDealernet + ') e e-mail do sistema (' + err + ').'
+          }
+        } else {
+          resultado.mensagem =
+            'O Dealernet não enviou o e-mail (' +
+            erroDealernet +
+            '). Configure o e-mail do sistema (PocketBase > Settings > Mail) para envio alternativo, ou use WhatsApp/impressão.'
+        }
+      }
+      registrarEnvio(
+        agLocal,
+        orcamentoCodigo,
+        'email',
+        resultado,
+        { operacao: 'OFICINAEMAIL', orcamento: inteiro(orcamentoCodigo), email: email },
+        ret,
+      )
+      return resultado
+    }
+
+    /** SMS: pelo Dealernet (OFICINASMS); se falhar, pelo provedor configurado. */
+    const enviarOrcamentoPorSms = (orcamentoCodigo, clienteCodigo, telefone, agLocal) => {
+      const resultado = { success: false, mensagem: '', via: '' }
+      const fone = telefoneE164(telefone)
+      if (fone.length < 12) {
+        resultado.mensagem = 'Informe o celular do cliente com DDD.'
+        return resultado
+      }
+      const res = wf.chamar(
+        cfg,
+        'OFICINASMS',
+        wf.campos([
+          [
+            'Sdt_oficina',
+            { xml: sdtDoOrcamento(orcamentoCodigo, clienteCodigo, { telefone: fone.slice(2) }) },
+          ],
+          [
+            'Sdt_oficinaemail',
+            {
+              xml: wf.campos([
+                ['Empresa_Codigo', cfg.empresaWf],
+                ['OficinaOrcamento_Codigo', inteiro(orcamentoCodigo)],
+                ['Pessoa_Codigo', inteiro(clienteCodigo) || null],
+              ]),
+            },
+          ],
+        ]),
+      )
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro }
+      if (res.ok && ret.status === '1') {
+        resultado.success = true
+        resultado.via = 'dealernet'
+        resultado.mensagem = 'SMS do orçamento ' + orcamentoCodigo + ' enviado pelo Dealernet.'
+      } else {
+        const erroDealernet = (ret.mensagem || 'sem resposta').trim()
+        const url = segredo('SMS_API_URL')
+        if (url) {
+          const r = resumoOrcamento(orcamentoCodigo)
+          const texto = r.erro
+            ? 'Seu orçamento ' + orcamentoCodigo + ' está pronto. ' + nomeLoja()
+            : (nomeLoja() ? nomeLoja() + ': ' : '') +
+              'orçamento ' +
+              orcamentoCodigo +
+              ' p/ ' +
+              (r.cab.placa || 'seu veículo') +
+              ', total ' +
+              reais(r.total) +
+              ', válido até ' +
+              dataBr(r.cab.validade) +
+              '.' +
+              (telefoneLoja() ? ' Dúvidas: ' + telefoneLoja() : '')
+          try {
+            const resp = $http.send({
+              url: url,
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: segredo('SMS_API_TOKEN') ? 'Bearer ' + segredo('SMS_API_TOKEN') : '',
+              },
+              body: JSON.stringify({ to: fone, message: texto.slice(0, 300) }),
+              timeout: 20,
+            })
+            resultado.success = resp.statusCode >= 200 && resp.statusCode < 300
+            resultado.via = 'sistema'
+            resultado.mensagem = resultado.success
+              ? 'SMS do orçamento ' + orcamentoCodigo + ' enviado pelo provedor do sistema.'
+              : 'Provedor de SMS respondeu HTTP ' + resp.statusCode + '.'
+          } catch (err) {
+            resultado.mensagem = 'Falha no provedor de SMS: ' + err
+          }
+        } else {
+          resultado.mensagem =
+            'O Dealernet não enviou o SMS (' +
+            erroDealernet +
+            '). Para envio alternativo, configure SMS_API_URL e SMS_API_TOKEN no servidor.'
+        }
+      }
+      registrarEnvio(
+        agLocal,
+        orcamentoCodigo,
+        'sms',
+        resultado,
+        { operacao: 'OFICINASMS', orcamento: inteiro(orcamentoCodigo), telefone: fone },
+        ret,
+      )
+      return resultado
+    }
+
+    /** WhatsApp: API oficial (Meta) se configurada; senão, link wa.me com a mensagem pronta. */
+    const enviarOrcamentoPorWhatsapp = (orcamentoCodigo, telefone, agLocal) => {
+      const resultado = { success: false, mensagem: '', via: '', link: '' }
+      const fone = telefoneE164(telefone)
+      if (fone.length < 12) {
+        resultado.mensagem = 'Informe o celular do cliente com DDD.'
+        return resultado
+      }
+      const r = resumoOrcamento(orcamentoCodigo)
+      if (r.erro) {
+        resultado.mensagem = r.erro
+        return resultado
+      }
+      const loja = nomeLoja()
+      const texto =
+        'Olá, ' +
+        (r.cab.cliente_nome || '').split(' ')[0] +
+        '!\n\n' +
+        'Seu orçamento *' +
+        orcamentoCodigo +
+        '*' +
+        (loja ? ' na *' + loja + '*' : '') +
+        ' para o veículo *' +
+        [r.cab.modelo, r.cab.placa].filter((x) => x).join(' – ') +
+        '* está pronto.\n\n' +
+        r.itens
+          .slice(0, 12)
+          .map((i) => '• ' + i)
+          .join('\n') +
+        (r.itens.length > 12 ? '\n• e mais ' + (r.itens.length - 12) + ' item(ns)' : '') +
+        '\n\n💰 *Total:* ' +
+        reais(r.total) +
+        '\n📅 Válido até ' +
+        dataBr(r.cab.validade) +
+        '\n\nResponda esta mensagem para autorizar ou tirar dúvidas.'
+
+      const token = segredo('WHATSAPP_API_TOKEN')
+      const phoneId = segredo('WHATSAPP_PHONE_NUMBER_ID')
+      resultado.link = 'https://wa.me/' + fone + '?text=' + encodeURIComponent(texto)
+      if (token && phoneId) {
+        try {
+          const resp = $http.send({
+            url: 'https://graph.facebook.com/v19.0/' + phoneId + '/messages',
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: fone,
+              type: 'text',
+              text: { preview_url: false, body: texto },
+            }),
+            timeout: 20,
+          })
+          resultado.success = resp.statusCode >= 200 && resp.statusCode < 300
+          resultado.via = 'api'
+          resultado.mensagem = resultado.success
+            ? 'WhatsApp do orçamento ' + orcamentoCodigo + ' enviado.'
+            : 'A API do WhatsApp respondeu HTTP ' + resp.statusCode + '. Use o link para enviar.'
+        } catch (err) {
+          resultado.mensagem = 'Falha na API do WhatsApp: ' + err + '. Use o link para enviar.'
+        }
+      } else {
+        // Sem API: o consultor envia pelo WhatsApp dele, com a mensagem já escrita.
+        resultado.success = true
+        resultado.via = 'link'
+        resultado.mensagem = 'Mensagem pronta: confirme o envio no WhatsApp que foi aberto.'
+      }
+      registrarEnvio(
+        agLocal,
+        orcamentoCodigo,
+        'whatsapp',
+        resultado,
+        {
+          operacao: 'WHATSAPP',
+          via: resultado.via,
+          orcamento: inteiro(orcamentoCodigo),
+          telefone: fone,
+        },
+        {},
+      )
+      return resultado
+    }
+
+    const emailDoCliente = (clienteCodigo, informado) => {
+      const e1 = String(informado || '').trim()
+      if (e1) return e1
+      const c = lerCliente(inteiro(clienteCodigo))
+      return c && c.cliente ? c.cliente.email : ''
+    }
+
+    if (acao === 'orcamento') {
+      const servicosIn = body.servicos || []
+      if (!tipoOs) {
+        return e.json(200, { success: false, mensagem: 'Informe o Tipo de O.S. do orçamento.' })
+      }
+      if (!inteiro(body.cliente_codigo)) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Agendamento sem cliente cadastrado no Dealernet (apenas prospect).',
+        })
+      }
+      if (servicosIn.length === 0) {
+        return e.json(200, { success: false, mensagem: 'Selecione ao menos um serviço (TMO).' })
+      }
+      // Campos que o Dealernet exige no orçamento (todos os orçamentos dele têm): veículo
+      // cadastrado, KM e prazo de entrega. Conferidos aqui para a mensagem ser clara.
+      if (!inteiro(body.veiculo_codigo)) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'Veículo sem cadastro no Dealernet para este cliente: cadastre o veículo no Dealernet e atualize a agenda.',
+        })
+      }
+      if (!inteiro(body.km)) {
+        return e.json(200, { success: false, mensagem: 'Informe o KM atual do veículo.' })
+      }
+      const prazoEntrega = inteiro(body.prazo_entrega_dias)
+      if (prazoEntrega < 1) {
+        return e.json(200, { success: false, mensagem: 'Informe o prazo de entrega (dias).' })
+      }
+
+      const agLocal = lerAgendamentoLocal(body.agendamento_codigo)
+      if (!agLocal) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Agendamento não encontrado no sistema. Atualize a agenda e tente de novo.',
+        })
+      }
+      if (!situacaoChecklist(agLocal.id).ok) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Faça o checklist de entrada do veículo antes de gerar o orçamento.',
+        })
+      }
+      // O primeiro orçamento do atendimento é o principal (vira a O.S.); os seguintes são
+      // complementares e, com a O.S. aberta, ficam ligados a ela.
+      const anteriores = orcamentosDo(agLocal)
+      const complementar = anteriores.length > 0
+      const osAberta = recuperarOsDoLog(agLocal)
+      const email = emailDoCliente(body.cliente_codigo, body.email)
+      const dias = Math.max(1, Math.min(60, inteiro(body.validade_dias) || 7))
+      // Horário de Brasília, como na abertura da O.S.
+      const validade = new Date(Date.now() - 3 * 60 * 60 * 1000 + dias * 86400000)
+        .toISOString()
+        .slice(0, 10)
+
+      const montado = montarSdtOficina(servicosIn, {
+        dataValidade: validade + 'T23:59:59',
+        diasPrazoEntrega: prazoEntrega,
+        clienteEmail: email || null,
+        complementar: complementar,
+        osCodigo: osAberta || null,
+      })
+      if (montado.erro) return e.json(200, { success: false, mensagem: montado.erro })
+
+      const res = wf.chamar(cfg, 'ORCAMENTO', montado.corpo)
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+      const sucesso = res.ok && ret.status === '1' && ret.chave > 0
+      const tipoOrc = complementar ? 'Orçamento complementar ' : 'Orçamento '
+      const mensagem = sucesso
+        ? tipoOrc +
+          ret.chave +
+          ' gerado no Dealernet (válido até ' +
+          validade.split('-').reverse().join('/') +
+          ').' +
+          (ret.mensagem ? ' ' + ret.mensagem : '')
+        : 'Falha ao gerar o orçamento: ' +
+          (ret.mensagem || 'Dealernet não devolveu o número do orçamento.')
+
+      let orcamentos = anteriores
+      if (sucesso) {
+        if (!complementar) {
+          try {
+            const ag = $app.findRecordById('agendamentos', agLocal.id)
+            ag.set('orcamento_dealernet', String(ret.chave))
+            ag.set('orcamento_em', new Date().toISOString())
+            $app.save(ag)
+          } catch (err) {
+            console.log('[dealernet] falha ao gravar o orçamento no agendamento: ' + err)
+          }
+        }
+        orcamentos =
+          atualizarOrcamentoDo(agLocal.id, ret.chave, {
+            complementar: complementar,
+            gerado_em: new Date().toISOString(),
+            os_vinculada: osAberta || '',
+            mensagem: mensagem.slice(0, 500),
+          }) || anteriores
+      }
+      logOrcamento(
+        sucesso,
+        sucesso ? String(ret.chave) : 'agendamento ' + inteiro(body.agendamento_codigo),
+        mensagem,
+        {
+          operacao: 'ORCAMENTO',
+          complementar: complementar,
+          os: osAberta || undefined,
+          agendamento: inteiro(body.agendamento_codigo),
+          cliente: inteiro(body.cliente_codigo),
+          placa: body.placa || '',
+          tipo_os: tipoOs,
+          validade: validade,
+          servicos: servicosIn,
+        },
+        ret,
+      )
+
+      const envio =
+        sucesso && body.enviar_email
+          ? enviarOrcamentoPorEmail(ret.chave, body.cliente_codigo, email, agLocal)
+          : null
+
+      return e.json(200, {
+        success: sucesso,
+        orcamento_codigo: sucesso ? ret.chave : 0,
+        complementar: complementar,
+        orcamentos: orcamentos,
+        validade: validade,
+        email: email,
+        envio: envio,
+        mensagem: mensagem,
+      })
+    }
+
+    // Envio do orçamento ao cliente: e-mail, SMS ou WhatsApp (canal).
+    if (acao === 'enviar_orcamento') {
+      const agLocal = lerAgendamentoLocal(body.agendamento_codigo)
+      const orcamento =
+        inteiro(body.orcamento_codigo) ||
+        (agLocal ? inteiro(agLocal.getString('orcamento_dealernet')) : 0)
+      if (!orcamento) {
+        return e.json(200, { success: false, mensagem: 'Gere o orçamento antes de enviar.' })
+      }
+      const canal = body.canal || 'email'
+      let r
+      if (canal === 'sms') {
+        r = enviarOrcamentoPorSms(orcamento, body.cliente_codigo, body.telefone, agLocal)
+      } else if (canal === 'whatsapp') {
+        r = enviarOrcamentoPorWhatsapp(orcamento, body.telefone, agLocal)
+      } else {
+        const email = emailDoCliente(body.cliente_codigo, body.email)
+        r = enviarOrcamentoPorEmail(orcamento, body.cliente_codigo, email, agLocal, body.html)
+      }
+      return e.json(
+        200,
+        Object.assign({}, r, {
+          orcamentos: agLocal ? orcamentosDo($app.findRecordById('agendamentos', agLocal.id)) : [],
+        }),
+      )
+    }
+
+    // Orçamento complementar autorizado: os itens autorizados entram na O.S. já aberta.
+    if (acao === 'orcamento_incluir_os') {
+      const agLocal = lerAgendamentoLocal(body.agendamento_codigo)
+      const orcamento = inteiro(body.orcamento_codigo)
+      if (!agLocal || !orcamento) {
+        return e.json(200, { success: false, mensagem: 'Agendamento ou orçamento não informado.' })
+      }
+      const osAberta = recuperarOsDoLog(agLocal)
+      if (!osAberta) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Abra a O.S. do agendamento antes de incluir o orçamento complementar.',
+        })
+      }
+      const item = orcamentosDo(agLocal).filter((o) => String(o.codigo) === String(orcamento))[0]
+      if (!item) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O orçamento ' + orcamento + ' não é deste agendamento.',
+        })
+      }
+      if (item.os) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O orçamento ' + orcamento + ' já foi incluído na O.S. ' + item.os + '.',
+        })
+      }
+      const orc = lerSdtOficina(orcamento, 'ORC')
+      if (orc.erro) return e.json(200, { success: false, mensagem: orc.erro })
+      const c = contarAutorizacao(orc.servicos)
+      if (c.PEN > 0) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'O orçamento ' + orcamento + ' tem ' + c.PEN + ' item(ns) sem resposta do cliente.',
+        })
+      }
+      if (!c.AUT) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Nenhum item do orçamento ' + orcamento + ' foi autorizado pelo cliente.',
+        })
+      }
+
+      const conv = converterOrcamento(orcamento, c.AUT, body.km, osAberta)
+      const sucesso = conv.ret.status === '1' && conv.ret.chave > 0
+      const mensagem = sucesso
+        ? 'Orçamento complementar ' +
+          orcamento +
+          ': ' +
+          c.AUT +
+          ' item(ns) autorizado(s) incluído(s) na O.S. ' +
+          conv.ret.chave +
+          '.'
+        : 'O Dealernet não incluiu o orçamento ' +
+          orcamento +
+          ' na O.S. ' +
+          osAberta +
+          ': ' +
+          (conv.ret.mensagem || 'sem resposta.')
+      const orcamentos = sucesso
+        ? atualizarOrcamentoDo(agLocal.id, orcamento, {
+            os: String(conv.ret.chave),
+            convertido_em: new Date().toISOString(),
+          })
+        : orcamentosDo(agLocal)
+      logOrcamento(
+        sucesso,
+        String(orcamento),
+        mensagem + (conv.aviso ? ' ' + conv.aviso : ''),
+        {
+          operacao: 'OFICINAORCAMENTOCONFIRMA',
+          orcamento: orcamento,
+          os: osAberta,
+          autorizados: c.AUT,
+        },
+        conv.ret,
+      )
+      return e.json(200, {
+        success: sucesso,
+        os_codigo: sucesso ? conv.ret.chave : 0,
+        aviso: conv.aviso,
+        orcamentos: orcamentos || [],
+        mensagem: mensagem,
+      })
+    }
+
+    // ------------------------------------------------------------------ enviar_vistoria
+    // Reenvio manual da vistoria de um agendamento que já tem O.S. aberta.
+    if (acao === 'enviar_vistoria') {
+      let agLocal = null
+      try {
+        agLocal = $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          {
+            empresa: empresaId,
+            codigo: String(inteiro(body.agendamento_codigo)),
+          },
+        )
+      } catch (_) {}
+      if (!agLocal || !agLocal.getString('os_dealernet')) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'A vistoria só é enviada depois que a O.S. do agendamento é aberta.',
+        })
+      }
+      const r = enviarVistoria(
+        agLocal,
+        agLocal.getString('os_dealernet'),
+        body.veiculo_codigo,
+        body.placa || agLocal.getString('placa'),
+      )
+      return e.json(200, r)
+    }
+
+    return e.json(400, {
+      success: false,
+      mensagem: 'Ação desconhecida: ' + acao,
+    })
   },
   $apis.requireAuth(),
 )

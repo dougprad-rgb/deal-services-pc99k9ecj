@@ -195,6 +195,7 @@ const VALIDADE_CACHE = {
   PRODUTOVALOR: 300,
   PRODUTOESTOQUE: 120,
   OFICINAKIT: 300,
+  ITEMAVALIACAOGET: 3600,
 }
 const CACHE_MAXIMO = 1500
 
@@ -291,7 +292,7 @@ function chamar(cfg, operacao, corpo) {
     if (validade && (operacao !== 'TMOCONSULTA' || raw.indexOf('<SDT_TMO') >= 0)) {
       cacheGravar(chave, raw, validade)
     }
-    return { ok: true, status: res.statusCode, raiz: parseXml(raw), erro: '' }
+    return { ok: true, status: res.statusCode, raiz: parseXml(raw), erro: '', raw: raw }
   } catch (err) {
     return { ok: false, status: 0, raiz: null, erro: 'Falha ao contatar o Dealernet: ' + err }
   }

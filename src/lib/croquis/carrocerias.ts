@@ -10,7 +10,7 @@
  * lugar no desenho, o polígono que nomeia a peça muda junto. As regiões saem em
  * percentual da imagem, como as do checklist (ver RegiaoVista).
  */
-import type { RegiaoVista } from '@/types'
+import type { RegiaoVista, VistaChecklist } from '@/types'
 
 export type Carroceria = 'hatch' | 'seda' | 'suv' | 'picape_cs' | 'picape_cd' | 'furgao'
 
@@ -33,6 +33,11 @@ export interface CroquiVista {
   tracos: Array<{ tipo: TipoTraco; d: string }>
   /** Desenho a ser espelhado na horizontal ao exibir (lateral direita). */
   espelhado?: boolean
+  /**
+   * Desenho de traço do próprio modelo (PNG em data URL), gerado da foto ou da folha de
+   * vistoria. Quando existe, é ele que aparece; os traços ficam só de reserva.
+   */
+  imagem?: string
   /** Regiões em percentual da imagem; a primeira que contém o ponto vence. */
   regioes: RegiaoVista[]
 }
@@ -79,8 +84,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     rodaT: 156,
     raio: 13,
     portas: 4,
-    larguraFrontal: 92,
-    alturaTetoFrontal: 20,
+    larguraFrontal: 88,
+    alturaTetoFrontal: 10,
   },
   seda: {
     frente: 6,
@@ -97,8 +102,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     rodaT: 160,
     raio: 13,
     portas: 4,
-    larguraFrontal: 94,
-    alturaTetoFrontal: 22,
+    larguraFrontal: 90,
+    alturaTetoFrontal: 12,
   },
   suv: {
     frente: 8,
@@ -115,8 +120,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     rodaT: 158,
     raio: 15,
     portas: 4,
-    larguraFrontal: 98,
-    alturaTetoFrontal: 12,
+    larguraFrontal: 90,
+    alturaTetoFrontal: 6,
   },
   picape_cs: {
     frente: 6,
@@ -134,8 +139,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     rodaT: 160,
     raio: 14,
     portas: 2,
-    larguraFrontal: 96,
-    alturaTetoFrontal: 14,
+    larguraFrontal: 90,
+    alturaTetoFrontal: 5,
   },
   picape_cd: {
     frente: 6,
@@ -153,8 +158,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     rodaT: 162,
     raio: 14,
     portas: 4,
-    larguraFrontal: 98,
-    alturaTetoFrontal: 13,
+    larguraFrontal: 90,
+    alturaTetoFrontal: 4,
   },
   furgao: {
     frente: 8,
@@ -173,8 +178,8 @@ const MEDIDAS: Record<Carroceria, Medidas> = {
     portas: 2,
     cargaLateral: true,
     larguraPorta: 30,
-    larguraFrontal: 100,
-    alturaTetoFrontal: 8,
+    larguraFrontal: 70,
+    alturaTetoFrontal: 2,
   },
 }
 
@@ -234,7 +239,8 @@ function lateralEsquerda(m: Medidas): CroquiVista {
   const cintura = m.capo + 1
   const topoVidro = m.teto + 3
 
-  const tracos: CroquiVista['tracos'] = [{ tipo: 'carroceria', d: caminho(silhueta) }]
+  // Cantos arredondados: tira o aspecto de caixa do desenho lateral.
+  const tracos: CroquiVista['tracos'] = [{ tipo: 'carroceria', d: arredondado(silhueta, 4) }]
 
   // Vidros laterais (acompanham a inclinação do para-brisa na frente).
   const inclinacao = (m.topoParabrisa - m.baseParabrisa) / (m.capo - 2 - m.teto)
@@ -247,12 +253,15 @@ function lateralEsquerda(m: Medidas): CroquiVista {
       : Math.min(m.fimTeto + 4, m.fundo - 12)
   tracos.push({
     tipo: 'vidro',
-    d: caminho([
-      [xVidroFrente, cintura - 1],
-      [m.topoParabrisa + 3, topoVidro],
-      [Math.min(fimVidros, m.fimTeto - 2), topoVidro],
-      [fimVidros, cintura - 1],
-    ]),
+    d: arredondado(
+      [
+        [xVidroFrente, cintura - 1],
+        [m.topoParabrisa + 3, topoVidro],
+        [Math.min(fimVidros, m.fimTeto - 2), topoVidro],
+        [fimVidros, cintura - 1],
+      ],
+      1.5,
+    ),
   })
   if (m.portas === 4) {
     tracos.push({
@@ -479,45 +488,118 @@ function espelhar(v: CroquiVista): CroquiVista {
 const LARGURA_FRONTAL = 120
 const ALTURA_FRONTAL = 90
 
+/** Polígono com cantos arredondados (curva quadrática em cada vértice). */
+function arredondado(pontos: Ponto[], raio: number): string {
+  const n = pontos.length
+  let d = ''
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pontos[i]
+    const [xa, ya] = pontos[(i - 1 + n) % n]
+    const [xb, yb] = pontos[(i + 1) % n]
+    const da = Math.hypot(xa - x, ya - y) || 1
+    const db = Math.hypot(xb - x, yb - y) || 1
+    const ra = Math.min(raio, da / 2)
+    const rb = Math.min(raio, db / 2)
+    const p1: Ponto = [x + ((xa - x) / da) * ra, y + ((ya - y) / da) * ra]
+    const p2: Ponto = [x + ((xb - x) / db) * rb, y + ((yb - y) / db) * rb]
+    d += `${i === 0 ? 'M' : 'L'}${p1[0].toFixed(1)} ${p1[1].toFixed(1)} Q${x.toFixed(1)} ${y.toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)} `
+  }
+  return d + 'Z'
+}
+
+/** Cintura (base dos vidros) e largura do teto, como fração da altura/largura, por carroceria. */
+const PROPORCAO_FRONTAL: Record<Carroceria, { cintura: number; teto: number }> = {
+  hatch: { cintura: 0.57, teto: 0.7 },
+  seda: { cintura: 0.56, teto: 0.7 },
+  suv: { cintura: 0.6, teto: 0.74 },
+  picape_cs: { cintura: 0.6, teto: 0.74 },
+  picape_cd: { cintura: 0.6, teto: 0.74 },
+  furgao: { cintura: 0.52, teto: 0.9 },
+}
+
 function frenteOuTraseira(
   m: Medidas,
   carroceria: Carroceria,
   lado: 'FRENTE' | 'TRASEIRA',
 ): CroquiVista {
   const meio = LARGURA_FRONTAL / 2
-  const meiaLargura = m.larguraFrontal / 2
-  const esq = meio - meiaLargura
-  const dir = meio + meiaLargura
-  const chao = 84
-  const soleira = chao - 14
-  const cintura = 42
-  const teto = m.alturaTetoFrontal
-  const recuoTeto = meiaLargura * 0.22
+  const W = m.larguraFrontal
+  const chao = 86
+  const topo = m.alturaTetoFrontal
+  const H = chao - topo
+  const esq = meio - W / 2
+  const dir = meio + W / 2
+  const prop = PROPORCAO_FRONTAL[carroceria]
   const picape = carroceria === 'picape_cs' || carroceria === 'picape_cd'
 
+  // Faixas verticais, de cima para baixo.
+  const cintura = chao - H * prop.cintura
+  const baseCarroceria = chao - H * 0.075 // abaixo disso só aparecem os pneus
+  const linhaParachoque = baseCarroceria - H * 0.2
+  const tetoMeia = (W * prop.teto) / 2
+
+  // Carroceria: ombros arredondados, estufa (colunas e teto) mais estreita.
   const corpo: Ponto[] = [
-    [esq, soleira],
-    [esq, cintura],
-    [esq + recuoTeto, teto + 2],
-    [dir - recuoTeto, teto + 2],
-    [dir, cintura],
-    [dir, soleira],
+    [esq + W * 0.02, baseCarroceria],
+    [esq, cintura + H * 0.06],
+    [esq + W * 0.03, cintura],
+    [meio - tetoMeia, topo + H * 0.02],
+    [meio + tetoMeia, topo + H * 0.02],
+    [dir - W * 0.03, cintura],
+    [dir, cintura + H * 0.06],
+    [dir - W * 0.02, baseCarroceria],
   ]
   const vidro: Ponto[] = [
-    [esq + recuoTeto + 3, teto + 5],
-    [dir - recuoTeto - 3, teto + 5],
-    [dir - 7, cintura - 4],
-    [esq + 7, cintura - 4],
+    [meio - tetoMeia + W * 0.045, topo + H * 0.06],
+    [meio + tetoMeia - W * 0.045, topo + H * 0.06],
+    [dir - W * 0.1, cintura - H * 0.025],
+    [esq + W * 0.1, cintura - H * 0.025],
   ]
+  // Pneus: só a parte de baixo aparece, recuados das laterais.
+  const larguraPneu = W * 0.13
+  const pneuEsqImg = retangulo(
+    esq + W * 0.06,
+    baseCarroceria - H * 0.02,
+    esq + W * 0.06 + larguraPneu,
+    chao,
+  )
+  const pneuDirImg = retangulo(
+    dir - W * 0.06 - larguraPneu,
+    baseCarroceria - H * 0.02,
+    dir - W * 0.06,
+    chao,
+  )
+  // Retrovisores presos na base da coluna.
+  const retroEsqImg = retangulo(
+    esq - W * 0.075,
+    cintura - H * 0.09,
+    esq + W * 0.02,
+    cintura - H * 0.015,
+  )
+  const retroDirImg = retangulo(
+    dir - W * 0.02,
+    cintura - H * 0.09,
+    dir + W * 0.075,
+    cintura - H * 0.015,
+  )
+
   const tracos: CroquiVista['tracos'] = [
-    { tipo: 'carroceria', d: caminho(corpo) },
-    { tipo: 'vidro', d: caminho(vidro) },
-    // Pneus aparecendo por baixo.
-    { tipo: 'roda', d: caminho(retangulo(esq + 3, soleira, esq + 15, chao)) },
-    { tipo: 'roda', d: caminho(retangulo(dir - 15, soleira, dir - 3, chao)) },
-    // Retrovisores.
-    { tipo: 'linha', d: caminho(retangulo(esq - 7, cintura - 7, esq, cintura - 1)) },
-    { tipo: 'linha', d: caminho(retangulo(dir, cintura - 7, dir + 7, cintura - 1)) },
+    { tipo: 'roda', d: arredondado(pneuEsqImg, 1.5) },
+    { tipo: 'roda', d: arredondado(pneuDirImg, 1.5) },
+    { tipo: 'carroceria', d: arredondado(retroEsqImg, 1.5) },
+    { tipo: 'carroceria', d: arredondado(retroDirImg, 1.5) },
+    { tipo: 'carroceria', d: arredondado(corpo, 3) },
+    { tipo: 'vidro', d: arredondado(vidro, 1.5) },
+    {
+      tipo: 'linha',
+      d: caminho(
+        [
+          [esq + W * 0.02, linhaParachoque],
+          [dir - W * 0.02, linhaParachoque],
+        ],
+        false,
+      ),
+    },
   ]
 
   const r = (codigo: string, nome: string, pontos: Ponto[]): RegiaoVista => ({
@@ -527,99 +609,110 @@ function frenteOuTraseira(
   })
 
   if (lado === 'FRENTE') {
-    // Olhando de frente para o carro, o lado esquerdo DO VEÍCULO fica à direita da imagem.
-    const farolDoCarroEsq = retangulo(dir - 22, cintura + 5, dir - 3, cintura + 12)
-    const farolDoCarroDir = retangulo(esq + 3, cintura + 5, esq + 22, cintura + 12)
+    // Olhando de frente, o lado esquerdo DO VEÍCULO fica à direita da imagem.
+    const yLuz0 = cintura + H * 0.07
+    const yLuz1 = cintura + H * 0.15
+    const farolImgEsq: Ponto[] = [
+      [esq + W * 0.05, yLuz0 + H * 0.01],
+      [esq + W * 0.29, yLuz0],
+      [esq + W * 0.27, yLuz1],
+      [esq + W * 0.06, yLuz1],
+    ]
+    const farolImgDir: Ponto[] = farolImgEsq.map(([x, y]) => [2 * meio - x, y])
+    const grade = retangulo(meio - W * 0.2, yLuz0 + H * 0.005, meio + W * 0.2, yLuz1 + H * 0.02)
+    const tomada = retangulo(
+      meio - W * 0.24,
+      linhaParachoque + H * 0.07,
+      meio + W * 0.24,
+      baseCarroceria - H * 0.035,
+    )
+    const placa = retangulo(
+      meio - W * 0.12,
+      linhaParachoque + H * 0.015,
+      meio + W * 0.12,
+      linhaParachoque + H * 0.065,
+    )
     tracos.push(
+      // Linha do capô.
       {
         tipo: 'linha',
         d: caminho(
           [
-            [esq + 2, cintura + 3],
-            [dir - 2, cintura + 3],
+            [esq + W * 0.04, cintura + H * 0.035],
+            [dir - W * 0.04, cintura + H * 0.035],
           ],
           false,
         ),
       },
-      { tipo: 'luz', d: caminho(farolDoCarroEsq) },
-      { tipo: 'luz', d: caminho(farolDoCarroDir) },
-      { tipo: 'linha', d: caminho(retangulo(meio - 20, cintura + 6, meio + 20, cintura + 16)) },
-      { tipo: 'linha', d: caminho(retangulo(meio - 9, soleira - 6, meio + 9, soleira - 1)) },
-      {
-        tipo: 'linha',
-        d: caminho(
-          [
-            [esq, soleira - 9],
-            [dir, soleira - 9],
-          ],
-          false,
-        ),
-      },
+      { tipo: 'luz', d: arredondado(farolImgEsq, 1.2) },
+      { tipo: 'luz', d: arredondado(farolImgDir, 1.2) },
+      { tipo: 'linha', d: arredondado(grade, 1.5) },
+      { tipo: 'linha', d: arredondado(tomada, 2) },
+      { tipo: 'linha', d: caminho(placa) },
     )
     return {
       largura: LARGURA_FRONTAL,
       altura: ALTURA_FRONTAL,
       tracos,
       regioes: [
-        r(
-          'RETROVISOR_ESQ',
-          'Retrovisor esquerdo',
-          retangulo(dir, cintura - 9, dir + 9, cintura + 1),
-        ),
-        r(
-          'RETROVISOR_DIR',
-          'Retrovisor direito',
-          retangulo(esq - 9, cintura - 9, esq, cintura + 1),
-        ),
-        r('FAROL_ESQ', 'Farol esquerdo', farolDoCarroEsq),
-        r('FAROL_DIR', 'Farol direito', farolDoCarroDir),
-        r('PLACA_D', 'Placa dianteira', retangulo(meio - 10, soleira - 7, meio + 10, soleira)),
+        r('RETROVISOR_ESQ', 'Retrovisor esquerdo', retroDirImg),
+        r('RETROVISOR_DIR', 'Retrovisor direito', retroEsqImg),
+        r('FAROL_ESQ', 'Farol esquerdo', farolImgDir),
+        r('FAROL_DIR', 'Farol direito', farolImgEsq),
+        r('PLACA_D', 'Placa dianteira', placa),
+        r('GRADE', 'Grade dianteira', grade),
         r('PARABRISA', 'Para-brisa', vidro),
-        r('TETO_FRENTE', 'Teto', retangulo(esq + recuoTeto, teto - 2, dir - recuoTeto, teto + 5)),
-        r('GRADE', 'Grade dianteira', retangulo(meio - 22, cintura + 4, meio + 22, cintura + 18)),
-        r('CAPO', 'Capô', retangulo(esq + 4, cintura - 4, dir - 4, cintura + 4)),
-        r('PARACHOQUE_D', 'Para-choque dianteiro', retangulo(esq, cintura + 18, dir, soleira + 2)),
-        r('PNEU_DE', 'Pneu dianteiro esquerdo', retangulo(dir - 16, soleira, dir - 2, chao)),
-        r('PNEU_DD', 'Pneu dianteiro direito', retangulo(esq + 2, soleira, esq + 16, chao)),
+        r(
+          'TETO_FRENTE',
+          'Teto',
+          retangulo(meio - tetoMeia, topo - 1, meio + tetoMeia, topo + H * 0.06),
+        ),
+        r('CAPO', 'Capô', retangulo(esq + W * 0.03, cintura - H * 0.02, dir - W * 0.03, yLuz0)),
+        r('PNEU_DE', 'Pneu dianteiro esquerdo', pneuDirImg),
+        r('PNEU_DD', 'Pneu dianteiro direito', pneuEsqImg),
+        r('PARACHOQUE_D', 'Para-choque dianteiro', retangulo(esq, yLuz1, dir, baseCarroceria)),
       ],
     }
   }
 
   // Traseira: olhando de trás, o lado esquerdo do veículo fica à esquerda da imagem.
-  const lanternaEsq = retangulo(esq + 3, cintura + 2, esq + 15, cintura + 14)
-  const lanternaDir = retangulo(dir - 15, cintura + 2, dir - 3, cintura + 14)
+  const yLuz0 = cintura + H * 0.03
+  const yLuz1 = cintura + H * 0.15
+  const lanternaEsq: Ponto[] = [
+    [esq + W * 0.03, yLuz0],
+    [esq + W * 0.2, yLuz0],
+    [esq + W * 0.19, yLuz1],
+    [esq + W * 0.04, yLuz1],
+  ]
+  const lanternaDir: Ponto[] = lanternaEsq.map(([x, y]) => [2 * meio - x, y])
   const tampa = picape
-    ? retangulo(esq + 16, cintura, dir - 16, soleira - 9)
-    : retangulo(esq + 16, cintura - 4, dir - 16, soleira - 9)
+    ? retangulo(esq + W * 0.06, cintura + H * 0.005, dir - W * 0.06, linhaParachoque - H * 0.01)
+    : retangulo(esq + W * 0.21, cintura - H * 0.01, dir - W * 0.21, linhaParachoque - H * 0.01)
+  const placa = retangulo(meio - W * 0.12, yLuz1 - H * 0.03, meio + W * 0.12, yLuz1 + H * 0.02)
   tracos.push(
-    { tipo: 'luz', d: caminho(lanternaEsq) },
-    { tipo: 'luz', d: caminho(lanternaDir) },
-    { tipo: 'linha', d: caminho(tampa) },
-    { tipo: 'linha', d: caminho(retangulo(meio - 9, soleira - 16, meio + 9, soleira - 11)) },
-    {
-      tipo: 'linha',
-      d: caminho(
-        [
-          [esq, soleira - 9],
-          [dir, soleira - 9],
-        ],
-        false,
-      ),
-    },
+    { tipo: 'luz', d: arredondado(lanternaEsq, 1.2) },
+    { tipo: 'luz', d: arredondado(lanternaDir, 1.2) },
+    { tipo: 'linha', d: arredondado(tampa, 1.5) },
+    { tipo: 'linha', d: caminho(placa) },
   )
   const regioes: RegiaoVista[] = [
     r('LANTERNA_ESQ', 'Lanterna esquerda', lanternaEsq),
     r('LANTERNA_DIR', 'Lanterna direita', lanternaDir),
-    r('PLACA_T', 'Placa e suporte', retangulo(meio - 10, soleira - 17, meio + 10, soleira - 10)),
+    r('PLACA_T', 'Placa e suporte', placa),
     r('VIGIA', picape ? 'Vidro traseiro da cabine' : 'Vidro traseiro', vidro),
+    r('TETO_TRAS', 'Teto', retangulo(meio - tetoMeia, topo - 1, meio + tetoMeia, topo + H * 0.06)),
     r(
       picape ? 'TAMPA_CACAMBA' : 'TAMPA',
       picape ? 'Tampa da caçamba' : carroceria === 'furgao' ? 'Portas traseiras' : 'Tampa traseira',
       tampa,
     ),
-    r('PARACHOQUE_T', 'Para-choque traseiro', retangulo(esq, soleira - 9, dir, soleira + 2)),
-    r('PNEU_TE', 'Pneu traseiro esquerdo', retangulo(esq + 2, soleira, esq + 16, chao)),
-    r('PNEU_TD', 'Pneu traseiro direito', retangulo(dir - 16, soleira, dir - 2, chao)),
+    r('PNEU_TE', 'Pneu traseiro esquerdo', pneuEsqImg),
+    r('PNEU_TD', 'Pneu traseiro direito', pneuDirImg),
+    r(
+      'PARACHOQUE_T',
+      'Para-choque traseiro',
+      retangulo(esq, linhaParachoque - H * 0.01, dir, baseCarroceria),
+    ),
   ]
   return { largura: LARGURA_FRONTAL, altura: ALTURA_FRONTAL, tracos, regioes }
 }
@@ -708,17 +801,88 @@ function teto(m: Medidas): CroquiVista {
   return { largura: LARGURA_LATERAL, altura: ALTURA_LATERAL, tracos, regioes }
 }
 
+// ------------------------------------------------------------ perfil do modelo
+
+/** Medidas de fábrica do modelo (mm), vindas do reconhecimento do modelo no servidor. */
+export interface PerfilModelo {
+  marca: string
+  modelo: string
+  comprimento: number
+  entre_eixos: number
+  altura: number
+  largura: number
+  portas: number
+  aro: number
+  carroceria: Carroceria
+}
+
+/**
+ * Ajusta o desenho da carroceria às medidas reais do modelo: comprimento, altura,
+ * posição das rodas (entre-eixos), tamanho das rodas (aro) e largura na frente/traseira.
+ * As linhas do desenho (capô, vidros, portas) acompanham proporcionalmente.
+ */
+function medidasDoPerfil(p: PerfilModelo, carroceria: Carroceria): Medidas {
+  const t = MEDIDAS[carroceria]
+  // Mesma escala na horizontal e na vertical, para não distorcer; furgão alto também cabe.
+  const k = Math.min(184 / p.comprimento, 68 / p.altura)
+  const L = p.comprimento * k
+  const frente = (LARGURA_LATERAL - L) / 2
+  const fundo = frente + L
+  const proporcao = (x: number) => (x - t.frente) / (t.fundo - t.frente)
+  const X = (x: number) => frente + proporcao(x) * L
+  const Y = (y: number) => CHAO - ((CHAO - y) * (p.altura * k)) / (CHAO - t.teto)
+
+  // Pneu: aro em polegadas + flancos (~115 mm cada).
+  const raio = ((p.aro * 25.4 + 230) / 2) * k
+  const rodaD = frente + proporcao(t.rodaD) * L
+  const rodaT = Math.min(rodaD + p.entre_eixos * k, fundo - raio - 2)
+
+  // Frente/traseira: cabe com folga para os retrovisores; chão em y=86.
+  const kf = Math.min(92 / p.largura, 82 / p.altura)
+  return {
+    ...t,
+    frente,
+    fundo,
+    soleira: Y(t.soleira),
+    bico: Y(t.bico),
+    capo: Y(t.capo),
+    baseParabrisa: X(t.baseParabrisa),
+    topoParabrisa: X(t.topoParabrisa),
+    teto: Y(t.teto),
+    fimTeto: X(t.fimTeto),
+    traseiraAlta: Y(t.traseiraAlta),
+    fimCabine: t.fimCabine !== undefined ? X(t.fimCabine) : undefined,
+    rodaD,
+    rodaT,
+    raio,
+    portas: carroceria === 'furgao' || carroceria === 'picape_cs' || p.portas < 4 ? 2 : 4,
+    larguraPorta:
+      t.larguraPorta !== undefined ? (t.larguraPorta * L) / (t.fundo - t.frente) : undefined,
+    larguraFrontal: p.largura * kf,
+    alturaTetoFrontal: 86 - p.altura * kf,
+  }
+}
+
 // --------------------------------------------------------------------- API
 
 const CACHE = new Map<string, CroquiVista>()
 
-/** Croqui de uma vista para a carroceria; null para vistas que não sabemos desenhar. */
-export function croquiDaVista(carroceria: Carroceria, vista: string): CroquiVista | null {
-  const chave = `${carroceria}:${vista}`
+/**
+ * Croqui de uma vista. Com o perfil do modelo, sai nas proporções daquele modelo;
+ * sem ele, o desenho padrão da carroceria. null para vistas que não sabemos desenhar.
+ */
+export function croquiDaVista(
+  carroceria: Carroceria,
+  vista: string,
+  perfil?: PerfilModelo | null,
+): CroquiVista | null {
+  const chave = perfil
+    ? `${carroceria}:${vista}:${perfil.marca}:${perfil.modelo}`
+    : `${carroceria}:${vista}`
   const guardado = CACHE.get(chave)
   if (guardado) return guardado
 
-  const m = MEDIDAS[carroceria]
+  const m = perfil ? medidasDoPerfil(perfil, carroceria) : MEDIDAS[carroceria]
   let croqui: CroquiVista | null = null
   if (vista === 'LATERAL_ESQ') croqui = lateralEsquerda(m)
   else if (vista === 'LATERAL_DIR') croqui = espelhar(lateralEsquerda(m))
@@ -732,3 +896,27 @@ export function croquiDaVista(carroceria: Carroceria, vista: string): CroquiVist
 
 export const nomeCarroceria = (c: Carroceria | null | undefined) =>
   CARROCERIAS.find((x) => x.valor === c)?.nome ?? 'Não identificada'
+
+/**
+ * Vistas usadas quando a loja não tem modelo de checklist com vistas próprias.
+ * As regiões vêm do croqui (genérico ou do modelo), por isso ficam vazias aqui.
+ */
+export const VISTAS_PADRAO: VistaChecklist[] = [
+  { codigo: 'FRENTE', nome: 'Frente', ordem: 1, foto_obrigatoria: false, regioes: [] },
+  {
+    codigo: 'LATERAL_ESQ',
+    nome: 'Lateral esquerda',
+    ordem: 2,
+    foto_obrigatoria: false,
+    regioes: [],
+  },
+  { codigo: 'TRASEIRA', nome: 'Traseira', ordem: 3, foto_obrigatoria: false, regioes: [] },
+  {
+    codigo: 'LATERAL_DIR',
+    nome: 'Lateral direita',
+    ordem: 4,
+    foto_obrigatoria: false,
+    regioes: [],
+  },
+  { codigo: 'TETO', nome: 'Teto', ordem: 5, foto_obrigatoria: false, regioes: [] },
+]

@@ -44,6 +44,7 @@ routerAdd(
       largura: c.largura,
       altura: c.altura,
       tracos: c.tracos,
+      imagem: c.imagem,
       espelhado: !c.espelhado,
       regioes: c.regioes.map((r) => ({
         codigo: r.codigo,

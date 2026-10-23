@@ -1,13 +1,15 @@
 import pb from '@/lib/pocketbase/client'
-import type { Carroceria, CroquiVista } from '@/lib/croquis/carrocerias'
+import type { Carroceria, CroquiVista, PerfilModelo } from '@/lib/croquis/carrocerias'
 
 export interface ClassificacaoCroqui {
   carroceria: Carroceria
   /** regra: dicionário de modelos; ia: classificado pela IA; manual: escolhido pelo consultor */
-  fonte: 'regra' | 'ia' | 'manual'
+  fonte: 'regra' | 'catalogo' | 'ia' | 'manual'
   /** baixa: palpite; vale o consultor conferir o desenho. */
   certeza: 'alta' | 'baixa'
   motivo: string
+  /** Medidas de fábrica do modelo reconhecido; null = desenho padrão da carroceria. */
+  perfil: PerfilModelo | null
 }
 
 export const croquiService = {
@@ -26,6 +28,21 @@ export const croquiService = {
       body: { modelo, marca, acao: 'corrigir', carroceria },
     })
   },
+
+  /** Marcas conhecidas e os modelos da marca informada. */
+  modelos(marca: string) {
+    return pb.send<ModelosDaMarca>('/backend/v1/croqui/modelos', {
+      method: 'GET',
+      query: { marca },
+    })
+  },
+}
+
+export interface ModelosDaMarca {
+  /** Marca reconhecida no catálogo (ex.: "VW" -> "VOLKSWAGEN"), ou null. */
+  marca: string | null
+  marcas: string[]
+  modelos: PerfilModelo[]
 }
 
 export type VistaFoto = 'LATERAL_ESQ' | 'LATERAL_DIR' | 'FRENTE' | 'TRASEIRA'

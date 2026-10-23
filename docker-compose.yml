@@ -21,6 +21,9 @@ services:
       context: ./visao
     container_name: dealsys-visao
     restart: unless-stopped
+    volumes:
+      # Catálogo de peças do Dealernet (busca por descrição), salvo entre reinícios.
+      - visao_dados:/dados
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude')"]
       interval: 15s
@@ -29,3 +32,4 @@ services:
 
 volumes:
   pocketbase_data:
+  visao_dados:
