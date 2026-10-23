@@ -82,6 +82,8 @@ export interface ChecklistItem {
   status: 'ok' | 'avaria' | 'nao_verificado'
   descricao?: string
   fotos?: string[]
+  /** Vídeos do item (referência `pbfile:` do arquivo protegido). */
+  videos?: string[]
   /** Item do checklist de walkaround do Dealernet: grupo, código e opções de resposta do grupo. */
   grupo?: string
   grupo_codigo?: number
@@ -333,6 +335,8 @@ export interface DePara extends RecordModel {
   ano_final?: number
   km?: number
   padrao?: boolean
+  /** Kit: 'obrigatorio' (revisão programada) ou 'opcional'; vazio = pela km. */
+  kit_tipo?: 'obrigatorio' | 'opcional' | ''
   ativo: boolean
 }
 

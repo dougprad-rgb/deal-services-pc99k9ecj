@@ -872,6 +872,44 @@ routerAdd(
         ]),
     })
 
+    // ------------------------------------------------------------------ kits_precos
+    // Preço de vários kits no Tipo de O.S. do atendimento, para ordenar a vitrine de kits.
+    // OFICINAKIT fica em memória por alguns minutos; cada pedido consulta no máximo ~12 s de
+    // kits novos e diz quantos ficaram para depois (`pendentes`).
+    if (acao === 'kits_precos') {
+      if (!tipoOs)
+        return e.json(200, { success: false, mensagem: 'Informe o Tipo de O.S.', precos: {} })
+      const codigos = (body.codigos || []).map((c) => inteiro(c)).filter((c) => c > 0)
+      const inicio = Date.now()
+      const precos = {}
+      let pendentes = 0
+      for (const codigo of codigos.slice(0, 60)) {
+        cfg.soCache = Date.now() - inicio > 12000
+        const res = wf.chamar(
+          cfg,
+          'OFICINAKIT',
+          wf.campos([
+            ['Sdt_oficina', oficinaContexto()],
+            ['Tipoos_codigo', tipoOs],
+            ['Kit_codigo', codigo],
+          ]),
+        )
+        cfg.soCache = false
+        if (res.semCache) {
+          pendentes++
+          continue
+        }
+        const k = res.ok ? wf.achar(res.raiz, 'Sdt_oficinakit') : null
+        if (!k || !wf.txt(k, 'Kit_Descricao')) continue
+        // Kit de preço fechado vale o Kit_Valor; senão, a soma dos itens.
+        const valor = wf.bool(k, 'OficinaServico_KitPrecoFechado')
+          ? wf.num(k, 'Kit_Valor')
+          : wf.num(k, 'Kit_ValorSomado') || wf.num(k, 'Kit_Valor')
+        precos[codigo] = valor
+      }
+      return e.json(200, { success: true, precos: precos, pendentes: pendentes })
+    }
+
     // ------------------------------------------------------------------ kits_do_tmo
     // Kits do De/Para (marca da loja) que contêm alguma das referências de TMO informadas.
     // A composição de cada kit vem do Dealernet (OFICINAKIT) e fica guardada no próprio
@@ -2655,6 +2693,30 @@ routerAdd(
       // complementares e, com a O.S. aberta, ficam ligados a ela.
       const anteriores = orcamentosDo(agLocal)
       const complementar = anteriores.length > 0
+      // Orçamento complementar: cada serviço precisa de foto mostrando ao cliente por que o
+      // item é necessário (evidências), além do motivo opcional.
+      const evidencias = (body.evidencias || [])
+        .map((ev) => ({
+          referencia: String(ev.referencia || '').trim(),
+          descricao: String(ev.descricao || '').slice(0, 200),
+          motivo: String(ev.motivo || '').slice(0, 500),
+          fotos: (ev.fotos || []).map((f) => String(f)).filter((f) => f.indexOf('pbfile:') === 0),
+        }))
+        .filter((ev) => ev.referencia)
+      if (complementar) {
+        const semFoto = servicosIn
+          .map((sv) => String(sv.referencia || '').trim())
+          .filter((ref) => !evidencias.some((ev) => ev.referencia === ref && ev.fotos.length > 0))
+        if (semFoto.length) {
+          return e.json(200, {
+            success: false,
+            mensagem:
+              'Orçamento complementar: anexe ao menos uma foto de cada item para mostrar ao cliente (falta: ' +
+              semFoto.join(', ') +
+              ').',
+          })
+        }
+      }
       const osAberta = recuperarOsDoLog(agLocal)
       const email = emailDoCliente(body.cliente_codigo, body.email)
       const dias = Math.max(1, Math.min(60, inteiro(body.validade_dias) || 7))
@@ -2703,6 +2765,7 @@ routerAdd(
             complementar: complementar,
             gerado_em: new Date().toISOString(),
             os_vinculada: osAberta || '',
+            evidencias: complementar ? evidencias : [],
             mensagem: mensagem.slice(0, 500),
           }) || anteriores
       }
@@ -2793,6 +2856,25 @@ routerAdd(
         return e.json(200, {
           success: false,
           mensagem: 'O orçamento ' + orcamento + ' já foi incluído na O.S. ' + item.os + '.',
+        })
+      }
+      // Complementar só entra na O.S. com o cliente tendo assinado a autorização (link ou
+      // presencial), como no restante do atendimento.
+      let assinado = null
+      try {
+        assinado = $app.findFirstRecordByFilter(
+          'assinaturas',
+          "empresa_id = {:empresa} && tipo = 'orcamento' && referencia = {:ref} && status = 'assinado'",
+          { empresa: empresaId, ref: String(orcamento) },
+        )
+      } catch (_) {}
+      if (!assinado) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'O cliente ainda não assinou o orçamento complementar ' +
+            orcamento +
+            '. Peça a assinatura (link ou presencial) na prévia do orçamento.',
         })
       }
       const orc = lerSdtOficina(orcamento, 'ORC')

@@ -101,7 +101,41 @@ export function useTokenArquivos(): string {
   return token
 }
 
+/** Limite do vídeo (o envio ao servidor aceita até 32 MB por pedido). */
+export const VIDEO_MAX_MB = 30
+
+/** Referência ou endereço de vídeo (pela extensão do arquivo ou pelo data URL). */
+export const ehVideo = (ref: string) =>
+  /^data:video\//.test(ref) || /\.(mp4|mov|webm|3gp|m4v)(\?|$)/i.test(ref)
+
 export const fotoService = {
+  /**
+   * Guarda o vídeo como arquivo protegido, sem compressão. Exige conexão: vídeo é grande
+   * demais para ficar no checklist como texto.
+   */
+  async salvarVideo(
+    arquivo: File,
+    contexto: { empresaId?: string; origem: 'item' | 'veiculo'; placa?: string },
+  ): Promise<string> {
+    if (!arquivo.type.startsWith('video/')) throw new Error('O arquivo escolhido não é um vídeo.')
+    if (arquivo.size > VIDEO_MAX_MB * 1024 * 1024) {
+      throw new Error(
+        `Vídeo com ${Math.round(arquivo.size / 1024 / 1024)} MB: o limite é ${VIDEO_MAX_MB} MB. Grave um vídeo mais curto (até uns 30 segundos).`,
+      )
+    }
+    if (!contexto.empresaId || !navigator.onLine) {
+      throw new Error('Sem conexão: o vídeo só pode ser enviado com internet.')
+    }
+    const extensao = (arquivo.name.split('.').pop() || 'mp4').toLowerCase()
+    const dados = new FormData()
+    dados.append('empresa_id', contexto.empresaId)
+    dados.append('origem', contexto.origem)
+    dados.append('placa', contexto.placa || '')
+    dados.append('arquivo', new File([arquivo], `video.${extensao}`, { type: arquivo.type }))
+    const rec = await pb.collection(COLECAO).create(dados)
+    return `${PREFIXO}${rec.id}/${rec.arquivo as string}`
+  },
+
   /**
    * Comprime e guarda a foto; devolve a referência para o checklist (`pbfile:...`) ou, sem
    * conexão, a própria imagem em data URL.
@@ -141,7 +175,11 @@ export const fotoService = {
     } else if (!foto.includes('/api/files/')) {
       return foto
     }
-    const params = [miniatura ? 'thumb=200x200' : '', token ? `token=${token}` : '']
+    // Miniatura só existe para imagem; vídeo abre o arquivo.
+    const params = [
+      miniatura && !ehVideo(foto) ? 'thumb=200x200' : '',
+      token ? `token=${token}` : '',
+    ]
       .filter(Boolean)
       .join('&')
     return params ? `${base}${base.includes('?') ? '&' : '?'}${params}` : base

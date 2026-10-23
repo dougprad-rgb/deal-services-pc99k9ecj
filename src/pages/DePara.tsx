@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import type { DePara, TipoDePara } from '@/types'
-import { deParaService } from '@/services/dePara'
+import { deParaService, tipoDoKit } from '@/services/dePara'
 import { catalogoService } from '@/services/catalogo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -52,6 +52,8 @@ interface Formulario {
   ano_final: string
   km: string
   padrao: boolean
+  /** Kit: '' (automático pela km), 'obrigatorio' ou 'opcional'. */
+  kit_tipo: '' | 'obrigatorio' | 'opcional'
   ativo: boolean
 }
 
@@ -65,6 +67,7 @@ const VAZIO: Formulario = {
   ano_final: '',
   km: '',
   padrao: false,
+  kit_tipo: '',
   ativo: true,
 }
 
@@ -143,6 +146,7 @@ export default function DeParaPage() {
       ano_final: d.ano_final ? String(d.ano_final) : '',
       km: d.km ? String(d.km) : '',
       padrao: !!d.padrao,
+      kit_tipo: d.kit_tipo || '',
       ativo: d.ativo,
     })
 
@@ -181,6 +185,7 @@ export default function DeParaPage() {
         ano_final: kit ? parseInt(form.ano_final, 10) || 0 : 0,
         km: kit ? parseInt(form.km, 10) || 0 : 0,
         padrao: tipo === 'tipo_os' && form.padrao,
+        kit_tipo: kit ? form.kit_tipo : '',
         ativo: form.ativo,
       })
 
@@ -221,7 +226,7 @@ export default function DeParaPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">De/Para</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Relaciona os códigos do Dealernet com o que existe no sistema. É daqui que o menu
             Agendamentos tira os tipos de O.S. e os kits sugeridos para cada veículo.
           </p>
@@ -254,7 +259,7 @@ export default function DeParaPage() {
           </button>
         ))}
         <div className="relative ml-auto w-full sm:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
           <Input
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
@@ -265,11 +270,11 @@ export default function DeParaPage() {
       </div>
 
       {carregando ? (
-        <p className="text-sm text-slate-500">Carregando...</p>
+        <p className="text-sm text-slate-600">Carregando...</p>
       ) : filtrados.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
           <ArrowLeftRight className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             {busca ? 'Nenhum de/para encontrado.' : `Nenhum de/para de ${info.rotulo} ainda.`}
           </p>
         </div>
@@ -277,7 +282,7 @@ export default function DeParaPage() {
         <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs font-bold text-slate-500 border-b border-slate-200">
+              <tr className="text-left text-xs font-bold text-slate-600 border-b border-slate-200">
                 <th className="px-4 py-3">Dealernet</th>
                 <th className="px-4 py-3">Descrição</th>
                 {tipo !== 'tipo_os' && <th className="px-4 py-3">No sistema</th>}
@@ -308,11 +313,21 @@ export default function DeParaPage() {
                       ]
                         .filter(Boolean)
                         .join(' · ') || 'Qualquer veículo'}
+                      <span
+                        className={`ml-2 rounded-full px-2 py-0.5 text-xs font-bold ${
+                          tipoDoKit(d) === 'obrigatorio'
+                            ? 'bg-blue-50 text-blue-800'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {tipoDoKit(d) === 'obrigatorio' ? 'Obrigatório' : 'Opcional'}
+                        {!d.kit_tipo ? ' (pela km)' : ''}
+                      </span>
                     </td>
                   )}
                   <td className="px-4 py-3">
                     <span
-                      className={`text-xs font-bold ${d.ativo ? 'text-emerald-700' : 'text-slate-400'}`}
+                      className={`text-xs font-bold ${d.ativo ? 'text-emerald-700' : 'text-slate-600'}`}
                     >
                       {d.ativo ? 'Ativo' : 'Inativo'}
                     </span>
@@ -325,7 +340,7 @@ export default function DeParaPage() {
                       <button
                         type="button"
                         onClick={() => editar(d)}
-                        className="text-slate-400 hover:text-slate-700 p-1.5"
+                        className="text-slate-600 hover:text-slate-700 p-1.5"
                         title="Editar"
                       >
                         <Pencil className="w-4 h-4" />
@@ -333,7 +348,7 @@ export default function DeParaPage() {
                       <button
                         type="button"
                         onClick={() => excluir(d)}
-                        className="text-slate-400 hover:text-rose-600 p-1.5"
+                        className="text-slate-600 hover:text-rose-600 p-1.5"
                         title="Excluir"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -467,6 +482,21 @@ export default function DeParaPage() {
                         placeholder="10000"
                       />
                     </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dp-kit-tipo">Tipo do kit na venda</Label>
+                    <select
+                      id="dp-kit-tipo"
+                      value={form.kit_tipo}
+                      onChange={(e) =>
+                        setForm({ ...form, kit_tipo: e.target.value as Formulario['kit_tipo'] })
+                      }
+                      className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">Automático: com km é revisão obrigatória</option>
+                      <option value="obrigatorio">Revisão obrigatória (programada)</option>
+                      <option value="opcional">Opcional (serviço adicional)</option>
+                    </select>
                   </div>
                 </>
               )}

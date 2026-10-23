@@ -31,7 +31,15 @@ const App = () => (
     <AuthProvider>
       <TooltipProvider>
         <Toaster />
-        <Sonner richColors position="top-right" />
+        {/* Avisos legíveis: centro do topo (não cobre os botões no celular), mais tempo na
+            tela e botão de fechar. */}
+        <Sonner
+          richColors
+          position="top-center"
+          closeButton
+          duration={7000}
+          toastOptions={{ style: { fontSize: '15px' } }}
+        />
         <Routes>
           {/* Rota pública de login */}
           <Route path="/login" element={<Login />} />

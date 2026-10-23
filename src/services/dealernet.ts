@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { traduzirMensagemDealernet } from '@/lib/mensagensDealernet'
 
 /** Agendamento como vem do Dealernet Workflow (AGENDAMENTOCONSULTAR). */
 export interface AgendamentoWF {
@@ -170,6 +171,16 @@ export interface DadosAtendimento {
   }>
 }
 
+/** Foto(s) e motivo de um item do orçamento complementar, para mostrar ao cliente. */
+export interface EvidenciaItem {
+  /** Referência do serviço (TMO). */
+  referencia: string
+  descricao: string
+  motivo: string
+  /** Referências `pbfile:` das fotos. */
+  fotos: string[]
+}
+
 /** Orçamento gerado no Dealernet a partir do agendamento. */
 export interface OrcamentoAgendamento {
   codigo: string
@@ -186,6 +197,8 @@ export interface OrcamentoAgendamento {
   /** O.S. em que os itens autorizados entraram (conversão). */
   os?: string
   convertido_em?: string
+  /** Complementar: fotos e motivos de cada item (obrigatório ao gerar). */
+  evidencias?: EvidenciaItem[]
 }
 
 /** PEN = pendente, AUT = autorizado pelo cliente, CAN = não autorizado. */
@@ -250,10 +263,21 @@ export interface ResultadoVistoria {
 }
 
 async function chamar<T extends Resposta>(acao: string, body: Record<string, unknown>): Promise<T> {
-  return await pb.send<T>('/backend/v1/dealernet/atendimento', {
+  const r = await pb.send<T>('/backend/v1/dealernet/atendimento', {
     method: 'POST',
     body: { acao, ...body },
   })
+  // Mensagens do Dealernet em linguagem simples (na resposta e nas partes dela).
+  const traduzir = (o: unknown) => {
+    const x = o as { mensagem?: string; aviso?: string } | null
+    if (!x || typeof x !== 'object') return
+    if (typeof x.mensagem === 'string') x.mensagem = traduzirMensagemDealernet(x.mensagem)
+    if (typeof x.aviso === 'string') x.aviso = traduzirMensagemDealernet(x.aviso)
+  }
+  traduzir(r)
+  const partes = r as unknown as Record<string, unknown>
+  for (const k of ['envio', 'vistoria', 'assinatura', 'documento']) traduzir(partes[k])
+  return r
 }
 
 export const dealernetService = {
@@ -343,6 +367,14 @@ export const dealernetService = {
     >('buscar_tmo', { empresa_id: empresaId, termo })
   },
 
+  /** Preço de vários kits no Tipo de O.S. (`pendentes` = ainda sendo consultados). */
+  precosDeKits(ctx: ContextoAtendimento, codigos: number[]) {
+    return chamar<Resposta & { precos: Record<string, number>; pendentes: number }>('kits_precos', {
+      ...ctx,
+      codigos,
+    })
+  },
+
   consultarKit(ctx: ContextoAtendimento, kitCodigo: number) {
     return chamar<
       Resposta & {
@@ -402,6 +434,8 @@ export const dealernetService = {
       prazo_entrega_dias: number
       enviar_email: boolean
       email?: string
+      /** Complementar: fotos (obrigatórias) e motivo de cada serviço. */
+      evidencias?: EvidenciaItem[]
     },
   ) {
     return chamar<

@@ -55,6 +55,15 @@ export function filtrarKits(kits: DePara[], veiculo: VeiculoParaKit): KitSugerid
   return servem.map((kit, i) => ({ kit, sugerido: i === 0 && !!km && !!kit.km }))
 }
 
+/**
+ * Kit obrigatório (revisão programada) ou opcional (serviço adicional). Sem escolha no
+ * cadastro, vale a km: kit com km de revisão é obrigatório.
+ */
+export function tipoDoKit(kit: DePara): 'obrigatorio' | 'opcional' {
+  if (kit.kit_tipo === 'obrigatorio' || kit.kit_tipo === 'opcional') return kit.kit_tipo
+  return kit.km ? 'obrigatorio' : 'opcional'
+}
+
 export const deParaService = {
   async listar(empresaId: string, tipo?: TipoDePara): Promise<DePara[]> {
     let filter = `empresa_id = "${empresaId}"`

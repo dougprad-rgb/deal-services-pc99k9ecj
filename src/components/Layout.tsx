@@ -121,7 +121,7 @@ export default function Layout() {
   const cadastroNavItems = [
     { label: 'Clientes', path: '/clientes', icon: Users },
     { label: 'Empresas', path: '/empresas', icon: Building2 },
-    { label: 'De/Para', path: '/de-para', icon: ArrowLeftRight },
+    { label: 'Códigos Dealernet (De/Para)', path: '/de-para', icon: ArrowLeftRight },
     { label: 'Checklist por marca', path: '/checklist-marca', icon: ListChecks },
   ]
 
@@ -171,9 +171,9 @@ export default function Layout() {
               </div>
               <div>
                 <span className="font-extrabold text-lg tracking-tight text-white">
-                  Dealsys <span className="text-[#2563EB]">Services</span>
+                  Dealsys <span className="text-[#60A5FA]">Services</span>
                 </span>
-                <span className="block text-[10px] text-slate-400 font-semibold tracking-wider uppercase">
+                <span className="block text-xs text-slate-400 font-semibold tracking-wider uppercase">
                   Pós-Venda Automotivo
                 </span>
               </div>
@@ -188,17 +188,17 @@ export default function Layout() {
 
           {/* Nav links */}
           <nav className="p-3 space-y-1.5 mt-2">
-            <div className="px-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            <div className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
               Operação
             </div>
             {navItems.map(renderLink)}
 
-            <div className="px-3 pt-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
               Cadastro
             </div>
             {cadastroNavItems.map(renderLink)}
 
-            <div className="px-3 pt-3 pb-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
               Empresa
             </div>
             {empresaNavItems.map(renderLink)}
@@ -216,7 +216,7 @@ export default function Layout() {
               <p className="text-xs font-bold text-white truncate">
                 {empresaAtiva?.nome || 'Oficina Demo Motors'}
               </p>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-xs text-slate-400 truncate">
                 {empresaAtiva?.telefone_whatsapp || 'Multi-empresa ativa'}
               </p>
             </div>
@@ -234,7 +234,7 @@ export default function Layout() {
                 <p className="text-xs font-bold text-slate-200 truncate">
                   {user.name || 'Operador'}
                 </p>
-                <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                <p className="text-xs text-slate-400 truncate">{user.email}</p>
               </div>
             </div>
             <Button
@@ -317,7 +317,7 @@ export default function Layout() {
               <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline'}</span>
 
               {pendingCount > 0 ? (
-                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#2563EB] text-white">
+                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-[#2563EB] text-white">
                   {syncing ? (
                     <RefreshCw className="w-3 h-3 animate-spin" />
                   ) : (
@@ -325,7 +325,7 @@ export default function Layout() {
                   )}
                 </span>
               ) : (
-                <span className="text-[11px] text-emerald-600 font-medium hidden sm:inline">
+                <span className="text-xs text-emerald-700 font-medium hidden sm:inline">
                   • Sincronizado
                 </span>
               )}

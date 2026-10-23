@@ -476,12 +476,12 @@ export const Oficina: React.FC = () => {
             <Wrench className="w-7 h-7 text-[#2563EB]" />
             Oficina Digital
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Fila de veículos, catálogo de peças, mão de obra e disparo de orçamentos.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <span>Arraste os cards entre as colunas para atualizar em tempo real</span>
         </div>
@@ -525,7 +525,7 @@ export const Oficina: React.FC = () => {
               {/* Cards List */}
               <div className="flex-1 space-y-3 overflow-y-auto max-h-[calc(100vh-280px)] pr-1">
                 {colOrdens.length === 0 ? (
-                  <div className="text-center py-8 text-xs text-slate-400 font-medium border-2 border-dashed border-slate-200 rounded-xl">
+                  <div className="text-center py-8 text-xs text-slate-600 font-medium border-2 border-dashed border-slate-200 rounded-xl">
                     Nenhum veículo nesta etapa
                   </div>
                 ) : (
@@ -546,7 +546,7 @@ export const Oficina: React.FC = () => {
                           <span className="font-mono text-xs font-bold text-[#2563EB]">
                             {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
                           </span>
-                          <span className="text-[10px] font-bold text-slate-400">
+                          <span className="text-xs font-bold text-slate-600">
                             #{os.id.slice(0, 4)}
                           </span>
                         </div>
@@ -555,7 +555,7 @@ export const Oficina: React.FC = () => {
                           <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#2563EB] transition-colors">
                             {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                           </h4>
-                          <p className="text-xs text-slate-500 mt-0.5">
+                          <p className="text-xs text-slate-600 mt-0.5">
                             {cliente?.nome || 'Cliente'}
                           </p>
                         </div>
@@ -563,19 +563,19 @@ export const Oficina: React.FC = () => {
                         {/* Badges de Avarias & Checklist */}
                         <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
                           {avarias.length > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
                               <AlertTriangle className="w-3 h-3 text-amber-600" />
                               {avarias.length} avaria(s)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700">
                               <CheckCircle2 className="w-3 h-3" />
                               Checklist OK
                             </span>
                           )}
 
                           {os.valor_total > 0 && (
-                            <span className="text-[11px] font-extrabold text-slate-900 ml-auto">
+                            <span className="text-xs font-extrabold text-slate-900 ml-auto">
                               {formatCurrency(os.valor_total)}
                             </span>
                           )}
@@ -627,14 +627,14 @@ export const Oficina: React.FC = () => {
                       ? `${selectedOS.expand.veiculo_id.marca} ${selectedOS.expand.veiculo_id.modelo}`
                       : 'Detalhes da O.S.'}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Proprietário: {selectedOS.expand?.cliente_id?.nome} •{' '}
                     {selectedOS.expand?.cliente_id?.telefone}
                   </p>
                 </div>
 
                 <div className="text-right">
-                  <div className="text-xs text-slate-500 font-semibold uppercase">Total Atual</div>
+                  <div className="text-xs text-slate-600 font-semibold uppercase">Total Atual</div>
                   <div className="text-2xl font-extrabold text-[#2563EB]">
                     {formatCurrency(selectedOS.valor_total || 0)}
                   </div>
@@ -643,7 +643,7 @@ export const Oficina: React.FC = () => {
 
               {/* Status Switcher rápido */}
               <div className="p-3 bg-white border-b border-slate-100 flex items-center justify-between gap-2 overflow-x-auto">
-                <span className="text-xs font-bold text-slate-500 shrink-0">Status:</span>
+                <span className="text-xs font-bold text-slate-600 shrink-0">Status:</span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {KANBAN_COLUMNS.map((c) => (
                     <button
@@ -675,7 +675,7 @@ export const Oficina: React.FC = () => {
                     className={`py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
                       activeTab === t.id
                         ? 'border-[#2563EB] text-[#2563EB]'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        : 'border-transparent text-slate-600 hover:text-slate-800'
                     }`}
                   >
                     {t.label}
@@ -690,19 +690,19 @@ export const Oficina: React.FC = () => {
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
                       <div>
-                        <span className="text-slate-400 block font-semibold">Ano</span>
+                        <span className="text-slate-600 block font-semibold">Ano</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.ano || '-'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Cor</span>
+                        <span className="text-slate-600 block font-semibold">Cor</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.cor || '-'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Quilometragem</span>
+                        <span className="text-slate-600 block font-semibold">Quilometragem</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.quilometragem
                             ? `${selectedOS.expand.veiculo_id.quilometragem} km`
@@ -710,7 +710,7 @@ export const Oficina: React.FC = () => {
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Entrada</span>
+                        <span className="text-slate-600 block font-semibold">Entrada</span>
                         <span className="font-bold text-slate-800">
                           {new Date(
                             selectedOS.data_entrada || selectedOS.created,
@@ -738,7 +738,7 @@ export const Oficina: React.FC = () => {
                                 [{item.categoria}] {item.item}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                className={`px-2 py-0.5 rounded font-bold uppercase text-xs ${
                                   item.status === 'avaria'
                                     ? 'bg-amber-200 text-amber-900'
                                     : item.status === 'ok'
@@ -768,6 +768,22 @@ export const Oficina: React.FC = () => {
                                 ))}
                               </div>
                             )}
+
+                            {item.videos && item.videos.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                {item.videos.map((v, vi) => (
+                                  <a
+                                    key={vi}
+                                    href={fotoService.url(v, tokenArquivos)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"
+                                  >
+                                    ▶ Vídeo {vi + 1}
+                                  </a>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -784,7 +800,7 @@ export const Oficina: React.FC = () => {
                         <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                           Cardápio de Serviços & Kits
                         </span>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-xs text-slate-600">
                           Selecione um item do catálogo para preenchimento automático ou monte
                           pacotes.
                         </span>
@@ -803,7 +819,7 @@ export const Oficina: React.FC = () => {
                     {/* Seletor Rápido do Catálogo de Serviços */}
                     {catalogoServicos.length > 0 && (
                       <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
                           Catálogo de Mão de Obra da Oficina (Clique p/ Adicionar Direto)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -892,7 +908,7 @@ export const Oficina: React.FC = () => {
                     {/* Tabela de Serviços */}
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                        <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
                           <tr>
                             <th className="py-2.5 px-3">Descrição da Mão de Obra</th>
                             <th className="py-2.5 px-3 text-right">Valor</th>
@@ -902,7 +918,7 @@ export const Oficina: React.FC = () => {
                         <tbody className="divide-y divide-slate-100">
                           {servicos.length === 0 ? (
                             <tr>
-                              <td colSpan={3} className="py-6 text-center text-slate-400">
+                              <td colSpan={3} className="py-6 text-center text-slate-600">
                                 Nenhum serviço lançado ainda. Adicione serviços acima.
                               </td>
                             </tr>
@@ -942,7 +958,7 @@ export const Oficina: React.FC = () => {
                         <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                           Cardápio de Peças & Insumos
                         </span>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-xs text-slate-600">
                           Escolha peças cadastradas com valores de venda fixados ou insira
                           manualmente.
                         </span>
@@ -961,7 +977,7 @@ export const Oficina: React.FC = () => {
                     {/* Seletor Rápido do Catálogo de Peças */}
                     {catalogoPecas.length > 0 && (
                       <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
                           Peças Frequentes do Catálogo (Clique p/ Preencher)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -1067,7 +1083,7 @@ export const Oficina: React.FC = () => {
                     {/* Tabela de Peças */}
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                        <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
                           <tr>
                             <th className="py-2.5 px-3">Peça / Componente</th>
                             <th className="py-2.5 px-3 text-center">Qtd</th>
@@ -1079,7 +1095,7 @@ export const Oficina: React.FC = () => {
                         <tbody className="divide-y divide-slate-100">
                           {pecas.length === 0 ? (
                             <tr>
-                              <td colSpan={5} className="py-6 text-center text-slate-400">
+                              <td colSpan={5} className="py-6 text-center text-slate-600">
                                 Nenhuma peça adicionada a esta O.S.
                               </td>
                             </tr>
@@ -1148,7 +1164,7 @@ export const Oficina: React.FC = () => {
                     </div>
 
                     {midias.length === 0 ? (
-                      <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-400">
+                      <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-600">
                         Nenhuma foto ou vídeo anexado. Use os botões acima para registrar o estado
                         do motor, peças desmontadas ou evidências.
                       </div>
@@ -1181,9 +1197,7 @@ export const Oficina: React.FC = () => {
                                   {m.legenda ||
                                     (m.tipo === 'foto' ? 'Foto da O.S.' : 'Vídeo técnico')}
                                 </span>
-                                <span className="text-[10px] text-slate-400 uppercase">
-                                  {m.tipo}
-                                </span>
+                                <span className="text-xs text-slate-600 uppercase">{m.tipo}</span>
                               </div>
                             </div>
                           )
@@ -1196,7 +1210,7 @@ export const Oficina: React.FC = () => {
 
               {/* Footer Modal: Enviar Orçamento WhatsApp */}
               <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-600">
                   Ao clicar em Enviar Orçamento, o cliente recebe no WhatsApp o link seguro para
                   aprovação imediata.
                 </div>
@@ -1228,13 +1242,13 @@ export const Oficina: React.FC = () => {
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               Escolha um kit cadastrado no catálogo para incluir todos os serviços e peças de uma só
               vez no orçamento desta O.S.:
             </p>
 
             {catalogoKits.length === 0 ? (
-              <div className="p-8 text-center border-2 border-dashed rounded-xl text-xs text-slate-400">
+              <div className="p-8 text-center border-2 border-dashed rounded-xl text-xs text-slate-600">
                 Nenhum kit cadastrado no catálogo. Acesse o menu <strong>Catálogo</strong> na barra
                 lateral para montar kits.
               </div>
@@ -1260,14 +1274,14 @@ export const Oficina: React.FC = () => {
                         <div>
                           <h4 className="font-bold text-slate-900 text-sm">{k.nome}</h4>
                           {k.descricao && (
-                            <p className="text-xs text-slate-500 mt-0.5">{k.descricao}</p>
+                            <p className="text-xs text-slate-600 mt-0.5">{k.descricao}</p>
                           )}
                         </div>
 
                         <div className="text-right shrink-0">
                           {k.desconto_percentual && k.desconto_percentual > 0 ? (
                             <div className="space-y-0.5">
-                              <span className="text-xs text-slate-400 line-through block">
+                              <span className="text-xs text-slate-600 line-through block">
                                 {formatCurrency(totalBruto)}
                               </span>
                               <div className="text-base font-extrabold text-[#2563EB]">
@@ -1285,7 +1299,7 @@ export const Oficina: React.FC = () => {
                       {/* Conteúdo resumido do kit */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
+                          <span className="font-bold text-slate-600 text-xs uppercase block mb-1">
                             Mão de Obra ({k.itens_servicos?.length || 0})
                           </span>
                           <ul className="space-y-0.5 text-slate-700">
@@ -1299,7 +1313,7 @@ export const Oficina: React.FC = () => {
                         </div>
 
                         <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
+                          <span className="font-bold text-slate-600 text-xs uppercase block mb-1">
                             Peças Inclusas ({k.itens_pecas?.length || 0})
                           </span>
                           <ul className="space-y-0.5 text-slate-700">
@@ -1319,7 +1333,7 @@ export const Oficina: React.FC = () => {
                             Desconto aplicado no pacote: {k.desconto_percentual}% OFF
                           </span>
                         ) : (
-                          <span className="text-xs text-slate-400">Preço regular dos itens</span>
+                          <span className="text-xs text-slate-600">Preço regular dos itens</span>
                         )}
 
                         <Button

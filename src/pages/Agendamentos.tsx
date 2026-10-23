@@ -19,7 +19,7 @@ import {
   type KitDoTmo,
   type KitWF,
 } from '@/services/dealernet'
-import { deParaService, filtrarKits, normalizar } from '@/services/dePara'
+import { deParaService, filtrarKits, normalizar, tipoDoKit } from '@/services/dePara'
 import type { DePara } from '@/types'
 import { formatCurrency } from '@/lib/formatters'
 import {
@@ -57,10 +57,13 @@ import {
 import { toast } from 'sonner'
 import AutorizacaoOrcamento from '@/components/AutorizacaoOrcamento'
 import CampoBusca, { type OpcaoBusca } from '@/components/CampoBusca'
+import { BotaoFoto, MiniaturasFotos } from '@/components/FotosChecklist'
+import { fotoService } from '@/services/fotos'
 import BuscaPeca, { type PecaEscolhida } from '@/components/BuscaPeca'
 import PreviaOrcamento from '@/components/PreviaOrcamento'
 import PreviaOS from '@/components/PreviaOS'
 import AcoesAssinatura from '@/components/AcoesAssinatura'
+import EtapasAtendimento, { type Etapa } from '@/components/EtapasAtendimento'
 import { assinaturaService, type Assinatura } from '@/services/assinaturas'
 
 interface PecaItem {
@@ -258,6 +261,8 @@ export default function Agendamentos() {
 
   const [confirmarOS, setConfirmarOS] = useState(false)
   const [abrindoOS, setAbrindoOS] = useState(false)
+  // Ações que não podem rodar duas vezes ao mesmo tempo (O.S., orçamento, inclusão).
+  const emAndamento = useRef<Set<string>>(new Set())
   const [osAberta, setOsAberta] = useState<number | null>(null)
   // Kit cujo TMO não é o do agendamento: só entra depois de o consultor confirmar o novo preço.
   const [kitPendente, setKitPendente] = useState<{ kit: KitWF; aviso: string } | null>(null)
@@ -453,6 +458,54 @@ export default function Agendamentos() {
     [empresaId, tipoOs, selecionado?.codigo, veiculoCadastrado],
   )
 
+  // ------------------------------------------------------------------ vitrine de kits
+  // Preço de cada kit sugerido no Tipo de O.S. escolhido (consulta do Dealernet em lotes).
+  const [precosKits, setPrecosKits] = useState<Record<string, number>>({})
+  useEffect(() => {
+    setPrecosKits({})
+  }, [tipoOs, selecionado?.codigo])
+  const codigosSugeridos = kitsSugeridos.map((k) => k.kit.codigo_dealernet).join(',')
+  useEffect(() => {
+    if (!selecionado || !parseInt(tipoOs, 10) || !codigosSugeridos) return
+    let cancelado = false
+    let tentativas = 0
+    const consultar = async () => {
+      try {
+        const r = await dealernetService.precosDeKits(
+          contexto(selecionado),
+          codigosSugeridos.split(',').map((c) => parseInt(c, 10)),
+        )
+        if (cancelado || !r.success) return
+        setPrecosKits((atual) => ({ ...atual, ...r.precos }))
+        if (r.pendentes > 0 && tentativas++ < 5)
+          setTimeout(() => !cancelado && void consultar(), 800)
+      } catch {
+        // Sem preço, a vitrine continua ordenada pela km.
+      }
+    }
+    void consultar()
+    return () => {
+      cancelado = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codigosSugeridos, tipoOs, selecionado?.codigo])
+
+  /** Por km (menor primeiro; sem km por último) e, na mesma km, do maior preço ao menor. */
+  const ordenarVitrine = (lista: typeof kitsSugeridos) =>
+    [...lista].sort((a, b) => {
+      const kmA = a.kit.km || Number.MAX_SAFE_INTEGER
+      const kmB = b.kit.km || Number.MAX_SAFE_INTEGER
+      if (kmA !== kmB) return kmA - kmB
+      const pA = precosKits[a.kit.codigo_dealernet] ?? -1
+      const pB = precosKits[b.kit.codigo_dealernet] ?? -1
+      if (pA !== pB) return pB - pA
+      return a.kit.descricao.localeCompare(b.kit.descricao)
+    })
+  const kitsObrigatorios = ordenarVitrine(
+    kitsSugeridos.filter((k) => tipoDoKit(k.kit) === 'obrigatorio'),
+  )
+  const kitsOpcionais = ordenarVitrine(kitsSugeridos.filter((k) => tipoDoKit(k.kit) === 'opcional'))
+
   /**
    * Busca no Dealernet o preço dos itens que não vieram de kit (kit já chega precificado).
    * `ids` limita aos serviços recém-alterados; `forcar` ignora o que o servidor tem em memória.
@@ -555,7 +608,7 @@ export default function Agendamentos() {
     if (!a.cliente_codigo) {
       precificar(a, iniciais, { silencioso: true })
       setErroCliente(
-        'Este agendamento está em nome de um prospect, sem cadastro de cliente no Dealernet. Cadastre o cliente no DMS antes de abrir a O.S.',
+        'Este agendamento está em nome de um prospect, sem cadastro de cliente no Dealernet. Cadastre o cliente no Dealernet antes de abrir a O.S.',
       )
       return
     }
@@ -692,7 +745,7 @@ export default function Agendamentos() {
     if (/^\d+$/.test(texto)) void adicionarKit(texto)
     else if (opcoesKit.length === 1) void adicionarKit(opcoesKit[0].chave)
     else if (opcoesKit.length > 1) toast.info('Escolha o kit na lista.')
-    else toast.error('Nenhum kit com essa descrição no De/Para. Informe o código do kit.')
+    else toast.error('Nenhum kit com essa descrição. Informe o número do kit.')
   }
 
   // Busca de TMO no Dealernet por descrição ou referência, com espera curta entre teclas.
@@ -744,7 +797,7 @@ export default function Agendamentos() {
     const referencia = (referenciaEscolhida ?? refTmo).trim()
     if (!selecionado || !referencia) return
     if (servicos.some((s) => s.referencia.toUpperCase() === referencia.toUpperCase())) {
-      toast.info('Esse TMO já está na lista.')
+      toast.info('Esse serviço já está na lista.')
       return
     }
     const lista: ServicoItem[] = [
@@ -983,6 +1036,9 @@ export default function Agendamentos() {
 
   const abrirOS = async () => {
     if (!selecionado) return
+    // Clique duplo: a segunda chamada é ignorada antes mesmo de o botão ficar cinza.
+    if (emAndamento.current.has('abrir_os')) return
+    emAndamento.current.add('abrir_os')
     setAbrindoOS(true)
     try {
       const res = await dealernetService.abrirOS(
@@ -1024,6 +1080,7 @@ export default function Agendamentos() {
       console.error(err)
       toast.error('Falha ao enviar a O.S. para o Dealernet.')
     } finally {
+      emAndamento.current.delete('abrir_os')
       setAbrindoOS(false)
       setConfirmarOS(false)
     }
@@ -1067,6 +1124,40 @@ export default function Agendamentos() {
   const [validadeOrcamento, setValidadeOrcamento] = useState('7')
   // Prazo de entrega em dias: obrigatório no orçamento do Dealernet.
   const [prazoEntrega, setPrazoEntrega] = useState('1')
+  // Orçamento complementar: foto(s) e motivo de cada serviço, para o cliente entender por
+  // que está recebendo um novo orçamento. Fotos obrigatórias.
+  const [evidencias, setEvidencias] = useState<Record<string, { motivo: string; fotos: string[] }>>(
+    {},
+  )
+  const [enviandoEvidencia, setEnviandoEvidencia] = useState('')
+  const adicionarFotosEvidencia = async (referencia: string, arquivos: File[]) => {
+    setEnviandoEvidencia(referencia)
+    try {
+      for (const arquivo of arquivos.slice(0, 4)) {
+        const ref = await fotoService.salvar(arquivo, {
+          empresaId: empresaId || undefined,
+          origem: 'item',
+          placa: selecionado?.placa,
+        })
+        if (!ref.startsWith('pbfile:')) {
+          toast.error('Sem conexão: a foto do orçamento complementar precisa ser enviada agora.')
+          continue
+        }
+        setEvidencias((atual) => ({
+          ...atual,
+          [referencia]: {
+            motivo: atual[referencia]?.motivo || '',
+            fotos: [...(atual[referencia]?.fotos || []), ref].slice(0, 4),
+          },
+        }))
+      }
+    } catch {
+      toast.error('Não foi possível anexar a foto.')
+    } finally {
+      setEnviandoEvidencia('')
+    }
+  }
+
   // Orçamento aberto na prévia (envio por e-mail e impressão).
   const [previaOrcamento, setPreviaOrcamento] = useState<string | null>(null)
 
@@ -1125,16 +1216,32 @@ export default function Agendamentos() {
     setAgendamentos((lista) => lista.map((a) => (a.codigo === codigo ? { ...a, ...extra } : a)))
   }
 
-  const abrirDialogOrcamento = () => setDialogOrcamento(true)
+  const abrirDialogOrcamento = () => {
+    setEvidencias({})
+    setDialogOrcamento(true)
+  }
+  const faltamFotosComplementar =
+    proximoComplementar && servicos.some((x) => !evidencias[x.referencia]?.fotos.length)
 
   const gerarOrcamento = async () => {
     if (!selecionado) return
+    // Clique duplo: a segunda chamada é ignorada antes mesmo de o botão ficar cinza.
+    if (emAndamento.current.has('orcamento')) return
+    emAndamento.current.add('orcamento')
     setGerandoOrcamento(true)
     try {
       const res = await dealernetService.gerarOrcamento(contexto(selecionado), {
         ...dadosDoAtendimento(selecionado),
         validade_dias: parseInt(validadeOrcamento, 10) || 7,
         prazo_entrega_dias: parseInt(prazoEntrega, 10) || 0,
+        evidencias: proximoComplementar
+          ? servicos.map((x) => ({
+              referencia: x.referencia,
+              descricao: x.descricao,
+              motivo: evidencias[x.referencia]?.motivo || '',
+              fotos: evidencias[x.referencia]?.fotos || [],
+            }))
+          : undefined,
         // O envio é feito na prévia, depois que o consultor confere o orçamento.
         enviar_email: false,
         email: cliente?.email || undefined,
@@ -1159,12 +1266,16 @@ export default function Agendamentos() {
       console.error(err)
       toast.error('Falha ao gerar o orçamento no Dealernet.')
     } finally {
+      emAndamento.current.delete('orcamento')
       setGerandoOrcamento(false)
     }
   }
 
   const incluirNaOS = async (codigo: string) => {
     if (!selecionado || !empresaId) return
+    // Clique duplo: a segunda chamada é ignorada antes mesmo de o botão ficar cinza.
+    if (emAndamento.current.has('incluir_os')) return
+    emAndamento.current.add('incluir_os')
     setIncluindoOrcamento(codigo)
     try {
       const r = await dealernetService.incluirOrcamentoNaOS(
@@ -1182,6 +1293,7 @@ export default function Agendamentos() {
       console.error(err)
       toast.error('Falha ao incluir o orçamento na O.S.')
     } finally {
+      emAndamento.current.delete('incluir_os')
       setIncluindoOrcamento('')
     }
   }
@@ -1231,12 +1343,62 @@ export default function Agendamentos() {
     (orcamentoPrincipal ? true : !!parseInt(tipoOs, 10)) &&
     !osDoAgendamento
 
+  // Etapas do atendimento, com o que falta em cada uma (indicador no topo do painel).
+  const assinaturaOS = osDoAgendamento ? assinaturaDo(osDoAgendamento, 'os') : null
+  const etapas: Etapa[] = selecionado
+    ? [
+        {
+          id: 'checklist',
+          nome: 'Checklist',
+          alvo: 'secao-checklist',
+          feita: !!selecionado.checklist_ok || !!osDoAgendamento,
+          dica: 'Faça o checklist de entrada do veículo (botão "Fazer checklist").',
+        },
+        {
+          id: 'servicos',
+          nome: 'Serviços e peças',
+          alvo: 'secao-servicos',
+          feita: servicos.length > 0 || orcamentos.length > 0 || !!osDoAgendamento,
+          dica: 'Escolha o Tipo de O.S. e inclua o kit, os serviços e as peças.',
+        },
+        {
+          id: 'orcamento',
+          nome: 'Orçamento',
+          alvo: 'secao-finalizar',
+          opcional: true,
+          feita: orcamentos.length > 0,
+        },
+        {
+          id: 'aprovacao',
+          nome: 'Aprovação do cliente',
+          alvo: 'secao-finalizar',
+          opcional: !orcamentoPrincipal,
+          feita: !!orcamentoPrincipal && (!orcamentoPendente || !!osDoAgendamento),
+          dica: 'Registre o que o cliente autorizou e clique em "Gravar autorização".',
+        },
+        {
+          id: 'os',
+          nome: 'Abrir O.S.',
+          alvo: 'secao-finalizar',
+          feita: !!osDoAgendamento,
+          dica: 'Confira os itens e clique em "Abrir O.S. no Dealernet".',
+        },
+        {
+          id: 'assinatura',
+          nome: 'Assinatura',
+          alvo: 'secao-finalizar',
+          feita: assinaturaOS?.status === 'assinado',
+          dica: 'Peça a assinatura do cliente em "Documento da O.S. · imprimir · assinar".',
+        },
+      ]
+    : []
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Agendamentos</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Agenda do Dealernet Workflow. Escolha o atendimento para montar e abrir a O.S.
           </p>
         </div>
@@ -1271,15 +1433,20 @@ export default function Agendamentos() {
                 </SelectContent>
               </Select>
             ) : (
-              <Input
-                id="tipo-os"
-                inputMode="numeric"
-                placeholder="Código"
-                title="Cadastre os tipos de O.S. em Cadastro > De/Para para escolher pelo nome"
-                value={tipoOs}
-                onChange={(e) => setTipoOs(e.target.value.replace(/\D/g, ''))}
-                className="w-24 font-mono"
-              />
+              <div className="space-y-1">
+                <Input
+                  id="tipo-os"
+                  inputMode="numeric"
+                  placeholder="Número"
+                  aria-describedby="tipo-os-ajuda"
+                  value={tipoOs}
+                  onChange={(e) => setTipoOs(e.target.value.replace(/\D/g, ''))}
+                  className="w-28 font-mono"
+                />
+                <p id="tipo-os-ajuda" className="max-w-[16rem] text-xs text-slate-600">
+                  Para escolher pelo nome, cadastre os tipos em Cadastro &gt; Códigos Dealernet.
+                </p>
+              </div>
             )}
           </div>
           <Button variant="outline" onClick={carregar} disabled={carregando} className="gap-2">
@@ -1293,7 +1460,7 @@ export default function Agendamentos() {
         {/* Lista do dia */}
         <div className="space-y-3">
           {carregando ? (
-            <p className="text-sm text-slate-500">Consultando a agenda no Dealernet...</p>
+            <p className="text-sm text-slate-600">Consultando a agenda no Dealernet...</p>
           ) : erroLista ? (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 flex gap-2">
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -1302,7 +1469,7 @@ export default function Agendamentos() {
           ) : agendamentos.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
               <CalendarClock className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-600">
                 Nenhum agendamento confirmado ou em aberto nesta data
                 {totalNoDia > 0 ? ` (${totalNoDia} cancelado(s) ou encerrado(s)).` : '.'}
               </p>
@@ -1323,12 +1490,12 @@ export default function Agendamentos() {
                     <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                       {horaDe(a.data)}
                       <span
-                        className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${
+                        className={`text-xs font-bold rounded-full px-2 py-0.5 ${
                           a.os_dealernet
                             ? 'bg-blue-50 text-blue-700'
                             : a.status === 'CON'
                               ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-500'
+                              : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {situacaoDoAgendamento(a)}
@@ -1342,27 +1509,27 @@ export default function Agendamentos() {
                     {a.cliente_nome ||
                       (a.prospect_codigo ? 'Prospect (sem cadastro)' : 'Cliente não informado')}
                   </p>
-                  <p className="text-xs text-slate-500 truncate">{a.veiculo_descricao || '—'}</p>
-                  <p className="text-xs text-slate-500 truncate">
+                  <p className="text-xs text-slate-600 truncate">{a.veiculo_descricao || '—'}</p>
+                  <p className="text-xs text-slate-600 truncate">
                     {a.tmos.length > 0
                       ? a.tmos.map((t) => t.descricao).join(' · ')
                       : a.observacao || 'Sem serviço previsto'}
                   </p>
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] text-slate-400 truncate">
+                    <span className="text-xs text-slate-600 truncate">
                       {a.consultor_nome || `Consultor ${a.consultor_codigo}`}
                     </span>
                     {a.os_dealernet ? (
-                      <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+                      <span className="text-xs font-bold text-emerald-700 shrink-0">
                         O.S. {a.os_dealernet}
                       </span>
                     ) : a.checklist_ok ? (
-                      <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+                      <span className="text-xs font-bold text-emerald-700 shrink-0">
                         Checklist ok
                       </span>
                     ) : null}
                     {a.cadastro_ok === false && (
-                      <span className="text-[11px] font-bold text-amber-700 flex items-center gap-1 shrink-0">
+                      <span className="text-xs font-bold text-amber-700 flex items-center gap-1 shrink-0">
                         <AlertTriangle className="w-3 h-3" />
                         Cadastro
                       </span>
@@ -1377,7 +1544,7 @@ export default function Agendamentos() {
         {/* Atendimento selecionado */}
         {!selecionado ? (
           <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-10 text-center self-start">
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-slate-600">
               Selecione um agendamento para iniciar o atendimento.
             </p>
           </div>
@@ -1388,7 +1555,7 @@ export default function Agendamentos() {
                 <h2 className="font-extrabold text-slate-900">
                   {selecionado.placa} · {selecionado.veiculo_descricao || 'Veículo'}
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-slate-600">
                   Agendamento {selecionado.codigo} · {horaDe(selecionado.data)}
                 </span>
               </div>
@@ -1397,8 +1564,13 @@ export default function Agendamentos() {
               )}
             </div>
 
+            <EtapasAtendimento etapas={etapas} />
+
             {/* Checklist de entrada: obrigatório antes de abrir a O.S. */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div
+              id="secao-checklist"
+              className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3"
+            >
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900">Checklist de entrada</h3>
                 <p
@@ -1431,7 +1603,7 @@ export default function Agendamentos() {
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
               <h3 className="text-sm font-bold text-slate-900">Cadastro do cliente</h3>
               {conferindoCliente ? (
-                <p className="text-sm text-slate-500">Conferindo cadastro no Dealernet...</p>
+                <p className="text-sm text-slate-600">Conferindo cadastro no Dealernet...</p>
               ) : erroCliente ? (
                 <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 flex gap-2">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -1479,7 +1651,10 @@ export default function Agendamentos() {
             </div>
 
             {/* Itens da O.S. */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <div
+              id="secao-servicos"
+              className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">Serviços e peças</h3>
                 <Button
@@ -1499,7 +1674,7 @@ export default function Agendamentos() {
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-700">Kits para este veículo</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {veiculoCadastrado
                         ? `${veiculoCadastrado.marca} ${veiculoCadastrado.modelo} · ${veiculoCadastrado.ano_modelo || 'ano não informado'}`
                         : 'Veículo sem cadastro no Dealernet: escolha a marca para ver todos os kits dela.'}
@@ -1542,49 +1717,77 @@ export default function Agendamentos() {
                 </div>
 
                 {kitsCadastrados.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Nenhum kit cadastrado. Inclua os kits em Cadastro &gt; De/Para ou informe o
-                    código abaixo.
+                  <p className="text-xs text-slate-600">
+                    Nenhum kit cadastrado. Inclua os kits em Cadastro &gt; Códigos Dealernet ou
+                    informe o código abaixo.
                   </p>
                 ) : !veiculoCadastrado && !marcaEscolhida ? (
-                  <p className="text-xs text-slate-500">Escolha a marca para listar os kits.</p>
+                  <p className="text-xs text-slate-600">Escolha a marca para listar os kits.</p>
                 ) : kitsSugeridos.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Nenhum kit do De/Para serve para este veículo. Informe o código abaixo, se
+                  <p className="text-xs text-slate-600">
+                    Nenhum kit cadastrado serve para este veículo. Informe o código abaixo, se
                     houver.
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {kitsSugeridos.map(({ kit, sugerido }) => {
-                      const jaIncluido = servicos.some(
-                        (s) => String(s.kit_codigo) === kit.codigo_dealernet,
-                      )
-                      return (
-                        <button
-                          key={kit.id}
-                          type="button"
-                          onClick={() => adicionarKit(kit.codigo_dealernet)}
-                          disabled={buscandoKit || jaIncluido}
-                          className={`text-left rounded-lg border px-3 py-2 bg-white disabled:opacity-50 ${
-                            sugerido
-                              ? 'border-[#2563EB]'
-                              : 'border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <span className="block text-xs font-bold text-slate-900">
-                            {kit.descricao}
-                            {sugerido && (
-                              <span className="text-[#2563EB]"> · sugerido pela km</span>
-                            )}
-                          </span>
-                          <span className="block text-[11px] text-slate-500">
-                            Kit {kit.codigo_dealernet}
-                            {kit.km ? ` · ${kit.km.toLocaleString('pt-BR')} km` : ''}
-                            {jaIncluido ? ' · já incluído' : ''}
-                          </span>
-                        </button>
-                      )
-                    })}
+                  <div className="space-y-3">
+                    {(
+                      [
+                        ['Revisão obrigatória', kitsObrigatorios],
+                        ['Opcionais (serviços adicionais)', kitsOpcionais],
+                      ] as const
+                    ).map(([titulo, lista]) =>
+                      lista.length === 0 ? null : (
+                        <div key={titulo} className="space-y-1.5">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                            {titulo}{' '}
+                            <span className="font-medium normal-case">
+                              ({lista.length}) · por km e do maior para o menor preço
+                            </span>
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {lista.map(({ kit, sugerido }) => {
+                              const jaIncluido = servicos.some(
+                                (s) => String(s.kit_codigo) === kit.codigo_dealernet,
+                              )
+                              const preco = precosKits[kit.codigo_dealernet]
+                              return (
+                                <button
+                                  key={kit.id}
+                                  type="button"
+                                  onClick={() => adicionarKit(kit.codigo_dealernet)}
+                                  disabled={buscandoKit || jaIncluido}
+                                  className={`text-left rounded-lg border px-3 py-2 bg-white disabled:opacity-50 ${
+                                    sugerido
+                                      ? 'border-[#2563EB]'
+                                      : 'border-slate-200 hover:border-slate-300'
+                                  }`}
+                                >
+                                  <span className="block text-xs font-bold text-slate-900">
+                                    {kit.descricao}
+                                    {sugerido && (
+                                      <span className="text-[#2563EB]"> · sugerido pela km</span>
+                                    )}
+                                  </span>
+                                  <span className="block text-xs text-slate-600">
+                                    Kit {kit.codigo_dealernet}
+                                    {kit.km ? ` · ${kit.km.toLocaleString('pt-BR')} km` : ''}
+                                    {' · '}
+                                    {preco === undefined ? (
+                                      <span className="italic">consultando preço…</span>
+                                    ) : preco > 0 ? (
+                                      <b className="text-slate-900">{formatCurrency(preco)}</b>
+                                    ) : (
+                                      'sem preço'
+                                    )}
+                                    {jaIncluido ? ' · já incluído' : ''}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ),
+                    )}
                   </div>
                 )}
               </div>
@@ -1603,7 +1806,7 @@ export default function Agendamentos() {
                       onEscolher={(o) => void adicionarKit(o.chave)}
                       onConfirmarTexto={confirmarKitDigitado}
                       placeholder="Ex: 252 ou revisão"
-                      vazio="Nenhum kit da loja com essa descrição no De/Para."
+                      vazio="Nenhum kit da loja com essa descrição."
                     />
                   </div>
                   <Button
@@ -1622,7 +1825,7 @@ export default function Agendamentos() {
                 <div className="flex items-end gap-2">
                   <div className="space-y-1 flex-1">
                     <Label htmlFor="ref-tmo" className="text-xs font-bold text-slate-700">
-                      Serviço (referência ou descrição do TMO)
+                      Serviço (código ou descrição)
                     </Label>
                     <CampoBusca
                       id="ref-tmo"
@@ -1633,7 +1836,7 @@ export default function Agendamentos() {
                       onEscolher={(o) => void adicionarTmo(o.chave)}
                       onConfirmarTexto={confirmarTmoDigitado}
                       placeholder="Ex: 0010C21 ou alinhamento"
-                      vazio="Nenhum TMO encontrado no Dealernet."
+                      vazio="Nenhum serviço encontrado no Dealernet."
                     />
                   </div>
                   <Button
@@ -1642,14 +1845,14 @@ export default function Agendamentos() {
                     className="gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
-                    TMO
+                    Serviço
                   </Button>
                 </div>
               </div>
 
               {servicos.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  Nenhum serviço ainda. Adicione um kit ou um TMO pela referência.
+                <p className="text-sm text-slate-600">
+                  Nenhum serviço ainda. Adicione um kit ou procure o serviço pelo nome.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -1658,13 +1861,13 @@ export default function Agendamentos() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                            <Wrench className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <Wrench className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                             <span className="font-mono">{s.referencia}</span>
                             <span className="truncate font-medium text-slate-700">
                               {s.descricao}
                             </span>
                           </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
+                          <p className="text-xs text-slate-600 mt-0.5">
                             {s.origem === 'agenda'
                               ? 'Previsto no agendamento'
                               : s.origem === 'manual'
@@ -1681,7 +1884,7 @@ export default function Agendamentos() {
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {!s.kit_codigo && (
-                            <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                            <div className="flex items-center gap-1 text-xs text-slate-600">
                               <Input
                                 value={
                                   s.tempo_texto ?? (s.tempo ? s.tempo.toLocaleString('pt-BR') : '')
@@ -1704,7 +1907,7 @@ export default function Agendamentos() {
                           <button
                             type="button"
                             onClick={() => removerServico(s.id)}
-                            className="text-slate-400 hover:text-rose-600 p-1"
+                            className="text-slate-600 hover:text-rose-600 p-1"
                             title="Remover serviço"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1716,15 +1919,15 @@ export default function Agendamentos() {
                         <div key={p.id} className="flex items-start justify-between gap-3 pl-5">
                           <div className="min-w-0">
                             <p className="text-sm text-slate-700 flex items-center gap-1.5">
-                              <Package className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <Package className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                               <span className="font-mono">{p.referencia}</span>
                               <span className="truncate">{p.descricao}</span>
-                              <span className="text-slate-400 shrink-0">
+                              <span className="text-slate-600 shrink-0">
                                 × {p.quantidade.toLocaleString('pt-BR')}
                               </span>
                             </p>
                             {p.estoque !== null && (
-                              <p className="text-[11px] text-slate-400 pl-5">
+                              <p className="text-xs text-slate-600 pl-5">
                                 Estoque: {p.estoque.toLocaleString('pt-BR')}
                               </p>
                             )}
@@ -1737,7 +1940,7 @@ export default function Agendamentos() {
                             <button
                               type="button"
                               onClick={() => removerPeca(s.id, p.id)}
-                              className="text-slate-400 hover:text-rose-600 p-1"
+                              className="text-slate-600 hover:text-rose-600 p-1"
                               title="Remover peça"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1800,7 +2003,10 @@ export default function Agendamentos() {
                 </div>
               )}
 
-              <div className="border-t border-slate-100 pt-3 flex flex-wrap items-end justify-between gap-3">
+              <div
+                id="secao-finalizar"
+                className="scroll-mt-4 border-t border-slate-100 pt-3 flex flex-wrap items-end justify-between gap-3"
+              >
                 <div className="text-sm text-slate-600 space-y-0.5">
                   <p>Mão de obra: {formatCurrency(totais.maoDeObra)}</p>
                   <p>Peças: {formatCurrency(totais.pecas)}</p>
@@ -1858,7 +2064,7 @@ export default function Agendamentos() {
                         const a = assinaturaDo(osDoAgendamento, 'os')
                         if (!a)
                           return (
-                            <span className="text-slate-500">
+                            <span className="text-slate-600">
                               O.S. ainda não assinada pelo cliente.
                             </span>
                           )
@@ -1952,7 +2158,7 @@ export default function Agendamentos() {
                         <span className="text-slate-700">
                           <b>Orçamento {o.codigo}</b>
                           {o.complementar && (
-                            <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700">
+                            <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700">
                               complementar
                             </span>
                           )}
@@ -1992,7 +2198,7 @@ export default function Agendamentos() {
                               </span>
                             )
                           })()}
-                          <span className={o.enviado_em ? 'text-emerald-700' : 'text-slate-500'}>
+                          <span className={o.enviado_em ? 'text-emerald-700' : 'text-slate-600'}>
                             {o.enviado_em
                               ? ` · enviado por e-mail em ${new Date(o.enviado_em).toLocaleString('pt-BR')}`
                               : ' · ainda não enviado ao cliente'}
@@ -2013,14 +2219,11 @@ export default function Agendamentos() {
                               size="sm"
                               onClick={() => incluirNaOS(o.codigo)}
                               disabled={
-                                !autorizacaoCompleta(o.codigo) || incluindoOrcamento === o.codigo
+                                assinaturaDo(o.codigo)?.status !== 'assinado' ||
+                                !autorizacaoCompleta(o.codigo) ||
+                                incluindoOrcamento === o.codigo
                               }
                               className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
-                              title={
-                                autorizacaoCompleta(o.codigo)
-                                  ? undefined
-                                  : 'Grave a resposta do cliente para todos os itens antes.'
-                              }
                             >
                               {incluindoOrcamento === o.codigo
                                 ? 'Incluindo...'
@@ -2029,6 +2232,23 @@ export default function Agendamentos() {
                           )}
                         </div>
                       </div>
+                      {!convertido && o.complementar && (
+                        <p
+                          className={`text-xs font-semibold ${
+                            assinaturaDo(o.codigo)?.status === 'assinado'
+                              ? 'text-emerald-700'
+                              : 'text-amber-800'
+                          }`}
+                        >
+                          {assinaturaDo(o.codigo)?.status !== 'assinado'
+                            ? 'Complementar: o cliente precisa ver as fotos e assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
+                            : !autorizacaoCompleta(o.codigo)
+                              ? 'Assinado pelo cliente: confira as respostas abaixo e clique em "Gravar autorização".'
+                              : osDoAgendamento
+                                ? `Pronto: clique em "Incluir na O.S. ${osDoAgendamento}".`
+                                : 'Pronto: depois que a O.S. for aberta, os itens autorizados podem ser incluídos.'}
+                        </p>
+                      )}
                       {(() => {
                         const a = assinaturaDo(o.codigo)
                         return a && a.status === 'assinado' && empresaId ? (
@@ -2061,7 +2281,7 @@ export default function Agendamentos() {
                         />
                       )}
                       {!convertido && o.complementar && !osDoAgendamento && (
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-600">
                           Complementar: depois que a O.S. for aberta, os itens autorizados deste
                           orçamento podem ser incluídos nela.
                         </p>
@@ -2102,6 +2322,7 @@ export default function Agendamentos() {
           telefonePadrao={telefoneCliente}
           onEnviado={(orcamentos) => atualizarAgendamento(selecionado.codigo, { orcamentos })}
           onAssinaturaCriada={() => void carregarAssinaturas()}
+          evidencias={orcamentos.find((o) => o.codigo === previaOrcamento)?.evidencias || []}
         />
       )}
 
@@ -2133,7 +2354,7 @@ export default function Agendamentos() {
                           <span className="font-bold text-slate-900">
                             Kit {k.kit_codigo} — {k.descricao}
                           </span>
-                          <span className="block text-xs text-slate-500">
+                          <span className="block text-xs text-slate-600">
                             {[
                               k.modelo,
                               k.km ? `${k.km.toLocaleString('pt-BR')} km` : '',
@@ -2198,7 +2419,7 @@ export default function Agendamentos() {
       </AlertDialog>
 
       <AlertDialog open={dialogOrcamento} onOpenChange={setDialogOrcamento}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {proximoComplementar
@@ -2256,7 +2477,83 @@ export default function Agendamentos() {
                     />
                   </div>
                 </div>
-                <p className="text-xs text-slate-500">
+                {proximoComplementar && (
+                  <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                    <p className="text-sm font-bold text-slate-900">
+                      Fotos dos itens (obrigatório no complementar)
+                    </p>
+                    <p className="text-xs text-slate-700">
+                      Mostre ao cliente por que cada item é necessário: a foto e o motivo vão no
+                      orçamento e na assinatura.
+                    </p>
+                    {servicos.map((x) => {
+                      const ev = evidencias[x.referencia]
+                      const temFoto = !!ev?.fotos.length
+                      return (
+                        <div
+                          key={x.id}
+                          className={`space-y-2 rounded-lg border bg-white p-2 ${
+                            temFoto ? 'border-emerald-300' : 'border-rose-300'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm text-slate-900">
+                              <b className="font-mono">{x.referencia}</b> {x.descricao}
+                              {!temFoto && (
+                                <span className="ml-1 text-xs font-bold text-rose-700">
+                                  · falta foto
+                                </span>
+                              )}
+                            </p>
+                            <BotaoFoto
+                              rotulo={
+                                enviandoEvidencia === x.referencia
+                                  ? 'Enviando...'
+                                  : temFoto
+                                    ? `Foto (${ev.fotos.length})`
+                                    : 'Foto'
+                              }
+                              desabilitado={!!enviandoEvidencia}
+                              onFotos={(arquivos) =>
+                                void adicionarFotosEvidencia(x.referencia, arquivos)
+                              }
+                            />
+                          </div>
+                          <MiniaturasFotos
+                            fotos={ev?.fotos || []}
+                            onRemover={(i) =>
+                              setEvidencias((atual) => ({
+                                ...atual,
+                                [x.referencia]: {
+                                  motivo: atual[x.referencia]?.motivo || '',
+                                  fotos: (atual[x.referencia]?.fotos || []).filter(
+                                    (_, k) => k !== i,
+                                  ),
+                                },
+                              }))
+                            }
+                          />
+                          <Input
+                            value={ev?.motivo || ''}
+                            onChange={(e) =>
+                              setEvidencias((atual) => ({
+                                ...atual,
+                                [x.referencia]: {
+                                  fotos: atual[x.referencia]?.fotos || [],
+                                  motivo: e.target.value.slice(0, 500),
+                                },
+                              }))
+                            }
+                            placeholder="Motivo (ex.: pastilha com 2 mm, abaixo do mínimo)"
+                            aria-label={`Motivo do item ${x.referencia}`}
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                <p className="text-xs text-slate-600">
                   Depois de gerado, o orçamento abre em prévia para enviar por e-mail ou imprimir.
                 </p>
               </div>
@@ -2269,9 +2566,13 @@ export default function Agendamentos() {
                 e.preventDefault()
                 gerarOrcamento()
               }}
-              disabled={gerandoOrcamento}
+              disabled={gerandoOrcamento || faltamFotosComplementar}
             >
-              {gerandoOrcamento ? 'Gerando...' : 'Gerar orçamento'}
+              {gerandoOrcamento
+                ? 'Gerando...'
+                : faltamFotosComplementar
+                  ? 'Anexe as fotos para gerar'
+                  : 'Gerar orçamento'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

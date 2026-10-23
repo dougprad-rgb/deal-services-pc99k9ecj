@@ -189,7 +189,7 @@ export default function DesenhoDealernet({
         </svg>
       </div>
 
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500 justify-center">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 justify-center">
         {Object.values(LEGENDA_DEALERNET).map((l) => (
           <span key={l.nome}>
             <b style={{ color: l.cor }}>{l.letra}</b> = {l.nome}
@@ -203,13 +203,13 @@ export default function DesenhoDealernet({
             <p className="text-xs text-slate-700">
               <b>{pendente.regiao?.nome ?? NOME_VISTA[pendente.vista]}</b>
               {pendente.regiao && (
-                <span className="text-slate-500"> · {NOME_VISTA[pendente.vista]}</span>
+                <span className="text-slate-600"> · {NOME_VISTA[pendente.vista]}</span>
               )}
             </p>
             <button
               type="button"
               onClick={() => setPendente(null)}
-              className="text-slate-400 hover:text-slate-600"
+              className="text-slate-600 hover:text-slate-600"
               aria-label="Cancelar marca"
             >
               <X className="w-4 h-4" />
@@ -244,7 +244,7 @@ export default function DesenhoDealernet({
       )}
 
       {semIcone > 0 && (
-        <p className="text-[11px] text-slate-400 text-center">
+        <p className="text-xs text-slate-600 text-center">
           {semIcone} marca(s) sem ícone no Dealernet (ex.: faltando) vão só na observação do item.
         </p>
       )}

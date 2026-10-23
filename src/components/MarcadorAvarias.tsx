@@ -250,7 +250,7 @@ export default function MarcadorAvarias({
               >
                 {v.nome}
                 {qtde > 0 && (
-                  <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#2563EB] text-white text-[10px]">
+                  <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#2563EB] text-white text-xs">
                     {qtde}
                   </span>
                 )}
@@ -292,7 +292,7 @@ export default function MarcadorAvarias({
             }}
             className="w-full aspect-[5/2] flex items-center justify-center"
           >
-            <p className="text-xs text-slate-400 text-center px-4">
+            <p className="text-xs text-slate-600 text-center px-4">
               Fotografe esta vista. Enquanto não houver foto, a marca fica sem a prova que realmente
               vale em contestação.
             </p>
@@ -305,13 +305,15 @@ export default function MarcadorAvarias({
             key={m.id}
             type="button"
             data-pino
+            data-compacto
             onClick={(ev) => {
               ev.stopPropagation()
               remover(m.id)
             }}
             title={`${m.regiao} — ${m.tipo}. Clique para remover.`}
+            aria-label={`Avaria ${marcacoes.indexOf(m) + 1}: ${m.regiao}, ${m.tipo}. Remover`}
             style={{ left: `${m.x}%`, top: `${m.y}%` }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white text-white text-[11px] font-bold shadow-md flex items-center justify-center ${COR_PINO[m.severidade]}`}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full border-2 border-white text-white text-xs font-bold shadow-md flex items-center justify-center ${COR_PINO[m.severidade]}`}
           >
             {marcacoes.indexOf(m) + 1}
           </button>
@@ -319,14 +321,14 @@ export default function MarcadorAvarias({
       </div>
 
       {marcasNoCroquiOcultas > 0 && (
-        <p className="text-[11px] text-amber-700">
+        <p className="text-xs text-amber-700">
           {marcasNoCroquiOcultas} marca(s) feita(s) no croqui desta vista antes da foto continuam na
           lista abaixo. Se quiser a prova, marque de novo sobre a foto.
         </p>
       )}
 
       {croqui && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-600">
           {croquiDoModelo
             ? croquiDoModelo.imagem
               ? 'Desenho do próprio modelo (gerado da foto ou da folha de vistoria)'
@@ -369,7 +371,7 @@ export default function MarcadorAvarias({
         >
           <Camera className="w-3.5 h-3.5" />
           {temFoto ? 'Mais uma foto desta vista' : 'Fotografar vista (substitui o croqui)'}
-          <span className="text-slate-400">
+          <span className="text-slate-600">
             ({fotos.length}/{maxFotos})
           </span>
         </Button>
@@ -392,7 +394,9 @@ export default function MarcadorAvarias({
             <button
               type="button"
               onClick={() => onRemoverFoto(i)}
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center"
+              data-compacto
+              aria-label="Remover foto"
+              className="absolute -top-2.5 -right-2.5 w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center ring-2 ring-white"
               title="Remover foto"
             >
               <X className="w-3 h-3" />
@@ -408,7 +412,7 @@ export default function MarcadorAvarias({
             <p className="font-bold text-slate-900">
               {pendente.regiao ? pendente.regiao.nome : 'Ponto fora das regiões mapeadas'}
             </p>
-            <p className="text-xs text-slate-500">{vista?.nome}</p>
+            <p className="text-xs text-slate-600">{vista?.nome}</p>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -479,14 +483,14 @@ export default function MarcadorAvarias({
                 className="flex items-center gap-2.5 text-sm bg-slate-50 rounded-lg px-3 py-2"
               >
                 <span
-                  className={`w-6 h-6 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 ${COR_PINO[m.severidade]}`}
+                  className={`w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0 ${COR_PINO[m.severidade]}`}
                 >
                   {i + 1}
                 </span>
                 <span className="flex-1 min-w-0">
                   <b className="text-slate-900">{m.regiao}</b>
                   <span className="text-slate-600"> — {m.tipo}</span>
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-xs text-slate-600">
                     {nomeVista}
                     {m.foto_index !== undefined
                       ? ' · sobre a foto'
@@ -499,7 +503,7 @@ export default function MarcadorAvarias({
                 <button
                   type="button"
                   onClick={() => remover(m.id)}
-                  className="text-slate-400 hover:text-red-600 p-1 shrink-0"
+                  className="text-slate-600 hover:text-red-600 p-1 shrink-0"
                   title="Remover avaria"
                 >
                   <Trash2 className="w-4 h-4" />
