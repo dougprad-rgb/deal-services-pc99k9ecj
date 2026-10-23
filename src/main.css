@@ -37,7 +37,7 @@
     --secondary-foreground: 0 0% 100%;
 
     --muted: 214 20% 93%;
-    --muted-foreground: 215 15% 49%; /* #6B7A8F */
+    --muted-foreground: 215 19% 35%; /* #48566a: contraste AA sobre branco e sobre o fundo */
 
     --accent: 214 25% 94%;
     --accent-foreground: 215 28% 15%;
@@ -290,5 +290,43 @@
 
   .animate-spotlight {
     animation: spotlight 2s ease forwards;
+  }
+}
+
+/* ------------------------------------------------------------------ acessibilidade
+   Design universal: foco sempre visível, alvos de toque grandes em telas de toque,
+   caixas de marcação maiores e respeito a quem pede menos movimento. */
+@layer base {
+  :focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+
+  /* Dedo (celular/tablet): botões com pelo menos 44px de altura (WCAG 2.5.5). */
+  @media (pointer: coarse) {
+    button:not([data-compacto]),
+    [role='button']:not([data-compacto]),
+    select {
+      min-height: 44px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

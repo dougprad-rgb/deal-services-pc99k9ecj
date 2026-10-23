@@ -205,7 +205,7 @@ export default function Empresas() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Empresas</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Lojas do grupo. Cada uma tem a sua integração e o seu modelo de checklist no DMS.
           </p>
         </div>
@@ -216,7 +216,7 @@ export default function Empresas() {
       </div>
 
       <div className="relative max-w-md">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
         <Input
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
@@ -226,11 +226,11 @@ export default function Empresas() {
       </div>
 
       {carregando ? (
-        <p className="text-sm text-slate-500">Carregando lojas...</p>
+        <p className="text-sm text-slate-600">Carregando lojas...</p>
       ) : filtradas.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
           <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             {busca ? 'Nenhuma loja encontrada.' : 'Nenhuma loja cadastrada ainda.'}
           </p>
         </div>
@@ -252,12 +252,12 @@ export default function Empresas() {
                     <div className="flex items-center gap-2">
                       <h2 className="font-bold text-slate-900 truncate">{empresa.nome}</h2>
                       {ativa && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#2563EB]">
+                        <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
                           em uso
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    <p className="text-xs text-slate-600 mt-0.5 truncate">
                       /{empresa.slug}
                       {empresa.codigo_dms ? ` · DMS ${empresa.codigo_dms}` : ''}
                       {empresa.marca ? ` · ${empresa.marca}` : ''}
@@ -276,7 +276,7 @@ export default function Empresas() {
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
                       Modelo de checklist no DMS
                     </span>
                     {temModelo ? (
@@ -289,14 +289,14 @@ export default function Empresas() {
                   <p className="text-sm font-bold text-slate-900">
                     {empresa.modelo_checklist_dms || 'não lido'}
                     {empresa.modelo_vistoria_dms && (
-                      <span className="ml-2 text-xs font-medium text-slate-500">
+                      <span className="ml-2 text-xs font-medium text-slate-600">
                         vistoria {empresa.modelo_vistoria_dms}
                       </span>
                     )}
                   </p>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-xs text-slate-600">
                       {empresa.modelo_sincronizado_em
                         ? `lido em ${new Date(empresa.modelo_sincronizado_em).toLocaleString('pt-BR')}`
                         : 'nunca sincronizado'}
@@ -356,7 +356,7 @@ export default function Empresas() {
                     value={form.slug}
                     onChange={(e) => setForm({ ...form, slug: gerarSlug(e.target.value) })}
                   />
-                  <p className="text-[11px] text-slate-400">usado na URL pública de aprovação</p>
+                  <p className="text-xs text-slate-600">usado na URL pública de aprovação</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="codigo_dms">Código no DMS</Label>
@@ -366,7 +366,7 @@ export default function Empresas() {
                     onChange={(e) => setForm({ ...form, codigo_dms: e.target.value })}
                     placeholder="1"
                   />
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-600">
                     código da empresa no Dealernet, usado em toda a integração
                   </p>
                 </div>
@@ -386,7 +386,7 @@ export default function Empresas() {
                     <option key={m} value={m} />
                   ))}
                 </datalist>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-600">
                   montadora da loja: o checklist, os modelos e o croqui partem dela quando o veículo
                   não traz a marca
                 </p>

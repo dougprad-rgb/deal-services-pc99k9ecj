@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   dealernetService,
   type ItensOrcamentoWF,
+  type EvidenciaItem,
   type OrcamentoAgendamento,
 } from '@/services/dealernet'
 import { formatCurrency } from '@/lib/formatters'
@@ -24,6 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { Loader2, Mail, MessageCircle, Printer, Smartphone } from 'lucide-react'
 import { assinaturaService, type ItemAssinatura } from '@/services/assinaturas'
+import { fotoService, useTokenArquivos } from '@/services/fotos'
 import { dataBr, escapar } from '@/lib/documentoImpressao'
 import PainelAssinatura from '@/components/PainelAssinatura'
 import { toast } from 'sonner'
@@ -42,6 +44,8 @@ interface Props {
   onEnviado: (orcamentos: OrcamentoAgendamento[]) => void
   /** Pedido de assinatura criado (a tela do agendamento atualiza a situação). */
   onAssinaturaCriada?: () => void
+  /** Orçamento complementar: foto(s) e motivo de cada item, mostrados ao cliente. */
+  evidencias?: EvidenciaItem[]
 }
 
 interface Linha {
@@ -67,7 +71,9 @@ export default function PreviaOrcamento({
   telefonePadrao,
   onEnviado,
   onAssinaturaCriada,
+  evidencias = [],
 }: Props) {
+  const tokenArquivos = useTokenArquivos()
   const [dados, setDados] = useState<ItensOrcamentoWF | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
@@ -146,7 +152,26 @@ export default function PreviaOrcamento({
     s === 'AUT' ? 'Autorizado' : s === 'CAN' ? 'Não autorizado' : 'Pendente'
 
   /** Folha do orçamento (impressão e e-mail enviado pelo sistema). */
-  const montarHtml = (paraImprimir: boolean) => {
+  const montarHtml = (paraImprimir: boolean, fotos: Record<string, string> = {}) => {
+    // Complementar: por que cada item é necessário (motivo e fotos).
+    const secaoEvidencias = evidencias.length
+      ? `<div data-evidencias style="margin-top:18px"><h2 style="font-size:14px;margin:0 0 6px">Por que estes itens são necessários</h2>${evidencias
+          .map(
+            (
+              ev,
+            ) => `<div style="border:1px solid #ddd;border-radius:6px;padding:8px;margin-bottom:8px;page-break-inside:avoid">
+              <b>${escapar(ev.referencia)}</b> ${escapar(ev.descricao)}
+              ${ev.motivo ? `<div style="margin:4px 0">${escapar(ev.motivo)}</div>` : ''}
+              <div>${ev.fotos
+                .map((f) =>
+                  fotos[f]
+                    ? `<img src="${fotos[f]}" alt="Foto do item ${escapar(ev.referencia)}" style="max-width:240px;max-height:180px;margin:4px 6px 0 0;border:1px solid #ccc;border-radius:4px">`
+                    : '',
+                )
+                .join('')}</div></div>`,
+          )
+          .join('')}</div>`
+      : ''
     const linhasHtml = linhas
       .map(
         (l) => `<tr class="${l.status === 'CAN' ? 'can' : ''} ${l.tipo === 'Peça' ? 'peca' : ''}">
@@ -190,6 +215,7 @@ export default function PreviaOrcamento({
       <div class="totais"><div><span>Mão de obra</span><span>${escapar(formatCurrency(maoDeObra))}</span></div>
       <div><span>Peças</span><span>${escapar(formatCurrency(pecas))}</span></div>
       <div class="t"><span>Total</span><span>${escapar(formatCurrency(total))}</span></div></div>
+      ${secaoEvidencias}
       ${cab?.observacao ? `<div class="obs"><b>Observação:</b> ${escapar(cab.observacao)}</div>` : ''}
       <div class="obs">Valores sujeitos a alteração após a validade do orçamento.</div>
       <div class="ass"><div>${escapar(nomeLoja)}</div><div>Cliente</div></div>
@@ -198,9 +224,40 @@ export default function PreviaOrcamento({
     return html
   }
 
+  /** Endereço de cada foto com o token do usuário (impressão, na hora). */
+  const fotosComToken = () =>
+    Object.fromEntries(
+      evidencias.flatMap((ev) => ev.fotos.map((f) => [f, fotoService.url(f, tokenArquivos)])),
+    )
+
+  /**
+   * Fotos embutidas no documento (data URL, até 900px): o documento assinado e o e-mail
+   * levam as fotos dentro dele — o cliente vê sem login e o hash da assinatura cobre as fotos.
+   */
+  const fotosEmbutidas = async (): Promise<Record<string, string>> => {
+    const saida: Record<string, string> = {}
+    for (const ev of evidencias) {
+      for (const f of ev.fotos) {
+        try {
+          const blob = await (await fetch(fotoService.url(f, tokenArquivos))).blob()
+          const img = await createImageBitmap(blob)
+          const escala = Math.min(1, 900 / Math.max(img.width, img.height))
+          const c = document.createElement('canvas')
+          c.width = Math.round(img.width * escala)
+          c.height = Math.round(img.height * escala)
+          c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
+          saida[f] = c.toDataURL('image/jpeg', 0.78)
+        } catch {
+          // Foto que não carregou fica de fora (o restante do documento segue).
+        }
+      }
+    }
+    return saida
+  }
+
   const imprimir = () => {
     if (!dados) return
-    const html = montarHtml(true)
+    const html = montarHtml(true, fotosComToken())
     const janela = window.open('', '_blank', 'width=900,height=700')
     if (!janela) {
       toast.error('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.')
@@ -231,7 +288,11 @@ export default function PreviaOrcamento({
         orcamentoCodigo,
         clienteCodigo,
         canal === 'email'
-          ? { canal, email: email.trim(), html: dados ? montarHtml(false) : undefined }
+          ? {
+              canal,
+              email: email.trim(),
+              html: dados ? montarHtml(false, await fotosEmbutidas()) : undefined,
+            }
           : { canal, telefone },
       )
       if (r.orcamentos?.length) onEnviado(r.orcamentos)
@@ -295,7 +356,7 @@ export default function PreviaOrcamento({
       modo,
       referencia: orcamentoCodigo,
       agendamento_codigo: agendamentoCodigo,
-      documento_html: montarHtml(false),
+      documento_html: montarHtml(false, await fotosEmbutidas()),
       itens,
       signatario: {
         nome: cab?.cliente_nome || '',
@@ -323,7 +384,7 @@ export default function PreviaOrcamento({
         </DialogHeader>
 
         {carregando ? (
-          <p className="text-sm text-slate-500 flex items-center gap-2 py-6">
+          <p className="text-sm text-slate-600 flex items-center gap-2 py-6">
             <Loader2 className="w-4 h-4 animate-spin" />
             Lendo o orçamento no Dealernet...
           </p>
@@ -352,7 +413,7 @@ export default function PreviaOrcamento({
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <tr className="text-left text-slate-600 border-b border-slate-200">
                     <th className="py-1.5 pr-2">Referência</th>
                     <th className="py-1.5 pr-2">Descrição</th>
                     <th className="py-1.5 pr-2 text-right">Qtde</th>
@@ -366,7 +427,7 @@ export default function PreviaOrcamento({
                     <tr
                       key={i}
                       className={`border-b border-slate-100 ${
-                        l.status === 'CAN' ? 'text-slate-400 line-through' : 'text-slate-700'
+                        l.status === 'CAN' ? 'text-slate-600 line-through' : 'text-slate-700'
                       }`}
                     >
                       <td
@@ -377,7 +438,7 @@ export default function PreviaOrcamento({
                       <td className="py-1.5 pr-2">
                         {l.descricao}
                         {temStatus && l.status !== 'PEN' && (
-                          <span className="ml-1 text-[10px] uppercase text-slate-500 no-underline">
+                          <span className="ml-1 text-xs uppercase text-slate-600 no-underline">
                             ({rotuloStatus(l.status)})
                           </span>
                         )}
@@ -462,6 +523,38 @@ export default function PreviaOrcamento({
             </Button>
           </div>
         </div>
+        {dados && evidencias.length > 0 && (
+          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <p className="text-sm font-bold text-slate-900">
+              Por que estes itens são necessários (vai para o cliente)
+            </p>
+            {evidencias.map((ev) => (
+              <div key={ev.referencia} className="rounded-lg bg-white p-2 text-sm">
+                <p className="text-slate-900">
+                  <b className="font-mono">{ev.referencia}</b> {ev.descricao}
+                </p>
+                {ev.motivo && <p className="text-slate-700">{ev.motivo}</p>}
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {ev.fotos.map((f) => (
+                    <a
+                      key={f}
+                      href={fotoService.url(f, tokenArquivos)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <img
+                        src={fotoService.url(f, tokenArquivos, true)}
+                        alt={`Foto do item ${ev.referencia}`}
+                        className="h-20 w-20 rounded-lg border border-slate-200 object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {dados && (
           <PainelAssinatura
             criar={criarAssinatura}

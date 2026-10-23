@@ -110,7 +110,7 @@ export default function PainelAssinatura({
               <FileSignature className="w-3.5 h-3.5" /> Link de assinatura
             </p>
             <p className="font-mono break-all text-slate-700">{link}</p>
-            <p className="text-slate-500">
+            <p className="text-slate-600">
               O cliente pode ler o QR Code com o celular dele para assinar aqui na loja.
             </p>
             <div className="flex flex-wrap gap-2">

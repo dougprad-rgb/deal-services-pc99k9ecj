@@ -193,7 +193,7 @@ export default function PreviaOS({
         </DialogHeader>
 
         {carregando ? (
-          <p className="text-sm text-slate-500 flex items-center gap-2 py-6">
+          <p className="text-sm text-slate-600 flex items-center gap-2 py-6">
             <Loader2 className="w-4 h-4 animate-spin" /> Lendo a O.S. no Dealernet...
           </p>
         ) : erro ? (
@@ -249,7 +249,7 @@ export default function PreviaOS({
                   ))}
                 </ul>
               ) : (
-                <p className="text-slate-500">Nenhuma avaria registrada no checklist de entrada.</p>
+                <p className="text-slate-600">Nenhuma avaria registrada no checklist de entrada.</p>
               )}
             </div>
           </div>

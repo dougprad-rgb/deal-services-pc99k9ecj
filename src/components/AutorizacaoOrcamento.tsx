@@ -175,7 +175,7 @@ export default function AutorizacaoOrcamento({
         <button
           type="button"
           onClick={() => marcar(chave, true)}
-          className={`px-2 py-1 rounded-md text-[11px] font-bold border ${
+          className={`px-2 py-1 rounded-md text-xs font-bold border ${
             d === true
               ? 'bg-emerald-600 text-white border-emerald-600'
               : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50'
@@ -186,7 +186,7 @@ export default function AutorizacaoOrcamento({
         <button
           type="button"
           onClick={() => marcar(chave, false)}
-          className={`px-2 py-1 rounded-md text-[11px] font-bold border ${
+          className={`px-2 py-1 rounded-md text-xs font-bold border ${
             d === false
               ? 'bg-rose-600 text-white border-rose-600'
               : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50'
@@ -200,7 +200,7 @@ export default function AutorizacaoOrcamento({
 
   const Situacao = ({ status }: { status: StatusAutorizacao }) => (
     <span
-      className={`text-[10px] font-semibold uppercase tracking-wide ${
+      className={`text-xs font-semibold uppercase tracking-wide ${
         status === 'AUT'
           ? 'text-emerald-700'
           : status === 'CAN'
@@ -219,7 +219,7 @@ export default function AutorizacaoOrcamento({
           <p className="text-sm font-bold text-slate-900">
             Autorização do cliente · orçamento {orcamentoCodigo}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Na abertura da O.S. o orçamento é convertido e só entram os itens autorizados.
           </p>
         </div>
@@ -244,7 +244,7 @@ export default function AutorizacaoOrcamento({
       )}
 
       {carregando && !itens ? (
-        <p className="text-xs text-slate-500 flex items-center gap-1.5">
+        <p className="text-xs text-slate-600 flex items-center gap-1.5">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           Lendo o orçamento no Dealernet...
         </p>
@@ -260,7 +260,7 @@ export default function AutorizacaoOrcamento({
                     <p className="text-xs font-bold text-slate-800 truncate">
                       <span className="font-mono">{s.referencia}</span> · {s.descricao}
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {formatCurrency(s.valor * (s.quantidade || 1))} ·{' '}
                       <Situacao status={s.status} />
                     </p>
@@ -277,7 +277,7 @@ export default function AutorizacaoOrcamento({
                         <span className="font-mono">{p.referencia}</span> · {p.descricao} ×{' '}
                         {p.quantidade}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-slate-600">
                         {formatCurrency(p.valor * (p.quantidade || 1))} ·{' '}
                         <Situacao status={p.status} />
                       </p>

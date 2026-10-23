@@ -163,7 +163,7 @@ export default function ChecklistMarcaPage() {
           <ListChecks className="w-6 h-6 text-[#2563EB]" />
           Checklist por marca
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-600 mt-1">
           Escolha quais itens do walkaround do Dealernet entram no checklist de cada marca. A
           Recepção usa o da marca da loja{marcaLoja ? ` (${marcaLoja})` : ''}; marca sem
           configuração mostra todos os itens.
@@ -219,7 +219,7 @@ export default function ChecklistMarcaPage() {
           </Button>
         </div>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-600">
           {chave
             ? atual
               ? `${chave}: ${selecionados.size} de ${total} itens no checklist${atual.ativo ? '' : ' (configuração inativa: valem todos)'}.`
@@ -249,7 +249,7 @@ export default function ChecklistMarcaPage() {
       </div>
 
       {carregandoItens && !grupos.length ? (
-        <p className="text-sm text-slate-500 flex items-center gap-2">
+        <p className="text-sm text-slate-600 flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" />
           Lendo o walkaround do Dealernet...
         </p>
@@ -265,7 +265,7 @@ export default function ChecklistMarcaPage() {
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-bold text-slate-900">
                     {g.nome}{' '}
-                    <span className="text-xs font-medium text-slate-400">
+                    <span className="text-xs font-medium text-slate-600">
                       {marcados}/{g.itens.length}
                     </span>
                   </p>
@@ -295,7 +295,7 @@ export default function ChecklistMarcaPage() {
                         <span>
                           {i.descricao}
                           {i.critico && (
-                            <span className="ml-1 text-[10px] font-bold text-rose-600">
+                            <span className="ml-1 text-xs font-bold text-rose-600">
                               CRÍTICO
                             </span>
                           )}

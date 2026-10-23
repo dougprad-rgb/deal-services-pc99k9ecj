@@ -60,7 +60,7 @@ function QuadroAssinatura({ onMudar }: { onMudar: (png: string) => void }) {
     <div className="space-y-1.5">
       <canvas
         ref={tela}
-        className="w-full h-40 rounded-xl border-2 border-dashed border-slate-300 bg-white touch-none"
+        className="w-full h-56 sm:h-48 rounded-xl border-2 border-dashed border-slate-400 bg-white touch-none"
         onPointerDown={(ev) => {
           ev.currentTarget.setPointerCapture(ev.pointerId)
           desenhando.current = true
@@ -84,7 +84,7 @@ function QuadroAssinatura({ onMudar }: { onMudar: (png: string) => void }) {
         }}
         aria-label="Área para assinar"
       />
-      <div className="flex justify-between text-xs text-slate-500">
+      <div className="flex justify-between text-xs text-slate-600">
         <span>Assine com o dedo ou o mouse</span>
         <button
           type="button"
@@ -96,6 +96,21 @@ function QuadroAssinatura({ onMudar }: { onMudar: (png: string) => void }) {
       </div>
     </div>
   )
+}
+
+/** 12345678901 -> 123.456.789-01; 12345678000190 -> 12.345.678/0001-90. */
+function mascararDocumento(valor: string) {
+  const d = valor.replace(/\D/g, '').slice(0, 14)
+  if (d.length <= 11)
+    return d
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+  return d
+    .replace(/(\d{2})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1/$2')
+    .replace(/(\d{4})(\d{1,2})$/, '$1-$2')
 }
 
 function Tela({ children }: { children: React.ReactNode }) {
@@ -163,6 +178,14 @@ export default function AssinarDocumento() {
       return novo
     })
 
+  // O que falta para liberar o botão Assinar, dito em palavras.
+  const faltando = [
+    !nome.trim() || !nome.trim().includes(' ') ? 'nome completo' : '',
+    documento.replace(/\D/g, '').length < 11 ? 'CPF ou CNPJ' : '',
+    !imagem ? 'desenhar a assinatura' : '',
+    !aceite ? 'marcar que leu e concorda' : '',
+  ].filter(Boolean)
+
   const assinar = async () => {
     setErro('')
     setEnviando(true)
@@ -202,7 +225,7 @@ export default function AssinarDocumento() {
   if (!doc && !erro)
     return (
       <Tela>
-        <p className="text-sm text-slate-500 flex items-center gap-2">
+        <p className="text-sm text-slate-600 flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Carregando o documento...
         </p>
       </Tela>
@@ -235,7 +258,7 @@ export default function AssinarDocumento() {
           {encerrado === 'assinado' ? (
             <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
           ) : (
-            <XCircle className="w-10 h-10 text-slate-400 mx-auto" />
+            <XCircle className="w-10 h-10 text-slate-600 mx-auto" />
           )}
           <p className="font-bold text-slate-900">
             {doc.loja} · {nomeDoc} {doc.referencia}
@@ -259,7 +282,7 @@ export default function AssinarDocumento() {
           <p className="font-extrabold text-slate-900">
             {doc.loja} · {nomeDoc} {doc.referencia}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Válido para assinatura até{' '}
             {doc.expira_em ? new Date(doc.expira_em).toLocaleDateString('pt-BR') : '—'}
           </p>
@@ -278,6 +301,12 @@ export default function AssinarDocumento() {
       {grupos.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
           <p className="text-sm font-bold text-slate-900">Itens que você autoriza</p>
+          {doc.documento_html.includes('data-evidencias') && (
+            <p className="rounded-lg bg-amber-50 p-2 text-sm text-slate-800">
+              Veja no documento acima as <b>fotos</b> que mostram por que cada item é necessário.
+              Desmarque o que você não autoriza.
+            </p>
+          )}
           {grupos.map(({ servico, pecas }) => (
             <div key={servico.chave} className="space-y-1">
               <label className="flex items-start gap-2 text-sm text-slate-800">
@@ -314,40 +343,65 @@ export default function AssinarDocumento() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 text-base">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="nome">Nome completo</Label>
-            <Input id="nome" value={nome} onChange={(e) => setNome(e.target.value)} />
+            <Label htmlFor="nome" className="text-base">
+              Nome completo
+            </Label>
+            <Input
+              id="nome"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              autoComplete="name"
+              className="h-12 text-base"
+            />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="doc">CPF ou CNPJ</Label>
+            <Label htmlFor="doc" className="text-base">
+              CPF ou CNPJ
+            </Label>
             <Input
               id="doc"
               inputMode="numeric"
               value={documento}
-              onChange={(e) => setDocumento(e.target.value)}
+              onChange={(e) => setDocumento(mascararDocumento(e.target.value))}
               placeholder={
-                doc.signatario_documento_final ? `final ${doc.signatario_documento_final}` : ''
+                doc.signatario_documento_final
+                  ? `termina em ${doc.signatario_documento_final}`
+                  : '000.000.000-00'
               }
+              className="h-12 text-base"
             />
           </div>
         </div>
         <QuadroAssinatura onMudar={setImagem} />
-        <label className="flex items-start gap-2 text-xs text-slate-600">
+        <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
           <input
             type="checkbox"
-            className="mt-0.5"
+            className="mt-1 shrink-0"
             checked={aceite}
             onChange={(e) => setAceite(e.target.checked)}
           />
           <span>{doc.aceite_texto}</span>
         </label>
-        {erro && <p className="text-sm text-rose-700">{erro}</p>}
+        {erro && (
+          <p
+            role="alert"
+            className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-base text-rose-800"
+          >
+            {erro}
+          </p>
+        )}
+        {faltando.length > 0 && (
+          <p className="text-sm text-slate-700">
+            <b>Para assinar, falta:</b> {faltando.join(', ')}.
+          </p>
+        )}
         <Button
           onClick={assinar}
-          disabled={enviando || !aceite || !imagem || !nome.trim() || !documento.trim()}
-          className="w-full h-11 bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-bold gap-2"
+          disabled={enviando || faltando.length > 0}
+          className="w-full h-14 text-lg bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-bold gap-2"
         >
           {enviando ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -360,7 +414,7 @@ export default function AssinarDocumento() {
           <button
             type="button"
             onClick={() => setRecusando(true)}
-            className="w-full text-center text-xs text-slate-500 underline"
+            className="w-full py-3 text-center text-base text-slate-700 underline"
           >
             {doc.tipo === 'os'
               ? 'Não autorizo esta ordem de serviço'
@@ -379,9 +433,10 @@ export default function AssinarDocumento() {
             </Button>
           </div>
         )}
-        <p className="text-[10px] text-slate-400 break-all">
-          Identificador do documento (SHA-256): {doc.documento_hash}
-        </p>
+        <details className="text-xs text-slate-600">
+          <summary className="cursor-pointer py-2">Detalhes técnicos</summary>
+          <p className="break-all">Identificador do documento (SHA-256): {doc.documento_hash}</p>
+        </details>
       </div>
     </Tela>
   )

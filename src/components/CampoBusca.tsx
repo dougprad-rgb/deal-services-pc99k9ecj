@@ -101,12 +101,12 @@ export default function CampoBusca({
           className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
         >
           {carregando && opcoes.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-slate-500 flex items-center gap-1.5">
+            <p className="px-3 py-2 text-xs text-slate-600 flex items-center gap-1.5">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               Buscando...
             </p>
           ) : opcoes.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-slate-500">{vazio ?? 'Nada encontrado.'}</p>
+            <p className="px-3 py-2 text-xs text-slate-600">{vazio ?? 'Nada encontrado.'}</p>
           ) : (
             opcoes.map((o, i) => (
               <button

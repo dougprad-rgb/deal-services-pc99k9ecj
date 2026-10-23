@@ -27,7 +27,7 @@ import { toast } from 'sonner'
 import MarcadorAvarias from '@/components/MarcadorAvarias'
 import DesenhoDealernet from '@/components/DesenhoDealernet'
 import { BotaoFoto, MiniaturasFotos } from '@/components/FotosChecklist'
-import { fotoService } from '@/services/fotos'
+import { ehVideo, fotoService } from '@/services/fotos'
 import { checklistModeloService } from '@/services/checklistModelo'
 import {
   croquiService,
@@ -461,6 +461,168 @@ export const Recepcao: React.FC = () => {
 
   // Fotos gerais do veículo (frente, laterais, painel, km...), fora dos itens do checklist.
   const [fotosVeiculo, setFotosVeiculo] = useState<Array<{ foto: string; em: string }>>([])
+
+  // ------------------------------------------------------------------ rascunho automático
+  // O checklist em andamento fica gravado no aparelho a cada alteração: recarregar a página,
+  // fechar a aba ou acabar a bateria não perde o trabalho. Some quando é salvo.
+  const chaveRascunho = empresaAtiva
+    ? `rascunho-checklist:${empresaAtiva.id}:${agendamentoDaAgenda || 'avulso'}`
+    : ''
+  const temTrabalho =
+    fotosVeiculo.length > 0 ||
+    checklist.some(
+      (i) =>
+        i.status !== 'nao_verificado' ||
+        (i.marcacoes || []).length > 0 ||
+        (i.fotos || []).length > 0 ||
+        (i.videos || []).length > 0,
+    )
+  const [rascunhoPendente, setRascunhoPendente] = useState<{ em: string } | null>(null)
+  const rascunhoDecidido = useRef(false)
+
+  useEffect(() => {
+    rascunhoDecidido.current = false
+    setRascunhoPendente(null)
+    if (!chaveRascunho) return
+    try {
+      const r = JSON.parse(localStorage.getItem(chaveRascunho) || 'null')
+      if (r?.em && Date.now() - new Date(r.em).getTime() < 3 * 86400000) {
+        setRascunhoPendente({ em: r.em })
+        return
+      }
+    } catch {
+      // armazenamento indisponível (aba privada): segue sem rascunho
+    }
+    rascunhoDecidido.current = true
+  }, [chaveRascunho])
+
+  // Começou a trabalhar sem responder ao aviso: o trabalho novo passa a ser o rascunho.
+  useEffect(() => {
+    if (temTrabalho && rascunhoPendente) {
+      rascunhoDecidido.current = true
+      setRascunhoPendente(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [temTrabalho])
+
+  // Gravação pendente (a última alteração), feita também ao sair da tela.
+  const gravacaoPendente = useRef<(() => void) | null>(null)
+  useEffect(() => () => gravacaoPendente.current?.(), [])
+
+  useEffect(() => {
+    if (!chaveRascunho || !rascunhoDecidido.current || !temTrabalho) return
+    const gravar = () => {
+      gravacaoPendente.current = null
+      const dados = {
+        em: new Date().toISOString(),
+        placa,
+        marca,
+        modelo,
+        ano,
+        cor,
+        km,
+        clienteNome,
+        clienteTelefone,
+        clienteEmail,
+        consultorNome,
+        agendamentoId,
+        walkaroundDealernet,
+        checklist,
+        fotosVeiculo,
+      }
+      try {
+        localStorage.setItem(chaveRascunho, JSON.stringify(dados))
+      } catch {
+        // Sem espaço (fotos em base64, tiradas sem internet): guarda o resto sem elas.
+        try {
+          const semBase64 = (f: string) => !f.startsWith('data:')
+          localStorage.setItem(
+            chaveRascunho,
+            JSON.stringify({
+              ...dados,
+              checklist: checklist.map((i) => ({ ...i, fotos: (i.fotos || []).filter(semBase64) })),
+              fotosVeiculo: fotosVeiculo.filter((f) => semBase64(f.foto)),
+            }),
+          )
+        } catch {
+          // armazenamento indisponível
+        }
+      }
+    }
+    gravacaoPendente.current = gravar
+    const timer = setTimeout(gravar, 800)
+    return () => clearTimeout(timer)
+  }, [
+    chaveRascunho,
+    temTrabalho,
+    placa,
+    marca,
+    modelo,
+    ano,
+    cor,
+    km,
+    clienteNome,
+    clienteTelefone,
+    clienteEmail,
+    consultorNome,
+    agendamentoId,
+    walkaroundDealernet,
+    checklist,
+    fotosVeiculo,
+  ])
+
+  // Aviso do navegador ao sair com o checklist ainda não salvo.
+  useEffect(() => {
+    if (!temTrabalho) return
+    const avisar = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault()
+      ev.returnValue = ''
+    }
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [temTrabalho])
+
+  const retomarRascunho = () => {
+    try {
+      const r = JSON.parse(localStorage.getItem(chaveRascunho) || 'null')
+      if (r) {
+        setPlaca(r.placa || '')
+        setMarca(r.marca || '')
+        setModelo(r.modelo || '')
+        setAno(r.ano || '')
+        setCor(r.cor || '')
+        setKm(r.km || '')
+        setClienteNome(r.clienteNome || '')
+        setClienteTelefone(r.clienteTelefone || '')
+        setClienteEmail(r.clienteEmail || '')
+        if (r.consultorNome) setConsultorNome(r.consultorNome)
+        if (r.agendamentoId) setAgendamentoId(r.agendamentoId)
+        if (r.walkaroundDealernet) setWalkaroundDealernet(true)
+        if (Array.isArray(r.checklist)) setChecklist(r.checklist)
+        if (Array.isArray(r.fotosVeiculo)) setFotosVeiculo(r.fotosVeiculo)
+        toast.success('Checklist retomado de onde parou.')
+      }
+    } catch {
+      toast.error('Não foi possível abrir o checklist guardado.')
+    }
+    rascunhoDecidido.current = true
+    setRascunhoPendente(null)
+  }
+
+  const limparRascunho = () => {
+    gravacaoPendente.current = null
+    try {
+      if (chaveRascunho) localStorage.removeItem(chaveRascunho)
+    } catch {
+      // armazenamento indisponível
+    }
+  }
+
+  const descartarRascunho = () => {
+    limparRascunho()
+    rascunhoDecidido.current = true
+    setRascunhoPendente(null)
+  }
   const adicionarFotosVeiculo = async (arquivos: File[]) => {
     const espaco = 20 - fotosVeiculo.length
     if (espaco <= 0) {
@@ -482,6 +644,54 @@ export const Recepcao: React.FC = () => {
   /** Fotos no item, qualquer que seja a resposta (não só avaria). */
   const adicionarFotosItem = async (index: number, arquivos: File[]) => {
     for (const arquivo of arquivos) await handleAddFotoAvaria(index, arquivo, '')
+  }
+
+  // Vídeos: enviados como arquivo (sem compressão, até 30 MB), dois por item.
+  const enviarVideos = async (arquivos: File[], origem: 'item' | 'veiculo', espaco: number) => {
+    const refs: string[] = []
+    for (const arquivo of arquivos.slice(0, Math.max(0, espaco))) {
+      const id = toast.loading('Enviando o vídeo...')
+      try {
+        refs.push(
+          await fotoService.salvarVideo(arquivo, { empresaId: empresaAtiva?.id, origem, placa }),
+        )
+        toast.success('Vídeo anexado.', { id })
+      } catch (err) {
+        toast.error('O vídeo não foi anexado', {
+          id,
+          description: (err as Error).message || 'Tente de novo.',
+        })
+      }
+    }
+    if (arquivos.length > espaco) toast.warning('Limite de vídeos atingido.')
+    return refs
+  }
+
+  const adicionarVideosItem = async (index: number, arquivos: File[]) => {
+    const atuais = (checklistRef.current[index]?.videos || []).length
+    const refs = await enviarVideos(arquivos, 'item', 2 - atuais)
+    if (!refs.length) return
+    setChecklist((prev) =>
+      prev.map((it, k) => (k === index ? { ...it, videos: [...(it.videos || []), ...refs] } : it)),
+    )
+  }
+
+  const removerVideoItem = (index: number, v: number) => {
+    const anterior = checklist
+    setChecklist((prev) =>
+      prev.map((it, k) =>
+        k === index ? { ...it, videos: (it.videos || []).filter((_, j) => j !== v) } : it,
+      ),
+    )
+    avisoDesfazer('Vídeo removido.', () => setChecklist(anterior))
+  }
+
+  const adicionarVideosVeiculo = async (arquivos: File[]) => {
+    const videos = fotosVeiculo.filter((f) => ehVideo(f.foto)).length
+    const refs = await enviarVideos(arquivos, 'veiculo', 5 - videos)
+    if (!refs.length) return
+    const em = new Date().toISOString()
+    setFotosVeiculo((atual) => [...atual, ...refs.map((foto) => ({ foto, em }))])
   }
 
   /** Marcas feitas sobre a foto desta avaria. */
@@ -526,8 +736,22 @@ export const Recepcao: React.FC = () => {
    * Marca no mapa geral: a peça tocada decide o item do checklist, que passa a "avaria"
    * com a descrição preenchida. Remover a marca no mapa tira do item.
    */
+  /**
+   * Remoções (marca de avaria, foto) não são definitivas: o aviso traz "Desfazer", que
+   * devolve o checklist como estava. Um toque errado não apaga a prova do veículo.
+   */
+  const avisoDesfazer = (mensagem: string, restaurar: () => void) =>
+    toast(mensagem, {
+      duration: 8000,
+      action: { label: 'Desfazer', onClick: restaurar },
+    })
+
   const handleMapaAvarias = (novas: AvariaMarcada[]) => {
     const antes = new Set(marcasNoCroqui.map((m) => m.id))
+    if (novas.length < marcasNoCroqui.length) {
+      const anterior = checklist
+      avisoDesfazer('Marca de avaria removida.', () => setChecklist(anterior))
+    }
     const depois = new Set(novas.map((m) => m.id))
     const copia = checklist.map((i) => ({
       ...i,
@@ -561,6 +785,10 @@ export const Recepcao: React.FC = () => {
   }
 
   const handleMarcacoesChange = (index: number, marcacoes: AvariaMarcada[]) => {
+    if (marcacoes.length < (checklist[index]?.marcacoes || []).length) {
+      const anterior = checklist
+      avisoDesfazer('Marca removida da foto.', () => setChecklist(anterior))
+    }
     setChecklist((prev) => {
       const copy = [...prev]
       copy[index] = { ...copy[index], marcacoes }
@@ -569,6 +797,8 @@ export const Recepcao: React.FC = () => {
   }
 
   const handleRemoverFoto = (itemIndex: number, fotoIndex: number) => {
+    const anterior = checklist
+    avisoDesfazer('Foto removida.', () => setChecklist(anterior))
     setChecklist((prev) => {
       const copy = [...prev]
       const fotos = [...(copy[itemIndex].fotos || [])]
@@ -593,10 +823,10 @@ export const Recepcao: React.FC = () => {
 
   /** Volta para o agendamento (de onde o checklist foi aberto) para seguir o processo. */
   const voltar = () => {
-    const alterado = checklist.some(
-      (i) => i.status !== 'nao_verificado' || (i.marcacoes || []).length > 0,
-    )
-    if (alterado && !window.confirm('O checklist ainda não foi salvo. Voltar mesmo assim?')) return
+    // O checklist em andamento fica guardado no aparelho (rascunho): nada se perde.
+    if (temTrabalho) {
+      toast.info('Checklist guardado neste aparelho. Ao voltar, é só continuar de onde parou.')
+    }
     navigate(voltarPara && voltarPara.startsWith('/') ? voltarPara : '/agendamentos')
   }
 
@@ -728,6 +958,8 @@ export const Recepcao: React.FC = () => {
   }
 
   const resetForm = () => {
+    // Salvo (ou na fila offline): o rascunho do aparelho não é mais necessário.
+    limparRascunho()
     setFotosVeiculo([])
     setPlaca('')
     setMarca('')
@@ -752,7 +984,7 @@ export const Recepcao: React.FC = () => {
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight">
           Recepção do Veículo & Checklist
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-600 mt-1">
           Entrada ágil, verificação inteligente com registro de avarias e fotos.
         </p>
       </div>
@@ -760,6 +992,33 @@ export const Recepcao: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Coluna 1 & 2: Formulário e Checklist */}
         <div className="lg:col-span-2 space-y-6">
+          {rascunhoPendente && (
+            <div
+              role="alert"
+              className="rounded-2xl border-2 border-blue-300 bg-blue-50 p-4 space-y-3"
+            >
+              <p className="text-base font-bold text-slate-900">
+                Há um checklist em andamento neste aparelho
+              </p>
+              <p className="text-sm text-slate-700">
+                Guardado em {new Date(rascunhoPendente.em).toLocaleString('pt-BR')}. Quer continuar
+                de onde parou?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={retomarRascunho} className="h-11 px-5 text-base font-bold">
+                  Continuar de onde parei
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={descartarRascunho}
+                  className="h-11 px-5 text-base"
+                >
+                  Começar um novo
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Card: Dados do Veículo e Cliente */}
           <Card className="rounded-2xl border-[#E3E8EF] shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -768,7 +1027,7 @@ export const Recepcao: React.FC = () => {
                 Identificação do Veículo & Cliente
               </CardTitle>
               {consultorNome && (
-                <span className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold w-fit">
+                <span className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold w-fit">
                   Consultor (via agendamento): {consultorNome}
                 </span>
               )}
@@ -789,7 +1048,7 @@ export const Recepcao: React.FC = () => {
                       maxLength={8}
                       className="font-mono uppercase font-bold text-base tracking-wider border-slate-300 focus-visible:ring-[#2563EB]"
                     />
-                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                    <Search className="w-4 h-4 text-slate-600 absolute right-3 top-3 pointer-events-none" />
                   </div>
                 </div>
 
@@ -839,7 +1098,7 @@ export const Recepcao: React.FC = () => {
                     ))}
                   </datalist>
                   {croqui?.perfil && (
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {croqui.perfil.marca} {croqui.perfil.modelo} reconhecido
                     </p>
                   )}
@@ -891,7 +1150,7 @@ export const Recepcao: React.FC = () => {
               </div>
 
               <div className="border-t border-slate-100 pt-3">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">
+                <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2">
                   Dados do Cliente / Proprietário
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -947,7 +1206,7 @@ export const Recepcao: React.FC = () => {
                   <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                   Checklist de Inspeção Inteligente
                 </CardTitle>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-600 mt-0.5">
                   Assinale o estado de cada componente. Ao marcar avaria, informe o detalhe e tire
                   foto.
                 </p>
@@ -966,7 +1225,7 @@ export const Recepcao: React.FC = () => {
               <div className="rounded-xl border border-slate-200 p-3 space-y-2">
                 <div>
                   <p className="text-sm font-bold text-slate-900">Mapa de avarias do veículo</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Toque no desenho onde houver avaria. A peça é identificada pelo ponto tocado e o
                     item do checklist correspondente já fica marcado como avaria. Toque na marca
                     para removê-la.
@@ -986,19 +1245,27 @@ export const Recepcao: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-bold text-slate-900">Fotos do veículo</p>
-                    <p className="text-xs text-slate-500">
-                      Frente, laterais, traseira, painel, hodômetro... Cada item do checklist também
-                      tem o botão Foto, avariado ou não.
+                    <p className="text-xs text-slate-600">
+                      Frente, laterais, traseira, painel, hodômetro... Tire foto, escolha da galeria
+                      ou grave um vídeo. Cada item do checklist também tem o botão Foto, avariado ou
+                      não.
                     </p>
                   </div>
                   <BotaoFoto
                     onFotos={(arquivos) => void adicionarFotosVeiculo(arquivos)}
-                    rotulo={fotosVeiculo.length ? `Foto (${fotosVeiculo.length})` : 'Foto'}
+                    onVideos={(arquivos) => void adicionarVideosVeiculo(arquivos)}
+                    rotulo={
+                      fotosVeiculo.length ? `Foto/vídeo (${fotosVeiculo.length})` : 'Foto/vídeo'
+                    }
                   />
                 </div>
                 <MiniaturasFotos
                   fotos={fotosVeiculo.map((f) => f.foto)}
-                  onRemover={(i) => setFotosVeiculo((atual) => atual.filter((_, k) => k !== i))}
+                  onRemover={(i) => {
+                    const anterior = fotosVeiculo
+                    setFotosVeiculo((atual) => atual.filter((_, k) => k !== i))
+                    avisoDesfazer('Foto do veículo removida.', () => setFotosVeiculo(anterior))
+                  }}
                 />
               </div>
 
@@ -1006,10 +1273,10 @@ export const Recepcao: React.FC = () => {
               {walkaroundDealernet ? (
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
                   <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">
-                    Walkaround do Dealernet
+                    Vistoria de entrada do Dealernet
                   </span>
-                  <span className="text-slate-400">
-                    mesmos itens e respostas configurados no DMS
+                  <span className="text-slate-600">
+                    os mesmos itens e respostas usados no Dealernet
                   </span>
                 </div>
               ) : (
@@ -1018,7 +1285,7 @@ export const Recepcao: React.FC = () => {
                     <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">
                       {resolucao.modelo?.nome || 'Checklist padrão'}
                     </span>
-                    <span className="text-slate-400">definido por {resolucao.origem}</span>
+                    <span className="text-slate-600">definido por {resolucao.origem}</span>
                     {resolucao.pendencias.length > 0 && (
                       <span
                         className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200"
@@ -1047,11 +1314,11 @@ export const Recepcao: React.FC = () => {
                       className={`py-2 px-4 font-semibold text-xs sm:text-sm border-b-2 transition-all flex items-center gap-2 ${
                         isActive
                           ? 'border-[#2563EB] text-[#2563EB]'
-                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                          : 'border-transparent text-slate-600 hover:text-slate-800'
                       }`}
                     >
                       <span>{cat}</span>
-                      <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600">
+                      <span className="text-xs px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600">
                         {countInCat}
                       </span>
                       {avariasInCat > 0 && <span className="w-2 h-2 rounded-full bg-amber-500" />}
@@ -1082,7 +1349,7 @@ export const Recepcao: React.FC = () => {
                         <span className="min-w-0">
                           <span className="font-semibold text-sm text-slate-900">{item.item}</span>
                           {item.grupo && (
-                            <span className="block text-[11px] text-slate-400">
+                            <span className="block text-xs text-slate-600">
                               {item.grupo}
                               {item.critico ? ' · item crítico' : ''}
                             </span>
@@ -1100,7 +1367,8 @@ export const Recepcao: React.FC = () => {
                                   key={op.codigo}
                                   type="button"
                                   onClick={() => handleResposta(index, op.codigo)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                                  aria-pressed={marcada}
+                                  className={`flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-bold transition-all ${
                                     marcada
                                       ? op.avaria
                                         ? 'bg-amber-600 text-white shadow-sm'
@@ -1108,6 +1376,7 @@ export const Recepcao: React.FC = () => {
                                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                   }`}
                                 >
+                                  {marcada && <Check className="w-4 h-4" aria-hidden />}
                                   {op.rotulo}
                                 </button>
                               )
@@ -1122,10 +1391,12 @@ export const Recepcao: React.FC = () => {
                                   ),
                                 )
                               }}
-                              className="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-500 hover:bg-slate-200"
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200"
                               title="Limpar resposta"
+                              aria-label={`Limpar resposta de ${item.item}`}
                             >
-                              <HelpCircle className="w-3.5 h-3.5" />
+                              <HelpCircle className="w-3.5 h-3.5" aria-hidden />
+                              <span>Limpar</span>
                             </button>
                           </div>
                         ) : (
@@ -1162,19 +1433,22 @@ export const Recepcao: React.FC = () => {
                               className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                 item.status === 'nao_verificado'
                                   ? 'bg-slate-700 text-white shadow-sm'
-                                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               }`}
                               title="Não verificado"
+                              aria-label={`Marcar ${item.item} como não verificado`}
                             >
-                              <HelpCircle className="w-3.5 h-3.5" />
+                              <HelpCircle className="w-3.5 h-3.5" aria-hidden />
+                              <span className="sr-only sm:not-sr-only">Não verificado</span>
                             </button>
                           </div>
                         )}
                         <BotaoFoto
                           onFotos={(arquivos) => void adicionarFotosItem(index, arquivos)}
+                          onVideos={(arquivos) => void adicionarVideosItem(index, arquivos)}
                           rotulo={
-                            (item.fotos || []).length
-                              ? `Foto (${(item.fotos || []).length})`
+                            (item.fotos || []).length + (item.videos || []).length
+                              ? `Foto (${(item.fotos || []).length + (item.videos || []).length})`
                               : 'Foto'
                           }
                           className="shrink-0 self-start sm:self-auto"
@@ -1182,14 +1456,24 @@ export const Recepcao: React.FC = () => {
                       </div>
 
                       {/* Fotos do item fora de avaria (na avaria, ficam no marcador abaixo) */}
-                      {item.status !== 'avaria' && (item.fotos || []).length > 0 && (
-                        <div className="mt-3">
-                          <MiniaturasFotos
-                            fotos={item.fotos || []}
-                            onRemover={(fIdx) => handleRemoverFoto(index, fIdx)}
-                          />
-                        </div>
-                      )}
+                      {/* Fotos do item fora de avaria (na avaria, ficam no marcador abaixo) e
+                          vídeos (sempre aqui: não há marcação sobre vídeo). */}
+                      {(() => {
+                        const fotosAqui = item.status !== 'avaria' ? item.fotos || [] : []
+                        const lista = [...fotosAqui, ...(item.videos || [])]
+                        return lista.length > 0 ? (
+                          <div className="mt-3">
+                            <MiniaturasFotos
+                              fotos={lista}
+                              onRemover={(i) =>
+                                i < fotosAqui.length
+                                  ? handleRemoverFoto(index, i)
+                                  : removerVideoItem(index, i - fotosAqui.length)
+                              }
+                            />
+                          </div>
+                        ) : null
+                      })()}
 
                       {/* Sub-formulário caso seja Avaria */}
                       {item.status === 'avaria' && (
@@ -1261,18 +1545,18 @@ export const Recepcao: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-slate-500" />
+              <Clock className="w-4 h-4 text-slate-600" />
               Recepcionados Recentemente
             </h2>
           </div>
 
           <div className="space-y-3">
             {loadingHoje ? (
-              <div className="p-6 text-center text-xs text-slate-400 bg-white rounded-2xl border border-slate-200">
+              <div className="p-6 text-center text-xs text-slate-600 bg-white rounded-2xl border border-slate-200">
                 Carregando histórico...
               </div>
             ) : recepcionadosHoje.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200">
+              <div className="p-6 text-center text-xs text-slate-600 bg-white rounded-2xl border border-slate-200">
                 Nenhum veículo recepcionado nesta oficina ainda hoje.
               </div>
             ) : (
@@ -1293,15 +1577,15 @@ export const Recepcao: React.FC = () => {
                         <div className="font-bold text-slate-900 text-sm">
                           {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                         </div>
-                        <div className="text-xs text-slate-500">{cliente?.nome || 'Cliente'}</div>
+                        <div className="text-xs text-slate-600">{cliente?.nome || 'Cliente'}</div>
                       </div>
 
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 uppercase">
+                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700 uppercase">
                         {os.status.replace('_', ' ')}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-slate-400 pt-1 border-t border-slate-100">
+                    <div className="flex items-center justify-between text-xs text-slate-600 pt-1 border-t border-slate-100">
                       <span>
                         {new Date(os.created).toLocaleTimeString('pt-BR', {
                           hour: '2-digit',
