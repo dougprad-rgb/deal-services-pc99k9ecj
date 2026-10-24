@@ -24,8 +24,13 @@ routerAdd(
       empresaId = e.auth.getString('empresa_id') || ''
     }
 
-    if (empresaId && !require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    if (empresaId && !acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
+    }
+    // Grava parâmetros do DMS no cadastro da empresa: só o administrador dela.
+    if (empresaId && !acesso.pode(e.auth, empresaId, 'usuarios')) {
+      return acesso.semPermissao(e, 'usuarios')
     }
     if (!empresaId) {
       return e.json(400, { success: false, mensagem: 'Parâmetro empresa_id é obrigatório.' })

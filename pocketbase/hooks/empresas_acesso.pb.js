@@ -1,10 +1,10 @@
 /**
- * empresas_acesso.pb.js — multiempresa.
+ * empresas_acesso.pb.js — multiempresa com perfil de usuário por empresa.
  *
- *  - Quem cadastra uma empresa passa a ter acesso a ela.
- *  - GET  /backend/v1/empresas/{id}/usuarios   usuários com acesso à empresa
- *  - POST /backend/v1/empresas/{id}/usuarios   { email, acao: 'incluir' | 'remover' }
- *    Só quem tem acesso à empresa pode incluir ou retirar pessoas dela.
+ *  - Quem cadastra uma empresa vira administrador dela.
+ *  - GET  /backend/v1/empresas/{id}/usuarios   usuários da empresa e o perfil de cada um
+ *  - POST /backend/v1/empresas/{id}/usuarios   { email, acao: 'incluir' | 'alterar' | 'remover', perfil }
+ *    Só o administrador da empresa gerencia; a empresa nunca fica sem administrador.
  */
 
 onRecordCreateRequest((e) => {
@@ -13,9 +13,13 @@ onRecordCreateRequest((e) => {
     const acesso = require(`${__hooks}/lib/acesso.js`)
     if (!e.auth || acesso.ehAdministrador(e.auth)) return
     const u = $app.findRecordById('users', e.auth.id)
-    const lista = u.getStringSlice('empresas')
-    if (lista.indexOf(e.record.id) < 0) lista.push(e.record.id)
-    u.set('empresas', lista)
+    const perfis = acesso.perfisDoUsuario(u)
+    // Contas antigas: o acesso que já tinham entra na lista de perfis antes de recalcular.
+    acesso.empresasDoUsuario(u).forEach((id) => {
+      if (!perfis[id]) perfis[id] = 'consultor'
+    })
+    perfis[e.record.id] = 'administrador'
+    acesso.aplicarPerfis(u, perfis)
     if (!u.getString('empresa_id')) u.set('empresa_id', e.record.id)
     $app.save(u)
   } catch (err) {
@@ -29,9 +33,7 @@ routerAdd(
   (e) => {
     const acesso = require(`${__hooks}/lib/acesso.js`)
     const id = e.request.pathValue('id')
-    if (!acesso.temAcesso(e.auth, id)) {
-      return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
-    }
+    if (!acesso.pode(e.auth, id, 'usuarios')) return acesso.semPermissao(e, 'usuarios')
     const usuarios = $app
       .findRecordsByFilter('users', 'empresa_id = {:id} || empresas.id ?= {:id}', 'name', 500, 0, {
         id: id,
@@ -40,6 +42,7 @@ routerAdd(
         id: u.id,
         nome: u.getString('name'),
         email: u.getString('email'),
+        perfil: acesso.perfilNaEmpresa(u, id),
         padrao: u.getString('empresa_id') === id,
         voce: !!e.auth && u.id === e.auth.id,
       }))
@@ -54,10 +57,14 @@ routerAdd(
   (e) => {
     const acesso = require(`${__hooks}/lib/acesso.js`)
     const id = e.request.pathValue('id')
-    if (!acesso.temAcesso(e.auth, id)) {
-      return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
-    }
+    if (!acesso.pode(e.auth, id, 'usuarios')) return acesso.semPermissao(e, 'usuarios')
+
     const body = e.requestInfo().body || {}
+    const acao = body.acao || 'incluir'
+    const perfil = String(body.perfil || 'consultor')
+    if (acao !== 'remover' && acesso.PERFIS.indexOf(perfil) < 0) {
+      return e.json(400, { mensagem: 'Perfil inválido: ' + perfil + '.' })
+    }
     const email = String(body.email || '')
       .trim()
       .toLowerCase()
@@ -70,21 +77,52 @@ routerAdd(
           'Nenhum usuário com o e-mail ' + email + '. Peça para a pessoa criar a conta antes.',
       })
     }
-    const lista = u.getStringSlice('empresas')
-    if (body.acao === 'remover') {
-      const resto = lista.filter((x) => x !== id)
-      u.set('empresas', resto)
-      // A empresa padrão não pode ser uma que a pessoa perdeu.
-      if (u.getString('empresa_id') === id) u.set('empresa_id', resto[0] || '')
-      $app.save(u)
-      return e.json(200, { mensagem: u.getString('name') + ' não tem mais acesso a esta empresa.' })
+
+    const perfis = acesso.perfisDoUsuario(u)
+    // Contas antigas: acesso sem perfil gravado entra como consultor antes de recalcular.
+    acesso.empresasDoUsuario(u).forEach((emp) => {
+      if (!perfis[emp]) perfis[emp] = 'consultor'
+    })
+    const perfilAtual = perfis[id] || ''
+    const nome = u.getString('name') || email
+
+    // A empresa precisa continuar com pelo menos um administrador.
+    const deixaDeSerAdmin =
+      perfilAtual === 'administrador' && (acao === 'remover' || perfil !== 'administrador')
+    if (deixaDeSerAdmin) {
+      const admins = $app.findRecordsByFilter('users', 'empresas_admin.id ?= {:id}', '', 2, 0, {
+        id: id,
+      })
+      if (admins.length < 2) {
+        return e.json(400, {
+          mensagem:
+            'A empresa precisa de pelo menos um administrador. Dê o perfil de administrador a outra pessoa antes.',
+        })
+      }
     }
-    if (lista.indexOf(id) < 0) lista.push(id)
-    u.set('empresas', lista)
+
+    if (acao === 'remover') {
+      if (!perfilAtual)
+        return e.json(200, { mensagem: nome + ' já não tinha acesso a esta empresa.' })
+      delete perfis[id]
+      acesso.aplicarPerfis(u, perfis)
+      $app.save(u)
+      return e.json(200, { mensagem: nome + ' não tem mais acesso a esta empresa.' })
+    }
+
+    if (acao === 'alterar' && !perfilAtual) {
+      return e.json(400, { mensagem: nome + ' não tem acesso a esta empresa.' })
+    }
+
+    perfis[id] = perfil
+    acesso.aplicarPerfis(u, perfis)
     if (!u.getString('empresa_id')) u.set('empresa_id', id)
     $app.save(u)
     return e.json(200, {
-      mensagem: (u.getString('name') || email) + ' agora tem acesso a esta empresa.',
+      mensagem:
+        acao === 'alterar' || perfilAtual
+          ? nome + ' agora é ' + perfil + ' nesta empresa.'
+          : nome + ' agora tem acesso a esta empresa como ' + perfil + '.',
     })
   },
   $apis.requireAuth(),

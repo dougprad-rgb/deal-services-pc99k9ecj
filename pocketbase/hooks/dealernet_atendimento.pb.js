@@ -32,9 +32,23 @@ routerAdd(
       })
     }
 
-    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    if (!acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
     }
+    // Consultas e o checklist (vistoria) valem para todos os perfis; o que grava orçamento,
+    // O.S. e assinatura no Dealernet é do atendimento; sincronizar o catálogo, da gestão.
+    const PERMISSAO_DA_ACAO = {
+      abrir_os: 'atendimento',
+      orcamento: 'atendimento',
+      orcamento_autorizar: 'atendimento',
+      orcamento_incluir_os: 'atendimento',
+      enviar_orcamento: 'atendimento',
+      assinatura_dealernet: 'atendimento',
+      sincronizar_pecas: 'cadastros',
+    }
+    const permissaoAcao = PERMISSAO_DA_ACAO[acao] || 'operacao'
+    if (!acesso.pode(e.auth, empresaId, permissaoAcao)) return acesso.semPermissao(e, permissaoAcao)
 
     let cfg
     try {

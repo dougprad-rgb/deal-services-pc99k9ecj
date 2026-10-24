@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import type { RecordModel } from 'pocketbase'
 import type { Empresa } from '@/types'
+import { perfilNaEmpresa, perfilPermite, type Perfil, type Permissao } from '@/lib/perfis'
 
 interface AuthContextType {
   user: RecordModel | null
@@ -13,6 +14,10 @@ interface AuthContextType {
   logout: () => void
   selecionarEmpresa: (empresa: Empresa) => void
   recarregarEmpresas: () => Promise<void>
+  /** Perfil do usuário na empresa ativa. */
+  perfil: Perfil | null
+  /** O perfil na empresa ativa (ou na empresa informada) permite esta ação? */
+  pode: (permissao: Permissao, empresaId?: string) => boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -25,6 +30,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const recarregarEmpresas = async () => {
     try {
+      // Perfis e acessos podem ter mudado (outro administrador alterou): relê o usuário.
+      try {
+        const r = await pb.collection('users').authRefresh()
+        setUser(r.record)
+      } catch {
+        /* sem rede: segue com o que está salvo */
+      }
       const records = await pb.collection('empresas').getFullList<Empresa>({
         sort: 'nome',
       })
@@ -106,6 +118,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('empresa_ativa_id', empresa.id)
   }
 
+  const perfilDe = (empresaId?: string) =>
+    perfilNaEmpresa(
+      user as { perfis?: Record<string, string>; empresas?: string[]; empresa_id?: string } | null,
+      empresaId,
+    )
+  const perfil = perfilDe(empresaAtiva?.id)
+  const pode = (permissao: Permissao, empresaId?: string) =>
+    perfilPermite(empresaId ? perfilDe(empresaId) : perfil, permissao)
+
   return (
     <AuthContext.Provider
       value={{
@@ -118,6 +139,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         selecionarEmpresa,
         recarregarEmpresas,
+        perfil,
+        pode,
       }}
     >
       {children}

@@ -26,8 +26,17 @@ routerAdd(
       empresaId = e.auth.getString('empresa_id') || ''
     }
 
-    if (empresaId && !require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    if (empresaId && !acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { error: 'Você não tem acesso a esta empresa.' })
+    }
+    // Fila, envio e teste de conexão da integração: só administrador.
+    if (
+      empresaId
+        ? !acesso.pode(e.auth, empresaId, 'integracao')
+        : !acesso.podeEmAlguma(e.auth, 'integracao')
+    ) {
+      return e.json(403, { error: 'Só o administrador da empresa mexe na integração.' })
     }
     if (!empresaId && !isTeste) {
       return e.json(400, { error: 'Parâmetro empresa_id é obrigatório' })
