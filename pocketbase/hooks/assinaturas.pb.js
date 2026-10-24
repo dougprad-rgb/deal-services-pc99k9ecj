@@ -27,6 +27,9 @@ routerAdd(
     const modo = body.modo === 'presencial' ? 'presencial' : 'remoto'
     const referencia = String(body.referencia || '').trim()
     const html = String(body.documento_html || '')
+    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+      return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
+    }
     if (!empresaId || !referencia || !html) {
       return e.json(400, { mensagem: 'Empresa, documento e conteúdo são obrigatórios.' })
     }
@@ -95,6 +98,9 @@ routerAdd(
       rec = $app.findRecordById('assinaturas', String(body.id || ''))
     } catch (_) {
       return e.json(404, { mensagem: 'Pedido de assinatura não encontrado.' })
+    }
+    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, rec.getString('empresa_id'))) {
+      return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (rec.getString('status') !== 'pendente') {
       return e.json(400, { mensagem: 'Só pedidos pendentes podem ser cancelados.' })
@@ -237,6 +243,9 @@ routerAdd(
       ass = $app.findRecordById('assinaturas', e.request.pathValue('id'))
     } catch (_) {
       return e.json(404, { mensagem: 'Assinatura não encontrada.' })
+    }
+    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, ass.getString('empresa_id'))) {
+      return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (ass.getString('status') !== 'assinado') {
       return e.json(400, { mensagem: 'O documento ainda não foi assinado.' })

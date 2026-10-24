@@ -116,7 +116,7 @@ export default function Integracao() {
     if (!empresaId) return
     setLoadingConfig(true)
     try {
-      const cfg = await integracaoService.obterConfig(empresaId)
+      const cfg = await integracaoService.obterConfig()
       setConfig(cfg)
       if (cfg) {
         setAtivo(cfg.ativo)
@@ -477,8 +477,8 @@ export default function Integracao() {
                     Parâmetros da Concessionária e API
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 mt-0.5">
-                    Defina o endpoint REST do Dealernet Workflow e as credenciais fornecidas para{' '}
-                    {empresaAtiva?.nome || 'esta empresa'}
+                    Endereço e credenciais do Dealernet Workflow. A integração é a mesma para todas
+                    as lojas; cada loja só precisa do "Código no DMS" no cadastro.
                   </CardDescription>
                 </div>
                 <div className="flex items-center gap-3 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">

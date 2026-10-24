@@ -127,26 +127,35 @@ function bool(no, nome) {
 }
 
 /**
- * Código da empresa no DMS: vem do cadastro da empresa ("Código no DMS"). O campo antigo
- * da tela de Integração (codigo_concessionaria) só vale enquanto o cadastro estiver vazio.
+ * Código da empresa no DMS: vem só do cadastro da empresa ("Código no DMS"). A integração é
+ * uma para todas as lojas, então o código antigo guardado nela seria o de outra loja.
  */
-function codigoEmpresaDms(empresaId, config) {
-  let codigo = ''
+function codigoEmpresaDms(empresaId) {
   try {
-    codigo = ($app.findRecordById('empresas', empresaId).getString('codigo_dms') || '').trim()
-  } catch (_) {}
-  if (!codigo && config) codigo = (config.getString('codigo_concessionaria') || '').trim()
-  return codigo
+    return ($app.findRecordById('empresas', empresaId).getString('codigo_dms') || '').trim()
+  } catch (_) {
+    return ''
+  }
 }
 
-/** Lê a configuração da integração da empresa. Lança Error com mensagem pronta pra tela. */
-function carregarConfig(empresaId) {
-  let config
-  try {
-    config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
-  } catch (_) {
-    throw new Error('Configuração de integração não encontrada para a empresa.')
+/**
+ * Integração com o Dealernet: uma só para todas as lojas (endereço, usuário e senha do
+ * webservice). O que muda por loja é só o "Código no DMS", do cadastro da empresa.
+ * Havendo mais de um registro (de antes desta regra), vale o atualizado por último.
+ */
+function configDaIntegracao() {
+  const lista = $app.findRecordsByFilter('integracoes_config', "id != ''", '-updated', 1, 0)
+  if (!lista || lista.length === 0) {
+    throw new Error(
+      'Integração com o Dealernet não configurada: preencha a tela Integração Dealernet.',
+    )
   }
+  return lista[0]
+}
+
+/** Lê a configuração da integração para a loja. Lança Error com mensagem pronta pra tela. */
+function carregarConfig(empresaId) {
+  const config = configDaIntegracao()
 
   const url = (config.getString('url_base_api') || '').trim().split('?')[0]
   const usuario = (config.getString('usuario_api') || '').trim()
@@ -158,7 +167,7 @@ function carregarConfig(empresaId) {
     )
   }
 
-  const empresaWf = parseInt(codigoEmpresaDms(empresaId, config), 10)
+  const empresaWf = parseInt(codigoEmpresaDms(empresaId), 10)
   if (!empresaWf) {
     throw new Error(
       'Código da empresa no DMS não informado: preencha "Código no DMS" em Cadastro > Empresas.',
@@ -309,6 +318,7 @@ function retorno(raiz) {
 }
 
 module.exports = {
+  configDaIntegracao: configDaIntegracao,
   campos: campos,
   achar: achar,
   filho: filho,

@@ -78,22 +78,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cadastrar = async (nome: string, email: string, pass: string) => {
     setCarregando(true)
     try {
-      // 1. Cria empresa padrão se não existir ou vincula
-      let defaultEmpresaId = ''
-      try {
-        const emp = await pb.collection('empresas').getFirstListItem('slug="demo"')
-        defaultEmpresaId = emp.id
-      } catch {
-        /* intentionally ignored */
-      }
-
-      // 2. Cria usuário
+      // Multiempresa: a conta nasce sem empresa; o acesso às lojas é dado por quem já
+      // administra a loja (Cadastro > Empresas > Usuários com acesso).
       await pb.collection('users').create({
         name: nome,
         email: email,
         password: pass,
         passwordConfirm: pass,
-        empresa_id: defaultEmpresaId || undefined,
       })
 
       // 3. Login automático

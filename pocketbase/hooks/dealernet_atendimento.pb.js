@@ -32,6 +32,10 @@ routerAdd(
       })
     }
 
+    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+      return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
+    }
+
     let cfg
     try {
       cfg = wf.carregarConfig(empresaId)

@@ -345,7 +345,31 @@ export default function Layout() {
         {/* Dynamic page container (max 1200px centered) */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1200px] mx-auto w-full">
-            <Outlet />
+            {empresas.length === 0 && location.pathname !== '/empresas' ? (
+              // Conta sem nenhuma loja liberada (multiempresa): diz o que fazer.
+              <div
+                role="alert"
+                className="mx-auto max-w-lg rounded-2xl border border-amber-300 bg-amber-50 p-6 text-center space-y-2"
+              >
+                <p className="text-lg font-bold text-slate-900">
+                  Sua conta ainda não tem acesso a nenhuma loja
+                </p>
+                <p className="text-base text-slate-700">
+                  Peça a quem administra a loja para liberar o seu acesso em Cadastro &gt; Empresas
+                  &gt; Usuários com acesso, informando o e-mail{' '}
+                  {user?.email ? <b>{user.email}</b> : 'da sua conta'}.
+                </p>
+                <p className="text-sm text-slate-700">
+                  É uma loja nova?{' '}
+                  <NavLink to="/empresas" className="font-bold text-[#1d4ed8] underline">
+                    Cadastre a sua loja
+                  </NavLink>
+                  .
+                </p>
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </div>
         </main>
       </div>

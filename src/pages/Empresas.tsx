@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { croquiService } from '@/services/croqui'
+import UsuariosDaEmpresa from '@/components/UsuariosDaEmpresa'
 
 interface FormularioEmpresa {
   id?: string
@@ -322,7 +323,7 @@ export default function Empresas() {
       )}
 
       <Dialog open={!!form} onOpenChange={(aberto) => !aberto && setForm(null)}>
-        <DialogContent className="bg-white sm:max-w-lg">
+        <DialogContent className="bg-white sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{form?.id ? 'Editar loja' : 'Nova loja'}</DialogTitle>
             <DialogDescription>
@@ -413,6 +414,18 @@ export default function Empresas() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Multiempresa: quem tem acesso a esta loja (só para loja já cadastrada). */}
+          {form?.id ? (
+            <div className="border-t border-slate-200 pt-4">
+              <UsuariosDaEmpresa empresaId={form.id} onMudou={() => void recarregarEmpresas()} />
+            </div>
+          ) : (
+            <p className="text-xs text-slate-600">
+              Você terá acesso a esta loja assim que ela for cadastrada. Depois, em Editar, libere o
+              acesso para os outros usuários.
+            </p>
           )}
 
           <DialogFooter>

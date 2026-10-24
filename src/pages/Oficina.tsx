@@ -442,7 +442,7 @@ export const Oficina: React.FC = () => {
       const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
       const res = await fetch(`${backendUrl}/backend/v1/whatsapp/send`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
         body: JSON.stringify({ ordemId: ordem.id }),
       })
 
