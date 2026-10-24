@@ -1,0 +1,11 @@
+node_modules
+dist
+dev-dist
+.vite
+.git
+.claude
+.env
+producao.env
+pocketbase
+visao
+deploy/*.md

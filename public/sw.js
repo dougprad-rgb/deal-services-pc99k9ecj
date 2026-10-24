@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oficina-digital-v1'
+const CACHE_NAME = 'oficina-digital-v2'
 const STATIC_ASSETS = ['/', '/index.html', '/manifest.json']
 
 self.addEventListener('install', (event) => {
@@ -28,8 +28,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
 
-  // Do not cache API or backend requests
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/backend')) {
+  // Do not cache API, backend or PocketBase admin requests
+  if (
+    url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/backend') ||
+    url.pathname.startsWith('/_/')
+  ) {
     return
   }
 

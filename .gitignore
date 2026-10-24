@@ -51,3 +51,6 @@ core.[0-9]*
 
 # Cache do Vite
 .vite/
+
+# Produção: variáveis do servidor (modelo em producao.env.example)
+producao.env
