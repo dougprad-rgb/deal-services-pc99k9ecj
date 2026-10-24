@@ -76,7 +76,9 @@ const UNIDADES_PECA: { id: UnidadePeca; label: string }[] = [
 ]
 
 export const Catalogo: React.FC = () => {
-  const { empresaAtiva } = useAuth()
+  const { empresaAtiva, pode } = useAuth()
+  // Consultor e técnico consultam o catálogo; criar, importar, editar e excluir é da gestão.
+  const podeEditar = pode('cadastros')
 
   const [abaAtiva, setAbaAtiva] = useState<'servicos' | 'pecas' | 'kits'>('servicos')
   const [busca, setBusca] = useState('')
@@ -508,7 +510,11 @@ export const Catalogo: React.FC = () => {
     setEtapaImportacao('Lendo arquivo e extraindo itens...')
     try {
       const { catalogoImportService } = await import('@/services/catalogoImport')
-      const resultado = await catalogoImportService.importarArquivo(arquivo, empresaAtiva.id)
+      const resultado = await catalogoImportService.importarArquivo(
+        arquivo,
+        empresaAtiva.id,
+        setEtapaImportacao,
+      )
       await carregarDados()
 
       const partes = [
@@ -594,7 +600,7 @@ export const Catalogo: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${podeEditar ? '' : 'hidden'}`}>
           <Button
             onClick={() => setModalImportarOpen(true)}
             variant="outline"
@@ -818,7 +824,9 @@ export const Catalogo: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
+                          <div
+                            className={`flex items-center justify-end gap-1 ${podeEditar ? '' : 'hidden'}`}
+                          >
                             <Button
                               size="sm"
                               variant="ghost"
@@ -919,7 +927,9 @@ export const Catalogo: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div
+                          className={`flex items-center justify-end gap-1 ${podeEditar ? '' : 'hidden'}`}
+                        >
                           <Button
                             size="sm"
                             variant="ghost"
@@ -1082,7 +1092,7 @@ export const Catalogo: React.FC = () => {
                         Composição: {k.itens_servicos?.length || 0} serviço(s) +{' '}
                         {k.itens_pecas?.length || 0} peça(s)
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className={`flex items-center gap-1 ${podeEditar ? '' : 'hidden'}`}>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1663,8 +1673,9 @@ export const Catalogo: React.FC = () => {
 
           <div className="space-y-4 pt-1">
             <p className="text-xs text-slate-500 leading-relaxed">
-              Envie o arquivo <strong>PDF ou Excel</strong> enviado pela montadora com a tabela de
-              peças, serviços ou kits de revisão. Nosso motor de extração local lê o arquivo e
+              Envie o arquivo da montadora com a tabela de peças, serviços ou kits de revisão, em{' '}
+              <strong>qualquer formato</strong>: Excel, CSV, PDF (inclusive escaneado), Word,
+              PowerPoint, texto ou até a foto da tabela. Nosso motor de extração local lê o arquivo e
               cadastra automaticamente no catálogo — peças e serviços já existentes (mesmo nome) têm
               o preço atualizado em vez de duplicados.
             </p>
@@ -1678,11 +1689,10 @@ export const Catalogo: React.FC = () => {
               <label className="flex flex-col items-center justify-center gap-2 py-8 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-[#2563EB]/50 hover:bg-[#2563EB]/5 transition-colors">
                 <FileUp className="w-6 h-6 text-slate-400" />
                 <span className="text-xs text-slate-500 font-medium">
-                  Clique para selecionar o arquivo (.xlsx, .xls ou .pdf)
+                  Clique para selecionar o arquivo (qualquer formato)
                 </span>
                 <input
                   type="file"
-                  accept=".xlsx,.xls,.pdf"
                   className="hidden"
                   onChange={handleSelecionarArquivoImportar}
                 />

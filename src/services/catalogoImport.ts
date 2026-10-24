@@ -25,39 +25,34 @@ function vazio(): ResultadoImportacao {
   }
 }
 
-function extensao(nomeArquivo: string): string {
-  const partes = nomeArquivo.toLowerCase().split('.')
-  return partes.length > 1 ? partes[partes.length - 1] : ''
-}
-
 export const catalogoImportService = {
   /**
-   * Lê um arquivo Excel/PDF enviado pela montadora, extrai peças/serviços/kits
-   * com o motor heurístico (src/lib/catalogoImport) e grava direto no catálogo
-   * da empresa — criando o que for novo e atualizando o que já existir pelo nome.
+   * Lê o arquivo enviado pela montadora (qualquer formato: planilha, CSV, PDF, Word, imagem…),
+   * extrai peças/serviços/kits com o motor heurístico (src/lib/catalogoImport) e grava direto
+   * no catálogo da empresa — criando o que for novo e atualizando o que já existir pelo nome.
    */
-  async importarArquivo(file: File, empresaId: string): Promise<ResultadoImportacao> {
-    const ext = extensao(file.name)
+  async importarArquivo(
+    file: File,
+    empresaId: string,
+    progresso?: (etapa: string) => void,
+  ): Promise<ResultadoImportacao> {
+    const { lerArquivo } = await import('@/lib/catalogoImport/leitorArquivo')
+    const conteudo = await lerArquivo(file, progresso)
 
-    let resultado
-    if (ext === 'xlsx' || ext === 'xls') {
-      const { parseExcel } = await import('@/lib/catalogoImport/excelParser')
-      const sheets = await parseExcel(file)
-      resultado = extrairDePlanilhas(sheets, file.name)
-    } else if (ext === 'pdf') {
-      const { parsePdf } = await import('@/lib/catalogoImport/pdfParser')
-      const linhas = await parsePdf(file)
-      resultado = extrairDeTexto(linhas, file.name)
-    } else {
-      throw new Error('Formato não suportado. Envie um arquivo .xlsx, .xls ou .pdf.')
+    // Tabelas primeiro (colunas reconhecidas); se não der, o texto linha a linha.
+    let resultado = conteudo.abas.length > 0 ? extrairDePlanilhas(conteudo.abas, file.name) : null
+    if (!resultado || resultado.kits.length === 0) {
+      const porTexto = extrairDeTexto(conteudo.linhas, file.name)
+      if (porTexto.kits.length > 0 || !resultado) resultado = porTexto
     }
 
     if (resultado.kits.length === 0) {
       throw new Error(
-        'Não consegui reconhecer uma tabela de itens neste arquivo. Verifique se ele tem colunas de nome e preço (Excel) ou linhas no formato "descrição ... preço" (PDF), ou cadastre manualmente.',
+        `Li o arquivo (${conteudo.formato}), mas não reconheci itens com preço. O arquivo precisa ter a descrição e o preço de cada item — em colunas ou em linhas como "descrição ... preço". Se for imagem, envie uma foto nítida e reta da tabela.`,
       )
     }
 
+    progresso?.('Gravando no catálogo...')
     const acc = vazio()
     acc.itensIgnorados = resultado.itensIgnorados
 
@@ -103,7 +98,12 @@ async function resolverPeca(
     })
     mapas.pecasPorNome.set(chave, atualizado)
     acc.pecasAtualizadas++
-    return { peca_id: atualizado.id, nome: atualizado.nome, preco: atualizado.preco, quantidade: item.quantidade }
+    return {
+      peca_id: atualizado.id,
+      nome: atualizado.nome,
+      preco: atualizado.preco,
+      quantidade: item.quantidade,
+    }
   }
 
   const criada = await catalogoService.criarPeca({
@@ -150,7 +150,12 @@ async function resolverServico(
   })
   mapas.servicosPorNome.set(chave, criado)
   acc.servicosCriados++
-  return { servico_id: criado.id, nome: criado.nome, preco: criado.preco, quantidade: item.quantidade }
+  return {
+    servico_id: criado.id,
+    nome: criado.nome,
+    preco: criado.preco,
+    quantidade: item.quantidade,
+  }
 }
 
 async function processarKit(
@@ -172,10 +177,7 @@ async function processarKit(
 
   const precoTotal =
     Math.round(
-      ([...itensServicos, ...itensPecas].reduce(
-        (soma, it) => soma + it.preco * it.quantidade,
-        0,
-      ) +
+      ([...itensServicos, ...itensPecas].reduce((soma, it) => soma + it.preco * it.quantidade, 0) +
         Number.EPSILON) *
         100,
     ) / 100

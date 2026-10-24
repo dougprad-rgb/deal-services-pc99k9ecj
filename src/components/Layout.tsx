@@ -24,7 +24,9 @@ import {
   CalendarClock,
   ArrowLeftRight,
   ListChecks,
+  ShieldAlert,
 } from 'lucide-react'
+import { PERMISSAO_DA_ROTA, perfilNaEmpresa, rotuloDoPerfil, type Permissao } from '@/lib/perfis'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,7 +40,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { toast } from 'sonner'
 
 export default function Layout() {
-  const { user, empresaAtiva, empresas, logout, selecionarEmpresa, carregando } = useAuth()
+  const { user, empresaAtiva, empresas, logout, selecionarEmpresa, carregando, perfil, pode } =
+    useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -127,6 +130,14 @@ export default function Layout() {
 
   const empresaNavItems = [{ label: 'Integração Dealernet', path: '/integracao', icon: Network }]
 
+  // Menu conforme o perfil na loja ativa: some o que o perfil não pode abrir.
+  const permitido = (path: string) => pode(PERMISSAO_DA_ROTA[path] ?? 'operacao')
+  const operacaoVisivel = navItems.filter((i) => permitido(i.path))
+  const cadastroVisivel = cadastroNavItems.filter((i) => permitido(i.path))
+  const empresaVisivel = empresaNavItems.filter((i) => permitido(i.path))
+  const permissaoDaTela: Permissao | undefined = PERMISSAO_DA_ROTA[location.pathname]
+  const telaBloqueada = !!empresaAtiva && !!permissaoDaTela && !pode(permissaoDaTela)
+
   const renderLink = (item: { label: string; path: string; icon: typeof Users }) => {
     const Icon = item.icon
     const isActive = location.pathname === item.path
@@ -191,17 +202,21 @@ export default function Layout() {
             <div className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
               Operação
             </div>
-            {navItems.map(renderLink)}
+            {operacaoVisivel.map(renderLink)}
 
-            <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Cadastro
-            </div>
-            {cadastroNavItems.map(renderLink)}
+            {cadastroVisivel.length > 0 && (
+              <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                Cadastro
+              </div>
+            )}
+            {cadastroVisivel.map(renderLink)}
 
-            <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Empresa
-            </div>
-            {empresaNavItems.map(renderLink)}
+            {empresaVisivel.length > 0 && (
+              <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                Empresa
+              </div>
+            )}
+            {empresaVisivel.map(renderLink)}
           </nav>
         </div>
 
@@ -217,7 +232,7 @@ export default function Layout() {
                 {empresaAtiva?.nome || 'Oficina Demo Motors'}
               </p>
               <p className="text-xs text-slate-400 truncate">
-                {empresaAtiva?.telefone_whatsapp || 'Multi-empresa ativa'}
+                {perfil ? `Seu perfil: ${rotuloDoPerfil(perfil)}` : 'Multi-empresa ativa'}
               </p>
             </div>
           </div>
@@ -284,7 +299,23 @@ export default function Layout() {
                     onClick={() => selecionarEmpresa(emp)}
                     className="flex items-center justify-between cursor-pointer py-2"
                   >
-                    <span className="font-medium text-slate-800 text-sm truncate">{emp.nome}</span>
+                    <span className="min-w-0">
+                      <span className="block font-medium text-slate-800 text-sm truncate">
+                        {emp.nome}
+                      </span>
+                      <span className="block text-xs text-slate-600">
+                        {rotuloDoPerfil(
+                          perfilNaEmpresa(
+                            user as {
+                              perfis?: Record<string, string>
+                              empresas?: string[]
+                              empresa_id?: string
+                            },
+                            emp.id,
+                          ),
+                        )}
+                      </span>
+                    </span>
                     {empresaAtiva?.id === emp.id && (
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 ml-2 shrink-0" />
                     )}
@@ -356,7 +387,7 @@ export default function Layout() {
                 </p>
                 <p className="text-base text-slate-700">
                   Peça a quem administra a loja para liberar o seu acesso em Cadastro &gt; Empresas
-                  &gt; Usuários com acesso, informando o e-mail{' '}
+                  &gt; Usuários e perfis, informando o e-mail{' '}
                   {user?.email ? <b>{user.email}</b> : 'da sua conta'}.
                 </p>
                 <p className="text-sm text-slate-700">
@@ -366,6 +397,24 @@ export default function Layout() {
                   </NavLink>
                   .
                 </p>
+              </div>
+            ) : telaBloqueada ? (
+              <div
+                role="alert"
+                className="mx-auto mt-10 max-w-xl space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-6"
+              >
+                <p className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                  <ShieldAlert className="h-5 w-5 text-amber-700" />
+                  Seu perfil não dá acesso a esta tela
+                </p>
+                <p className="text-base text-slate-700">
+                  Em <b>{empresaAtiva?.nome}</b> o seu perfil é <b>{rotuloDoPerfil(perfil)}</b>. Se
+                  precisar, peça ao administrador da loja para mudar o seu perfil em Cadastro &gt;
+                  Empresas &gt; Usuários e perfis.
+                </p>
+                <NavLink to="/" className="inline-block font-bold text-[#1d4ed8] underline">
+                  Voltar ao início
+                </NavLink>
               </div>
             ) : (
               <Outlet />

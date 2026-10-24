@@ -65,7 +65,10 @@ function gerarSlug(nome: string): string {
 }
 
 export default function Empresas() {
-  const { empresaAtiva, recarregarEmpresas } = useAuth()
+  const { empresaAtiva, empresas: minhasEmpresas, recarregarEmpresas, pode } = useAuth()
+  // Cria loja quem é administrador de alguma (ou ainda não tem nenhuma: a primeira loja).
+  const podeCriar =
+    minhasEmpresas.length === 0 || minhasEmpresas.some((e) => pode('usuarios', e.id))
 
   const [lista, setLista] = useState<Empresa[]>([])
   const [carregando, setCarregando] = useState(true)
@@ -210,10 +213,12 @@ export default function Empresas() {
             Lojas do grupo. Cada uma tem a sua integração e o seu modelo de checklist no DMS.
           </p>
         </div>
-        <Button onClick={abrirNova} className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white gap-2">
-          <Plus className="w-4 h-4" />
-          Nova loja
-        </Button>
+        {podeCriar && (
+          <Button onClick={abrirNova} className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white gap-2">
+            <Plus className="w-4 h-4" />
+            Nova loja
+          </Button>
+        )}
       </div>
 
       <div className="relative max-w-md">
@@ -240,6 +245,8 @@ export default function Empresas() {
           {filtradas.map((empresa) => {
             const ativa = empresaAtiva?.id === empresa.id
             const temModelo = !!empresa.modelo_checklist_dms
+            // Editar, ler parâmetros do DMS e gerenciar usuários: só o administrador da loja.
+            const administra = pode('usuarios', empresa.id)
 
             return (
               <div
@@ -264,15 +271,21 @@ export default function Empresas() {
                       {empresa.marca ? ` · ${empresa.marca}` : ''}
                     </p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => abrirEdicao(empresa)}
-                    className="gap-1.5 shrink-0"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    Editar
-                  </Button>
+                  {administra ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => abrirEdicao(empresa)}
+                      className="gap-1.5 shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Editar e usuários
+                    </Button>
+                  ) : (
+                    <span className="text-xs text-slate-600 shrink-0">
+                      Só o administrador altera
+                    </span>
+                  )}
                 </div>
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
@@ -305,6 +318,7 @@ export default function Empresas() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      hidden={!administra}
                       disabled={lendoParametro === empresa.id}
                       onClick={() => lerParametros(empresa)}
                       className="h-7 gap-1.5 text-xs"
@@ -416,15 +430,15 @@ export default function Empresas() {
             </div>
           )}
 
-          {/* Multiempresa: quem tem acesso a esta loja (só para loja já cadastrada). */}
+          {/* Multiempresa: usuários e perfis desta loja (só para loja já cadastrada). */}
           {form?.id ? (
             <div className="border-t border-slate-200 pt-4">
               <UsuariosDaEmpresa empresaId={form.id} onMudou={() => void recarregarEmpresas()} />
             </div>
           ) : (
             <p className="text-xs text-slate-600">
-              Você terá acesso a esta loja assim que ela for cadastrada. Depois, em Editar, libere o
-              acesso para os outros usuários.
+              Você será o administrador desta loja assim que ela for cadastrada. Depois, em Editar e
+              usuários, dê acesso às outras pessoas com o perfil de cada uma.
             </p>
           )}
 

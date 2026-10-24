@@ -27,9 +27,11 @@ routerAdd(
     const modo = body.modo === 'presencial' ? 'presencial' : 'remoto'
     const referencia = String(body.referencia || '').trim()
     const html = String(body.documento_html || '')
-    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    if (!acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
     }
+    if (!acesso.pode(e.auth, empresaId, 'atendimento')) return acesso.semPermissao(e, 'atendimento')
     if (!empresaId || !referencia || !html) {
       return e.json(400, { mensagem: 'Empresa, documento e conteúdo são obrigatórios.' })
     }
@@ -99,8 +101,12 @@ routerAdd(
     } catch (_) {
       return e.json(404, { mensagem: 'Pedido de assinatura não encontrado.' })
     }
-    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, rec.getString('empresa_id'))) {
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    if (!acesso.temAcesso(e.auth, rec.getString('empresa_id'))) {
       return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
+    }
+    if (!acesso.pode(e.auth, rec.getString('empresa_id'), 'atendimento')) {
+      return acesso.semPermissao(e, 'atendimento')
     }
     if (rec.getString('status') !== 'pendente') {
       return e.json(400, { mensagem: 'Só pedidos pendentes podem ser cancelados.' })
@@ -261,31 +267,39 @@ routerAdd(
       decisoes = JSON.parse(ass.getString('decisoes') || '[]') || []
     } catch (_) {}
     const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
-    const r = $http.send({
-      url: visao + '/documentos/pdf',
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        documento_html: ass.getString('documento_html'),
-        assinatura: {
-          tipo: ass.getString('tipo'),
-          referencia: ass.getString('referencia'),
-          loja: loja,
-          signatario_nome: ass.getString('signatario_nome'),
-          signatario_documento: ass.getString('signatario_documento'),
-          assinado_em: ass.getString('assinado_em'),
-          ip: ass.getString('ip'),
-          navegador: ass.getString('navegador'),
-          modo: ass.getString('modo') || 'remoto',
-          documento_hash: ass.getString('documento_hash'),
-          aceite_texto: ass.getString('aceite_texto'),
-          assinatura_imagem: ass.getString('assinatura_imagem'),
-          decisoes: decisoes,
-          itens: itens,
-        },
-      }),
-      timeout: 60,
-    })
+    let r
+    try {
+      r = $http.send({
+        url: visao + '/documentos/pdf',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documento_html: ass.getString('documento_html'),
+          assinatura: {
+            tipo: ass.getString('tipo'),
+            referencia: ass.getString('referencia'),
+            loja: loja,
+            signatario_nome: ass.getString('signatario_nome'),
+            signatario_documento: ass.getString('signatario_documento'),
+            assinado_em: ass.getString('assinado_em'),
+            ip: ass.getString('ip'),
+            navegador: ass.getString('navegador'),
+            modo: ass.getString('modo') || 'remoto',
+            documento_hash: ass.getString('documento_hash'),
+            aceite_texto: ass.getString('aceite_texto'),
+            assinatura_imagem: ass.getString('assinatura_imagem'),
+            decisoes: decisoes,
+            itens: itens,
+          },
+        }),
+        timeout: 60,
+      })
+    } catch (_) {
+      return e.json(503, {
+        mensagem:
+          'O gerador de PDF está desligado neste servidor. O documento assinado continua válido.',
+      })
+    }
     if (r.statusCode !== 200 || !r.json || !r.json.pdf) {
       return e.json(502, { mensagem: 'Não foi possível gerar o PDF.' })
     }
