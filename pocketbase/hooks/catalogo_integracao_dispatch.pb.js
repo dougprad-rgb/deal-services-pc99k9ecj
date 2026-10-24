@@ -37,7 +37,7 @@ onRecordAfterCreateSuccess((e) => {
   const empresaId = peca.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&
@@ -80,7 +80,7 @@ onRecordAfterUpdateSuccess((e) => {
   const empresaId = peca.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&
@@ -123,7 +123,7 @@ onRecordAfterCreateSuccess((e) => {
   const empresaId = servico.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&
@@ -164,7 +164,7 @@ onRecordAfterUpdateSuccess((e) => {
   const empresaId = servico.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&
@@ -205,7 +205,7 @@ onRecordAfterCreateSuccess((e) => {
   const empresaId = kit.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&
@@ -267,7 +267,7 @@ onRecordAfterUpdateSuccess((e) => {
   const empresaId = kit.getString('empresa_id')
   if (empresaId) {
     try {
-      const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
       if (
         config &&

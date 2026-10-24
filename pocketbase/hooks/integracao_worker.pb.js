@@ -26,6 +26,9 @@ routerAdd(
       empresaId = e.auth.getString('empresa_id') || ''
     }
 
+    if (empresaId && !require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+      return e.json(403, { error: 'Você não tem acesso a esta empresa.' })
+    }
     if (!empresaId && !isTeste) {
       return e.json(400, { error: 'Parâmetro empresa_id é obrigatório' })
     }
@@ -248,7 +251,7 @@ routerAdd(
     // 2. Processamento normal de itens da fila
     let config
     try {
-      config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+      config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     } catch (_) {
       return e.json(404, {
         error: 'Configuração de integração não encontrada para a empresa',

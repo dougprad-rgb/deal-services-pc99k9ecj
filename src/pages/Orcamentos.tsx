@@ -12,7 +12,12 @@ import type {
   MotivoPerda,
 } from '@/types'
 import { catalogoService } from '@/services/catalogo'
-import { formatCurrency, formatDate, getStatusBadgeInfo, MOTIVOS_PERDA_LABELS } from '@/lib/formatters'
+import {
+  formatCurrency,
+  formatDate,
+  getStatusBadgeInfo,
+  MOTIVOS_PERDA_LABELS,
+} from '@/lib/formatters'
 import {
   Select,
   SelectContent,
@@ -176,7 +181,9 @@ export const Orcamentos: React.FC = () => {
         pb.collection('pecas_os').getFullList<PecaOS>({ filter: `ordem_id = "${osId}"` }),
       ])
       await Promise.all([
-        ...itensServicos.map((s) => pb.collection('servicos_os').update(s.id, { status: 'aprovado' })),
+        ...itensServicos.map((s) =>
+          pb.collection('servicos_os').update(s.id, { status: 'aprovado' }),
+        ),
         ...itensPecas.map((p) => pb.collection('pecas_os').update(p.id, { status: 'aprovado' })),
       ])
 
@@ -211,7 +218,9 @@ export const Orcamentos: React.FC = () => {
         pb.collection('pecas_os').getFullList<PecaOS>({ filter: `ordem_id = "${selectedOS.id}"` }),
       ])
       await Promise.all([
-        ...itensServicos.map((s) => pb.collection('servicos_os').update(s.id, { status: 'recusado' })),
+        ...itensServicos.map((s) =>
+          pb.collection('servicos_os').update(s.id, { status: 'recusado' }),
+        ),
         ...itensPecas.map((p) => pb.collection('pecas_os').update(p.id, { status: 'recusado' })),
       ])
 
@@ -249,7 +258,7 @@ export const Orcamentos: React.FC = () => {
       const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
       const res = await fetch(`${backendUrl}/backend/v1/whatsapp/send`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
         body: JSON.stringify({ ordemId: os.id }),
       })
 

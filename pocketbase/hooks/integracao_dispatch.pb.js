@@ -48,7 +48,7 @@ onRecordAfterCreateSuccess((e) => {
   }
 
   try {
-    const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+    const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     if (!config || !config.getBool('ativo')) {
       e.next()
       return
@@ -157,7 +157,7 @@ onRecordAfterUpdateSuccess((e) => {
   }
 
   try {
-    const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+    const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     if (!config || !config.getBool('ativo')) {
       e.next()
       return
@@ -260,7 +260,7 @@ onRecordAfterCreateSuccess((e) => {
   }
 
   try {
-    const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+    const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     if (!config || !config.getBool('ativo')) {
       e.next()
       return
@@ -321,7 +321,7 @@ onRecordAfterCreateSuccess((e) => {
   }
 
   try {
-    const config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaId)
+    const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     if (!config || !config.getBool('ativo')) {
       e.next()
       return

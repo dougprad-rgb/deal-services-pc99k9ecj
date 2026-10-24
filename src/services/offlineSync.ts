@@ -1,3 +1,4 @@
+import pb from '@/lib/pocketbase/client'
 export interface OfflineItem {
   id: string
   timestamp: number
@@ -100,6 +101,8 @@ class OfflineSyncManager {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          // Rota exige login (multiempresa: só grava em empresas do usuário).
+          Authorization: pb.authStore.token,
         },
         body: JSON.stringify({ operacoes: operationsToSync }),
       })

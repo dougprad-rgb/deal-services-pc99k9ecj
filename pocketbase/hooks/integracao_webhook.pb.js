@@ -37,42 +37,31 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
     headers['x_concessionaria'] || body.codigo_concessionaria || body.concessionaria || ''
   const empresaIdParam = body.empresa_id || ''
 
-  let config = null
-
-  // O código recebido é o "Código no DMS" do cadastro da empresa; o campo antigo da
-  // configuração (codigo_concessionaria) fica como reserva para quem ainda não migrou.
+  // A loja vem do "Código no DMS" do cadastro (ou do empresa_id); a configuração da
+  // integração é uma só para todas as lojas.
+  let empresaId = ''
   if (codConcessionaria) {
     try {
-      const empresaDms = $app.findFirstRecordByData('empresas', 'codigo_dms', codConcessionaria)
-      config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaDms.id)
+      empresaId = $app.findFirstRecordByData('empresas', 'codigo_dms', codConcessionaria).id
     } catch (_) {}
   }
-
-  if (!config && codConcessionaria) {
+  if (!empresaId && empresaIdParam) {
     try {
-      config = $app.findFirstRecordByData(
-        'integracoes_config',
-        'codigo_concessionaria',
-        codConcessionaria,
-      )
+      empresaId = $app.findRecordById('empresas', empresaIdParam).id
     } catch (_) {}
   }
 
-  if (!config && empresaIdParam) {
-    try {
-      config = $app.findFirstRecordByData('integracoes_config', 'empresa_id', empresaIdParam)
-    } catch (_) {}
-  }
+  let config = null
+  try {
+    config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
+  } catch (_) {}
 
-  // Se não localizou config para concessionária/empresa
-  if (!config) {
+  if (!config || !empresaId) {
     return e.json(401, {
       error:
         'Não foi possível identificar a empresa/concessionária ou a integração não está configurada.',
     })
   }
-
-  const empresaId = config.getString('empresa_id')
   const logsCol = $app.findCollectionByNameOrId('integracoes_logs')
 
   // Validar se integração está ativa

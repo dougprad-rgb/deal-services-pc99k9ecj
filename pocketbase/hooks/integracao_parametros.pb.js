@@ -24,6 +24,9 @@ routerAdd(
       empresaId = e.auth.getString('empresa_id') || ''
     }
 
+    if (empresaId && !require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empresaId)) {
+      return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
+    }
     if (!empresaId) {
       return e.json(400, { success: false, mensagem: 'Parâmetro empresa_id é obrigatório.' })
     }
@@ -39,9 +42,7 @@ routerAdd(
     // -------------------------------------------- 2. configuração de integração
     let config
     try {
-      config = e.app.findFirstRecordByFilter('integracoes_config', 'empresa_id = {:id}', {
-        id: empresaId,
-      })
+      config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
     } catch (_) {
       return e.json(400, {
         success: false,
