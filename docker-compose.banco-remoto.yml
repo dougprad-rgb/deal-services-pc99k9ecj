@@ -1,0 +1,19 @@
+# Banco em outro servidor (deploy/banco): o serviço "pocketbase" daqui vira um túnel SSH
+# criptografado até ele. Use junto com os outros dois arquivos:
+#   docker compose -f docker-compose.producao.yml -f docker-compose.atras-nginx.yml \
+#     -f docker-compose.banco-remoto.yml --env-file producao.env up -d
+# Chave e known_hosts do túnel em ./tunel (ver deploy/PUBLICAR.md).
+services:
+  pocketbase:
+    image: dealsys/tunel:latest
+    build: !reset null
+    environment: !reset {}
+    command: ["tunel@${SERVIDOR_BANCO:?defina SERVIDOR_BANCO no producao.env}"]
+    volumes: !override
+      - ./tunel:/chave:ro
+    mem_limit: 32m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3

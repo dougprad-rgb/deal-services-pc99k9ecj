@@ -1,0 +1,57 @@
+# Produção: um domínio só para o sistema web e a API (os links de assinatura e o endereço
+# de webhook usam o mesmo endereço da tela).
+{
+	email {$EMAIL_ACME}
+	# Atrás de outro proxy (nginx do servidor), o IP do cliente vem dele.
+	servers {
+		trusted_proxies static {$PROXIES_CONFIAVEIS:127.0.0.1/32}
+	}
+}
+
+# Domínio (HTTPS automático) ou ":80" quando o nginx do servidor faz o HTTPS.
+{$SITE_CADDY} {
+	encode zstd gzip
+
+	# PocketBase: API, painel de administração e rotas próprias do sistema.
+	@backend path /api/* /_/* /backend/*
+	handle @backend {
+		reverse_proxy pocketbase:8090 {
+			# Só o IP real do cliente (o PocketBase grava nas assinaturas).
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# App (versão web, projeto dealsys-mobile): container "app", só com COMPOSE_PROFILES=app.
+	@app path /app /app/*
+	handle @app {
+		redir /app /app/ 308
+		reverse_proxy app:80
+	}
+
+	# Arquivos para baixar (ex.: APK do app Android), colocados em ./downloads no servidor.
+	handle_path /downloads/* {
+		root * /srv-downloads
+		header Content-Disposition attachment
+		header Cache-Control "no-cache"
+		file_server browse
+	}
+
+	# Sistema web (React): rotas da SPA caem no index.html.
+	handle {
+		root * /srv
+		@versionado path /assets/*
+		header @versionado Cache-Control "public, max-age=31536000, immutable"
+		@resto not path /assets/*
+		header @resto Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		-Server
+	}
+}
