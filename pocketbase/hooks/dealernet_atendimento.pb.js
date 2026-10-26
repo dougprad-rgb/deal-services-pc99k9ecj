@@ -731,7 +731,7 @@ routerAdd(
         const col = $app.findCollectionByNameOrId('agendamentos')
         for (let i = 0; i < itens.length; i++) {
           const a = itens[i]
-          if (!a.placa) continue
+          // Sem placa também entra (veículo ainda não cadastrado): a placa vai na Recepção.
           let rec = null
           try {
             rec = $app.findFirstRecordByFilter(
@@ -746,7 +746,7 @@ routerAdd(
             rec.set('codigo_externo', String(a.codigo))
             rec.set('status', 'agendado')
           }
-          rec.set('placa', a.placa)
+          rec.set('placa', a.placa || '')
           rec.set('data_agendada', a.data.replace('T', ' ') + '.000Z')
           rec.set('consultor_nome', a.consultor_nome || 'Consultor ' + a.consultor_codigo)
           rec.set('consultor_codigo_externo', String(a.consultor_codigo || ''))
