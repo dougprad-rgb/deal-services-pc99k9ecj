@@ -45,6 +45,18 @@ export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  // Aberto dentro do app (Android/iOS, ?app=1): o app tem o próprio menu e cabeçalho, então
+  // o do site some. Vale para a aba inteira, mesmo navegando entre telas.
+  const modoApp = (() => {
+    try {
+      if (new URLSearchParams(location.search).get('app') === '1') {
+        sessionStorage.setItem('modo_app', '1')
+      }
+      return sessionStorage.getItem('modo_app') === '1'
+    } catch {
+      return false
+    }
+  })()
 
   // Offline status & pending count
   const [isOnline, setIsOnline] = useState(offlineSync.isOnline())
@@ -171,7 +183,7 @@ export default function Layout() {
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#1B2430] text-slate-100 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${modoApp ? 'hidden' : ''}`}
       >
         {/* Top Branding */}
         <div>
@@ -268,7 +280,9 @@ export default function Layout() {
       {/* Main Content Layout */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-[#E3E8EF] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0">
+        <header
+          className={`h-16 bg-white border-b border-[#E3E8EF] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0 ${modoApp ? 'hidden' : ''}`}
+        >
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -374,7 +388,7 @@ export default function Layout() {
         </header>
 
         {/* Dynamic page container (max 1200px centered) */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <main className={`flex-1 overflow-y-auto ${modoApp ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'}`}>
           <div className="max-w-[1200px] mx-auto w-full">
             {empresas.length === 0 && location.pathname !== '/empresas' ? (
               // Conta sem nenhuma loja liberada (multiempresa): diz o que fazer.
