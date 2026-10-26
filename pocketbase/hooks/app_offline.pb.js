@@ -137,6 +137,8 @@ routerAdd(
  *    { op: 'status', empresa_id, os_id, status }
  *    { op: 'item', empresa_id, os_id, tipo: 'servico'|'peca', id_local, descricao, valor, quantidade }
  *    { op: 'remover_item', empresa_id, os_id, tipo, id?, id_local? }
+ *    { op: 'aprovar', empresa_id, os_id }
+ *    { op: 'recusar', empresa_id, os_id, motivo_perda_consultor, motivo_recusa? }
  *  Itens são idempotentes pelo id_local; remover o que já não existe não é erro. Depois de
  *  mexer nos itens o total da O.S. é recalculado.
  */
@@ -202,6 +204,42 @@ routerAdd(
       os.set('status', b.status)
       $app.save(os)
       return e.json(200, { success: true, status: b.status })
+    }
+
+    // Aprovar / recusar o orçamento inteiro: mesmas regras da tela Orçamentos do sistema web.
+    if (b.op === 'aprovar' || b.op === 'recusar') {
+      const MOTIVOS = [
+        'preco_elevado',
+        'concorrencia',
+        'cliente_desistiu',
+        'sem_prazo',
+        'divergencia_diagnostico',
+        'sem_peca_disponivel',
+        'outro',
+      ]
+      const aprovar = b.op === 'aprovar'
+      if (!aprovar && MOTIVOS.indexOf(b.motivo_perda_consultor) < 0) {
+        return e.json(400, { success: false, mensagem: 'Selecione o motivo da venda perdida.' })
+      }
+      const situacao = aprovar ? 'aprovado' : 'recusado'
+      ;['servicos_os', 'pecas_os'].forEach((c) =>
+        $app
+          .findRecordsByFilter(c, 'ordem_id = {:o}', '', 1000, 0, { o: os.id })
+          .forEach((r) => {
+            r.set('status', situacao)
+            $app.save(r)
+          }),
+      )
+      os.set('status', situacao)
+      if (aprovar) {
+        os.set('valor_aprovado', os.getFloat('valor_total'))
+      } else {
+        os.set('valor_aprovado', 0)
+        os.set('motivo_recusa', String(b.motivo_recusa || '').trim() || 'Recusado pelo cliente')
+        os.set('motivo_perda_consultor', b.motivo_perda_consultor)
+      }
+      $app.save(os)
+      return e.json(200, { success: true, status: situacao })
     }
 
     if (b.op === 'item') {
