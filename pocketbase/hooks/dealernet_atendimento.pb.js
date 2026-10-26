@@ -2710,6 +2710,20 @@ routerAdd(
       // O primeiro orçamento do atendimento é o principal (vira a O.S.); os seguintes são
       // complementares e, com a O.S. aberta, ficam ligados a ela.
       const anteriores = orcamentosDo(agLocal)
+      // App offline: o mesmo pedido reenviado (conexão caiu no meio) devolve o orçamento já
+      // gerado, em vez de criar outro no Dealernet.
+      const idLocal = String(body.id_local || '').trim()
+      const repetido = idLocal ? anteriores.find((o) => o.id_local === idLocal) : null
+      if (repetido) {
+        return e.json(200, {
+          success: true,
+          orcamento_codigo: inteiro(repetido.codigo),
+          complementar: !!repetido.complementar,
+          orcamentos: anteriores,
+          repetido: true,
+          mensagem: 'Orçamento ' + repetido.codigo + ' já tinha sido gerado.',
+        })
+      }
       const complementar = anteriores.length > 0
       // Orçamento complementar: cada serviço precisa de foto mostrando ao cliente por que o
       // item é necessário (evidências), além do motivo opcional.
@@ -2780,6 +2794,7 @@ routerAdd(
         }
         orcamentos =
           atualizarOrcamentoDo(agLocal.id, ret.chave, {
+            id_local: idLocal || undefined,
             complementar: complementar,
             gerado_em: new Date().toISOString(),
             os_vinculada: osAberta || '',
