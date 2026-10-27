@@ -14,8 +14,8 @@ import { Copy, FileSignature, Mail, MessageCircle, Send, Tablet } from 'lucide-r
 import { toast } from 'sonner'
 
 interface Props {
-  /** Cria o pedido e devolve o token (o pedido anterior pendente é substituído). */
-  criar: (modo: 'remoto' | 'presencial') => Promise<string>
+  /** Cria o pedido (o pendente anterior é substituído): token e a dica da senha do link. */
+  criar: (modo: 'remoto' | 'presencial') => Promise<{ token: string; senha_dica?: string }>
   /** Texto da mensagem ao cliente; recebe o link. */
   mensagem: (link: string) => string
   assunto: string
@@ -43,12 +43,18 @@ export default function PainelAssinatura({
       .catch(() => setQr(''))
   }, [link])
 
+  const [dica, setDica] = useState('')
+  // A mensagem ao cliente leva a dica da senha do link (nunca a senha).
+  const textoAoCliente = (l: string) =>
+    mensagem(l) + (dica ? `\n\nPara abrir, use como senha ${dica}.` : '')
+
   const pedir = async (modo: 'remoto' | 'presencial') => {
     // Presencial: a janela é aberta no clique, para o navegador não bloquear.
     const janela = modo === 'presencial' ? window.open('', '_blank') : null
     setCriando(modo)
     try {
-      const token = await criar(modo)
+      const { token, senha_dica } = await criar(modo)
+      setDica(senha_dica || '')
       const url = linkDeAssinatura(token) + (modo === 'presencial' ? '?presencial=1' : '')
       setLink(linkDeAssinatura(token))
       if (modo === 'presencial') {
@@ -110,6 +116,11 @@ export default function PainelAssinatura({
               <FileSignature className="w-3.5 h-3.5" /> Link de assinatura
             </p>
             <p className="font-mono break-all text-slate-700">{link}</p>
+            {dica && (
+              <p className="font-semibold text-slate-800">
+                O cliente abre o link com a senha: {dica}.
+              </p>
+            )}
             <p className="text-slate-600">
               O cliente pode ler o QR Code com o celular dele para assinar aqui na loja.
             </p>
@@ -132,7 +143,7 @@ export default function PainelAssinatura({
                 disabled={fone.length < 12}
                 onClick={() =>
                   window.open(
-                    `https://wa.me/${fone}?text=${encodeURIComponent(mensagem(link))}`,
+                    `https://wa.me/${fone}?text=${encodeURIComponent(textoAoCliente(link))}`,
                     '_blank',
                   )
                 }
@@ -146,7 +157,7 @@ export default function PainelAssinatura({
                 disabled={!email.includes('@')}
                 onClick={() =>
                   window.open(
-                    `mailto:${email.trim()}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(mensagem(link))}`,
+                    `mailto:${email.trim()}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(textoAoCliente(link))}`,
                   )
                 }
               >

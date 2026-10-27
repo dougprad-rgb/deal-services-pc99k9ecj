@@ -23,11 +23,15 @@ routerAdd(
     // Obter cliente e veículo
     let clienteNome = 'Cliente'
     let clienteTelefone = ''
+    let clienteDocumento = ''
     try {
       const cliente = $app.findRecordById('clientes', ordem.getString('cliente_id'))
       clienteNome = cliente.getString('nome')
       clienteTelefone = cliente.getString('telefone')
+      clienteDocumento = cliente.getString('documento')
     } catch (_) {}
+    const senhaLink = require(`${__hooks}/lib/senha_link.js`)
+    const senha = senhaLink.senhaEsperada(clienteDocumento, clienteTelefone)
 
     let veiculoInfo = 'Veículo'
     try {
@@ -78,6 +82,7 @@ routerAdd(
       'Para visualizar todos os detalhes dos serviços, peças e aprovar ou recusar o orçamento com 1 clique, acesse o link seguro abaixo:\n' +
       linkAprovacao +
       '\n\n' +
+      (senha ? '🔒 Para abrir, use como senha ' + senhaLink.dica(senha.tipo) + '.\n\n' : '') +
       'Caso tenha dúvidas, estamos à disposição por aqui!'
 
     // Normalizar telefone (remover caracteres não numéricos)
@@ -119,7 +124,8 @@ routerAdd(
         } else {
           ordem.set('status_envio_whatsapp', 'falha')
           const erro = (res.json && res.json.error) || {}
-          metaErro = 'Meta respondeu HTTP ' + res.statusCode + (erro.message ? ': ' + erro.message : '')
+          metaErro =
+            'Meta respondeu HTTP ' + res.statusCode + (erro.message ? ': ' + erro.message : '')
         }
       } catch (httpErr) {
         ordem.set('status_envio_whatsapp', 'falha')

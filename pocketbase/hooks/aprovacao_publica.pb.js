@@ -3,7 +3,10 @@
  * login. As coleções não têm mais acesso público: só estas rotas, que conferem o
  * token_aprovacao no servidor e devolvem apenas aquela O.S.
  *
- *  GET  /backend/v1/aprovacao/{id}?token=
+ *  Senha (lib/senha_link.js): 6 primeiros dígitos do CPF/CNPJ do cliente ou, sem documento,
+ *  4 últimos do celular — em ?senha= ou { senha }. Sem ela: 401 { exige_senha, senha_tipo }.
+ *
+ *  GET  /backend/v1/aprovacao/{id}?token=&senha=
  *    { ordem, empresa, servicos, pecas } — só o que a página mostra.
  *  POST /backend/v1/aprovacao/{id}  { token, aprovados: [ids de serviços e peças], motivo? }
  *    O servidor marca cada item, calcula o valor aprovado e a situação (aprovado,
@@ -11,8 +14,11 @@
  */
 
 routerAdd('GET', '/backend/v1/aprovacao/{id}', (e) => {
-  const os = require(`${__hooks}/lib/aprovacao.js`).ordemDoToken(e)
+  const aprovacao = require(`${__hooks}/lib/aprovacao.js`)
+  const os = aprovacao.ordemDoToken(e)
   if (!os) return e.json(404, { mensagem: 'Orçamento não encontrado ou token inválido.' })
+  const recusa = aprovacao.exigirSenha(e, os)
+  if (recusa) return e.json(recusa.status, recusa.corpo)
 
   const ler = (colecao, id) => {
     try {
@@ -77,6 +83,8 @@ routerAdd('POST', '/backend/v1/aprovacao/{id}', (e) => {
   const aprovacao = require(`${__hooks}/lib/aprovacao.js`)
   const os = aprovacao.ordemDoToken(e)
   if (!os) return e.json(404, { mensagem: 'Orçamento não encontrado ou token inválido.' })
+  const recusa = aprovacao.exigirSenha(e, os)
+  if (recusa) return e.json(recusa.status, recusa.corpo)
   if (aprovacao.DECIDIDA.indexOf(os.getString('status')) >= 0) {
     return e.json(409, { mensagem: 'A decisão sobre este orçamento já foi registrada.' })
   }

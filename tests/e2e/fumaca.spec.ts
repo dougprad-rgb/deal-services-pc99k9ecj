@@ -108,6 +108,14 @@ test('cliente aprova parte do orçamento pelo link (sem login)', async ({ page, 
     .token_aprovacao
 
   await page.goto(`/o/${os.os_id}?token=${token}`)
+  // Sem CPF/CNPJ no cadastro: a senha são os 4 últimos dígitos do celular.
+  await expect(page.getByText(/4 últimos dígitos do seu celular/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Troca de óleo')).toHaveCount(0)
+  await page.getByLabel('Senha do link').fill('1111')
+  await page.getByRole('button', { name: 'Abrir' }).click()
+  await expect(page.getByText(/Senha incorreta\. Restam 4/)).toBeVisible()
+  await page.getByLabel('Senha do link').fill('2222')
+  await page.getByRole('button', { name: 'Abrir' }).click()
   await expect(page.getByText('Troca de óleo')).toBeVisible({ timeout: 15_000 })
 
   await page.getByRole('checkbox').last().click() // recusa o filtro
@@ -118,4 +126,31 @@ test('cliente aprova parte do orçamento pelo link (sem login)', async ({ page, 
 
   const final = await (await request.get(`${pb}/api/collections/ordens_servico/records/${os.os_id}`, { headers: auth })).json()
   expect(final).toMatchObject({ status: 'parcialmente_aprovado', valor_aprovado: 120 })
+})
+
+test('cliente abre o link de assinatura com os 6 primeiros dígitos do CPF', async ({ page, request }) => {
+  const pb = process.env.E2E_PB_URL!
+  const login = await request.post(`${pb}/api/collections/users/auth-with-password`, {
+    data: { identity: 'consultor.a@teste.dev', password: SENHA },
+  })
+  const pedido = await (
+    await request.post(`${pb}/backend/v1/assinaturas`, {
+      headers: { Authorization: (await login.json()).token },
+      data: {
+        empresa_id: process.env.E2E_LOJA_A,
+        tipo: 'os',
+        modo: 'remoto',
+        referencia: `E2E-${test.info().project.name}-${Date.now()}`,
+        documento_html: '<html><body><h1>Ordem de serviço 4242</h1></body></html>',
+        itens: [],
+        signatario: { nome: 'Carlos Pereira', documento: '987.654.321-00' },
+      },
+    })
+  ).json()
+
+  await page.goto(`/assinar/${pedido.token}`)
+  await expect(page.getByText(/6 primeiros dígitos do seu CPF ou CNPJ/)).toBeVisible({ timeout: 15_000 })
+  await page.getByLabel('Senha do link').fill('987654')
+  await page.getByRole('button', { name: 'Abrir' }).click()
+  await expect(page.frameLocator('iframe').getByText('Ordem de serviço 4242').or(page.getByText('Ordem de serviço 4242')).first()).toBeVisible({ timeout: 15_000 })
 })
