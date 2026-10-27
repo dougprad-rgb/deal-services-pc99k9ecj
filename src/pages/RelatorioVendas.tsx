@@ -161,7 +161,7 @@ export const RelatorioVendas: React.FC = () => {
             <BarChart3 className="w-7 h-7 text-[#2563EB]" />
             Relatório de Vendas Perdidas
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Ticket médio de orçamentos aprovados e recusados, motivos de perda e produtos não
             autorizados pelos clientes.
           </p>
@@ -189,7 +189,7 @@ export const RelatorioVendas: React.FC = () => {
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Carregando relatório...</p>
+        <p className="text-sm text-slate-600">Carregando relatório...</p>
       ) : (
         <>
           {/* Stat Cards */}
@@ -276,7 +276,7 @@ export const RelatorioVendas: React.FC = () => {
               </CardHeader>
               <CardContent>
                 {metricas.motivosChart.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-8 text-center">
+                  <p className="text-xs text-slate-500 py-8 text-center">
                     Nenhum motivo registrado no período.
                   </p>
                 ) : (
@@ -308,7 +308,7 @@ export const RelatorioVendas: React.FC = () => {
               </CardHeader>
               <CardContent className="p-0">
                 {metricas.perdaPorConsultor.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-8 text-center">
+                  <p className="text-xs text-slate-500 py-8 text-center">
                     Nenhuma venda perdida no período.
                   </p>
                 ) : (
@@ -351,7 +351,7 @@ export const RelatorioVendas: React.FC = () => {
             </CardHeader>
             <CardContent className="p-0">
               {produtosNaoAutorizados.length === 0 ? (
-                <p className="text-xs text-slate-400 py-8 text-center">
+                <p className="text-xs text-slate-500 py-8 text-center">
                   Nenhum item recusado no período.
                 </p>
               ) : (

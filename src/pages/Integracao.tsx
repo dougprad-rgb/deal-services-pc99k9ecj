@@ -370,7 +370,7 @@ export default function Integracao() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                 Integração Dealernet Workflow
               </h1>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-600">
                 Conectividade bidirecional, mensageria assíncrona com retentativas e monitoramento
                 de logs
               </p>
@@ -488,7 +488,12 @@ export default function Integracao() {
                   >
                     Habilitar Integração
                   </Label>
-                  <Switch id="switch-ativo" checked={ativo} onCheckedChange={setAtivo} />
+                  <Switch
+                    id="switch-ativo"
+                    checked={ativo}
+                    onCheckedChange={setAtivo}
+                    aria-label="Integração ativa"
+                  />
                 </div>
               </div>
             </CardHeader>
@@ -513,7 +518,7 @@ export default function Integracao() {
                       className="font-mono text-xs bg-slate-50 focus:bg-white"
                       required
                     />
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Endereço base do webservice do Dealernet Workflow da concessionária (ex:
                       ambiente de homologação ou produção).
                     </p>
@@ -532,7 +537,7 @@ export default function Integracao() {
                       autoComplete="off"
                       className="font-mono text-xs bg-slate-50 focus:bg-white"
                     />
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Usado quando a URL aponta para o webservice aws_oficina.aspx.
                     </p>
                   </div>
@@ -579,7 +584,7 @@ export default function Integracao() {
                       onChange={(e) => setTipoOsPadrao(e.target.value.replace(/\D/g, ''))}
                       className="font-mono text-xs bg-slate-50 focus:bg-white"
                     />
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Usado no menu Agendamentos para consultar preços e abrir a O.S.
                     </p>
                   </div>
@@ -614,7 +619,7 @@ export default function Integracao() {
                         )}
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Utilizada tanto no envio de requisições autenticadas quanto na validação dos
                       webhooks de entrada.
                     </p>
@@ -635,7 +640,7 @@ export default function Integracao() {
                       readOnly
                       className="font-mono text-xs bg-slate-100 text-slate-600"
                     />
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Definido em Cadastro &gt; Empresas, no campo "Código no DMS".
                     </p>
                   </div>
@@ -676,7 +681,7 @@ export default function Integracao() {
                       {config?.ultimo_sync ? (
                         <span>{formatDate(config.ultimo_sync)}</span>
                       ) : (
-                        <span className="text-slate-400 italic">
+                        <span className="text-slate-500 italic">
                           Nenhuma sincronização registrada
                         </span>
                       )}
@@ -698,9 +703,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">O.S. Criada</p>
-                        <p className="text-[11px] text-slate-400">Nova recepção/abertura</p>
+                        <p className="text-[11px] text-slate-500">Nova recepção/abertura</p>
                       </div>
                       <Switch
+                        aria-label="O.S. Criada"
                         checked={!!eventos.os_criada}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, os_criada: checked }))
@@ -711,9 +717,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">O.S. Aprovada</p>
-                        <p className="text-[11px] text-slate-400">Pelo cliente ou oficina</p>
+                        <p className="text-[11px] text-slate-500">Pelo cliente ou oficina</p>
                       </div>
                       <Switch
+                        aria-label="O.S. Aprovada"
                         checked={!!eventos.os_aprovada}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, os_aprovada: checked }))
@@ -724,9 +731,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Cliente Criado</p>
-                        <p className="text-[11px] text-slate-400">Novo cadastro de cliente</p>
+                        <p className="text-[11px] text-slate-500">Novo cadastro de cliente</p>
                       </div>
                       <Switch
+                        aria-label="Cliente Criado"
                         checked={!!eventos.cliente_criado}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, cliente_criado: checked }))
@@ -737,9 +745,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Veículo Criado</p>
-                        <p className="text-[11px] text-slate-400">Novo veículo cadastrado</p>
+                        <p className="text-[11px] text-slate-500">Novo veículo cadastrado</p>
                       </div>
                       <Switch
+                        aria-label="Veículo Criado"
                         checked={!!eventos.veiculo_criado}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, veiculo_criado: checked }))
@@ -755,9 +764,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Kits do Catálogo</p>
-                        <p className="text-[11px] text-slate-400">Criado ou atualizado</p>
+                        <p className="text-[11px] text-slate-500">Criado ou atualizado</p>
                       </div>
                       <Switch
+                        aria-label="Kits do Catálogo"
                         checked={!!eventos.catalogo_kit_sync}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, catalogo_kit_sync: checked }))
@@ -768,9 +778,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Peças do Catálogo</p>
-                        <p className="text-[11px] text-slate-400">Criada ou atualizada</p>
+                        <p className="text-[11px] text-slate-500">Criada ou atualizada</p>
                       </div>
                       <Switch
+                        aria-label="Peças do Catálogo"
                         checked={!!eventos.catalogo_peca_sync}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, catalogo_peca_sync: checked }))
@@ -781,9 +792,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Serviços do Catálogo</p>
-                        <p className="text-[11px] text-slate-400">Criado ou atualizado</p>
+                        <p className="text-[11px] text-slate-500">Criado ou atualizado</p>
                       </div>
                       <Switch
+                        aria-label="Serviços do Catálogo"
                         checked={!!eventos.catalogo_servico_sync}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, catalogo_servico_sync: checked }))
@@ -801,7 +813,10 @@ export default function Integracao() {
                       Webhook de Entrada (Para configurar na Dealernet):
                     </span>
                   </div>
-                  <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-700 select-all overflow-x-auto">
+                  <div
+                    className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-700 select-all overflow-x-auto"
+                    tabIndex={0}
+                  >
                     {window.location.origin}/backend/v1/integracao/receber
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -926,13 +941,13 @@ export default function Integracao() {
             </CardHeader>
             <CardContent className="p-0">
               {loadingFila ? (
-                <div className="p-12 flex flex-col items-center justify-center text-slate-400">
+                <div className="p-12 flex flex-col items-center justify-center text-slate-500">
                   <RefreshCw className="w-8 h-8 animate-spin text-[#2563EB] mb-2" />
                   <p className="text-xs font-semibold">Carregando itens da fila...</p>
                 </div>
               ) : filaItens.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-500">
                     <Layers className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-700">Fila vazia</h4>
@@ -991,7 +1006,7 @@ export default function Integracao() {
                                 <span className="truncate">{item.ultimo_erro}</span>
                               </span>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-500">—</span>
                             )}
                           </TableCell>
                           <TableCell className="text-xs text-slate-500 whitespace-nowrap">
@@ -1040,13 +1055,13 @@ export default function Integracao() {
             </CardHeader>
             <CardContent className="p-0">
               {loadingLogs ? (
-                <div className="p-12 flex flex-col items-center justify-center text-slate-400">
+                <div className="p-12 flex flex-col items-center justify-center text-slate-500">
                   <RefreshCw className="w-8 h-8 animate-spin text-[#2563EB] mb-2" />
                   <p className="text-xs font-semibold">Carregando logs...</p>
                 </div>
               ) : logsItens.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-500">
                     <History className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-700">Nenhum log registrado</h4>
@@ -1079,7 +1094,7 @@ export default function Integracao() {
                             )}
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-slate-500">
                               {formatDate(log.created)}
                             </span>
                             <Button

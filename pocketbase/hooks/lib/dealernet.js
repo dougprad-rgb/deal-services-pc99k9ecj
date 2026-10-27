@@ -205,6 +205,9 @@ const VALIDADE_CACHE = {
   PRODUTOESTOQUE: 120,
   OFICINAKIT: 300,
   ITEMAVALIACAOGET: 3600,
+  // Cadastro de lojas e tipos de O.S. mudam raramente.
+  EMPRESAGET: 86400,
+  TIPOOS: 86400,
 }
 const CACHE_MAXIMO = 1500
 
@@ -240,12 +243,27 @@ function cacheGravar(chave, raw, segundos) {
  * cfg.forcar ignora o que está em memória; cfg.soCache não vai ao Dealernet (devolve
  * ok: false quando não há resposta guardada).
  */
-function chamar(cfg, operacao, corpo) {
+/**
+ * Webservices do Workflow usados: aws_oficina (padrão) e aws_fastserviceapi (consultas do
+ * FastService, ex.: tipos de O.S. por loja). Mesmo endereço base, usuário e senha.
+ */
+const SERVICOS = {
+  oficina: { classe: 'WS_Oficina', acao: 'AWS_OFICINA', arquivo: '' },
+  fastservice: {
+    classe: 'WS_FastServiceApi',
+    acao: 'AWS_FASTSERVICEAPI',
+    arquivo: 'aws_fastserviceapi.aspx',
+  },
+}
+
+function chamar(cfg, operacao, corpo, servico) {
+  const ws = SERVICOS[servico || 'oficina']
+  const url = ws.arquivo ? cfg.url.replace(/[^/]+\.aspx$/i, ws.arquivo) : cfg.url
   const validade = VALIDADE_CACHE[operacao] || 0
   // A senha não entra na chave.
   const chave = validade
     ? 'wf:' +
-      cfg.url +
+      url +
       '|' +
       cfg.usuario +
       '|' +
@@ -264,22 +282,26 @@ function chamar(cfg, operacao, corpo) {
   const envelope =
     '<?xml version="1.0" encoding="utf-8"?>' +
     '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:deal="DealerNet">' +
-    '<soapenv:Body><deal:WS_Oficina.' +
+    '<soapenv:Body><deal:' +
+    ws.classe +
+    '.' +
     operacao +
     '>' +
     corpo +
-    '</deal:WS_Oficina.' +
+    '</deal:' +
+    ws.classe +
+    '.' +
     operacao +
     '>' +
     '</soapenv:Body></soapenv:Envelope>'
 
   try {
     const res = $http.send({
-      url: cfg.url,
+      url: url,
       method: 'POST',
       headers: {
         'Content-Type': 'text/xml; charset=utf-8',
-        SOAPAction: '"DealerNetaction/AWS_OFICINA.' + operacao + '"',
+        SOAPAction: '"DealerNetaction/' + ws.acao + '.' + operacao + '"',
       },
       body: envelope,
       timeout: 60,

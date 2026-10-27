@@ -86,7 +86,7 @@ export const Login: React.FC = () => {
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
             Dealsys <span className="text-[#2563EB]">Services</span>
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-500">
             Gestão de pós-venda, recepção veicular e aprovação em tempo real
           </p>
         </div>
@@ -185,7 +185,7 @@ export const Login: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Acesso Demo pré-configurado:</span>
                   </div>
-                  <div className="text-slate-400 font-mono text-[11px]">
+                  <div className="text-slate-500 font-mono text-[11px]">
                     contato@dealsys.com.br / Dealsys@123
                   </div>
                 </div>

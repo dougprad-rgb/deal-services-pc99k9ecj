@@ -25,6 +25,8 @@ import { formatCurrency } from '@/lib/formatters'
 import {
   Select,
   SelectContent,
+  SelectLabel,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -164,16 +166,18 @@ function mesclarKit(
   let mantidos = 0
 
   for (const t of kit.tmos) {
-    const pecasDoKit = t.pecas.map((p): PecaItem => ({
-      id: novoId(),
-      referencia: p.referencia,
-      codigo: p.codigo,
-      descricao: p.descricao,
-      quantidade: p.quantidade,
-      valor: p.valor,
-      estoque: null,
-      erro: p.valor ? '' : 'Dealernet não precificou esta peça para o kit.',
-    }))
+    const pecasDoKit = t.pecas.map(
+      (p): PecaItem => ({
+        id: novoId(),
+        referencia: p.referencia,
+        codigo: p.codigo,
+        descricao: p.descricao,
+        quantidade: p.quantidade,
+        valor: p.valor,
+        estoque: null,
+        erro: p.valor ? '' : 'Dealernet não precificou esta peça para o kit.',
+      }),
+    )
 
     const i = lista.findIndex(
       (s) => (!s.kit_codigo || s.kit_codigo === kit.codigo) && mesmoTmo(s, t),
@@ -394,9 +398,37 @@ export default function Agendamentos() {
         if (padrao) setTipoOs(padrao.codigo_dealernet)
       })
       .catch(() => setDePara([]))
+      .finally(() => setDeParaCarregado(true))
   }, [empresaId])
 
   const tiposOs = useMemo(() => dePara.filter((d) => d.tipo === 'tipo_os' && d.ativo), [dePara])
+
+  // Sem tipos no De/Para: a lista vem do Dealernet, para escolher pelo nome (e não pelo código).
+  const [deParaCarregado, setDeParaCarregado] = useState(false)
+  const [tiposDealernet, setTiposDealernet] = useState<
+    { codigo: number; descricao: string; classificacao: string }[]
+  >([])
+  useEffect(() => {
+    if (!empresaId || !deParaCarregado || tiposOs.length > 0) return
+    let cancelado = false
+    dealernetService
+      .tiposOs(empresaId)
+      .then((r) => {
+        if (!cancelado && r.success) setTiposDealernet(r.tipos)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelado = true
+    }
+  }, [empresaId, deParaCarregado, tiposOs.length])
+  const gruposTipos = useMemo(() => {
+    const grupos = new Map<string, { codigo: number; descricao: string }[]>()
+    for (const t of tiposDealernet) {
+      const g = t.classificacao || 'Outros'
+      grupos.set(g, [...(grupos.get(g) ?? []), t])
+    }
+    return [...grupos.entries()]
+  }, [tiposDealernet])
   const kitsCadastrados = useMemo(() => dePara.filter((d) => d.tipo === 'kit'), [dePara])
 
   // Veículo do atendimento no cadastro do cliente (é de lá que vêm marca, modelo e ano).
@@ -1402,7 +1434,8 @@ export default function Agendamentos() {
             Agenda do Dealernet Workflow. Escolha o atendimento para montar e abrir a O.S.
           </p>
         </div>
-        <div className="flex items-end gap-2">
+        {/* No celular os filtros quebram de linha (antes o botão Atualizar saía da tela). */}
+        <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor="data-agenda" className="text-xs font-bold text-slate-700">
               Data
@@ -1429,6 +1462,28 @@ export default function Agendamentos() {
                     <SelectItem key={t.id} value={t.codigo_dealernet}>
                       {t.codigo_dealernet} — {t.descricao}
                     </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : tiposDealernet.length > 0 ? (
+              <Select value={tipoOs} onValueChange={setTipoOs}>
+                <SelectTrigger id="tipo-os" className="w-64 max-w-full">
+                  <SelectValue placeholder="Selecione o tipo de O.S." />
+                </SelectTrigger>
+                <SelectContent>
+                  {/* O tipo que veio da agenda pode não estar ativo na lista da loja. */}
+                  {tipoOs && !tiposDealernet.some((t) => String(t.codigo) === tipoOs) && (
+                    <SelectItem value={tipoOs}>{tipoOs} (da agenda)</SelectItem>
+                  )}
+                  {gruposTipos.map(([grupo, tipos]) => (
+                    <SelectGroup key={grupo}>
+                      <SelectLabel>{grupo}</SelectLabel>
+                      {tipos.map((t) => (
+                        <SelectItem key={t.codigo} value={String(t.codigo)}>
+                          {t.descricao}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>

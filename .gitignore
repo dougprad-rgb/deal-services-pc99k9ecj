@@ -58,3 +58,4 @@ producao.env
 # Testes (Playwright)
 test-results/
 playwright-report/
+tests/e2e/relatorio-acessibilidade-*.json*

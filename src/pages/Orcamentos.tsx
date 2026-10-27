@@ -316,7 +316,7 @@ export const Orcamentos: React.FC = () => {
             <FileSpreadsheet className="w-7 h-7 text-[#2563EB]" />
             Orçamentos & Ordens de Serviço
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Gestão de propostas, envio via WhatsApp, controle de aprovação e impressão.
           </p>
         </div>
@@ -348,7 +348,8 @@ export const Orcamentos: React.FC = () => {
         </div>
 
         {/* Filtro por Status */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
+        {/* No celular os filtros quebram de linha: todos ficam visíveis, sem rolagem escondida. */}
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 w-full md:w-auto">
           {[
             { id: 'todos', label: 'Todos' },
             { id: 'aguardando_aprovacao', label: 'Aguardando' },
@@ -375,7 +376,7 @@ export const Orcamentos: React.FC = () => {
       {/* Tabela de Orçamentos */}
       <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Carregando orçamentos...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Carregando orçamentos...</div>
         ) : ordensFiltradas.length === 0 ? (
           <div className="p-12 text-center text-sm text-slate-500">
             Nenhum orçamento encontrado com os filtros selecionados.
@@ -386,11 +387,11 @@ export const Orcamentos: React.FC = () => {
               <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
                 <tr>
                   <th className="py-3 px-4">O.S. / Veículo</th>
-                  <th className="py-3 px-4">Cliente</th>
-                  <th className="py-3 px-4">Valor Total</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">WhatsApp</th>
-                  <th className="py-3 px-4">Data Envio</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Cliente</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Valor Total</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Status</th>
+                  <th className="py-3 px-4 hidden md:table-cell">WhatsApp</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Data Envio</th>
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
@@ -409,23 +410,35 @@ export const Orcamentos: React.FC = () => {
                         <div className="font-bold text-slate-900 text-xs sm:text-sm">
                           {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-slate-500">
                           #{os.id.slice(0, 8).toUpperCase()}
+                        </div>
+                        {/* Celular: cliente, total e situação aqui; as colunas ficam ocultas e
+                            as ações continuam visíveis sem rolar a tabela. */}
+                        <div className="md:hidden mt-1 space-y-1">
+                          <div className="text-xs text-slate-600">
+                            {cliente?.nome || 'Cliente'} · {formatCurrency(os.valor_total || 0)}
+                          </div>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.color}`}
+                          >
+                            {badge.label}
+                          </span>
                         </div>
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 hidden md:table-cell">
                         <div className="font-semibold text-slate-800 text-xs sm:text-sm">
                           {cliente?.nome || 'Cliente'}
                         </div>
                         <div className="text-xs text-slate-500">{cliente?.telefone || '-'}</div>
                       </td>
 
-                      <td className="py-3 px-4 font-extrabold text-slate-900">
+                      <td className="py-3 px-4 font-extrabold text-slate-900 hidden md:table-cell">
                         {formatCurrency(os.valor_total || 0)}
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 hidden md:table-cell">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.color}`}
                         >
@@ -433,7 +446,7 @@ export const Orcamentos: React.FC = () => {
                         </span>
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 hidden md:table-cell">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                             os.status_envio_whatsapp === 'enviado' ||
@@ -451,7 +464,9 @@ export const Orcamentos: React.FC = () => {
                         </span>
                       </td>
 
-                      <td className="py-3 px-4 text-xs text-slate-500">{formatDate(os.created)}</td>
+                      <td className="py-3 px-4 text-xs text-slate-500 hidden md:table-cell">
+                        {formatDate(os.created)}
+                      </td>
 
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -516,7 +531,7 @@ export const Orcamentos: React.FC = () => {
                 </div>
 
                 <div className="text-right">
-                  <span className="text-xs text-slate-400 font-bold uppercase block">Total</span>
+                  <span className="text-xs text-slate-500 font-bold uppercase block">Total</span>
                   <span className="text-2xl font-extrabold text-[#1B2430]">
                     {formatCurrency(totalGeral > 0 ? totalGeral : selectedOS.valor_total)}
                   </span>
@@ -590,7 +605,7 @@ export const Orcamentos: React.FC = () => {
                     <tbody className="divide-y divide-slate-100">
                       {servicos.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-4 text-center text-slate-400">
+                          <td colSpan={4} className="py-4 text-center text-slate-500">
                             Nenhum serviço lançado nesta O.S.
                           </td>
                         </tr>
@@ -632,7 +647,7 @@ export const Orcamentos: React.FC = () => {
                     <tbody className="divide-y divide-slate-100">
                       {pecas.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="py-4 text-center text-slate-400">
+                          <td colSpan={5} className="py-4 text-center text-slate-500">
                             Nenhuma peça incluída.
                           </td>
                         </tr>
@@ -664,7 +679,7 @@ export const Orcamentos: React.FC = () => {
                     <strong>{formatCurrency(totalPecas)}</strong>
                   </div>
                   <div className="text-right">
-                    <span className="text-xs text-slate-400 block font-semibold">
+                    <span className="text-xs text-slate-500 block font-semibold">
                       Valor Total Final
                     </span>
                     <span className="text-xl font-extrabold text-[#2563EB]">

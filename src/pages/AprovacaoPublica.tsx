@@ -259,26 +259,26 @@ export const AprovacaoPublica: React.FC = () => {
 
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-600 text-left space-y-2">
             <div className="flex justify-between">
-              <span className="text-slate-400">Número da O.S.:</span>
+              <span className="text-slate-500">Número da O.S.:</span>
               <span className="font-bold font-mono text-slate-900">
                 #{ordem.id.slice(0, 8).toUpperCase()}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Valor Autorizado:</span>
+              <span className="text-slate-500">Valor Autorizado:</span>
               <span className="font-extrabold text-emerald-700 text-sm">
                 {formatCurrency(totalGeral)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Data de Aprovação:</span>
+              <span className="text-slate-500">Data de Aprovação:</span>
               <span className="font-medium text-slate-800">
                 {new Date().toLocaleDateString('pt-BR')}
               </span>
             </div>
           </div>
 
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             Você receberá atualizações sobre a entrega do veículo diretamente no seu WhatsApp (
             {cliente?.telefone}).
           </p>
@@ -339,7 +339,7 @@ export const AprovacaoPublica: React.FC = () => {
           </div>
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-600 text-left space-y-2">
             <div className="flex justify-between">
-              <span className="text-slate-400">Valor Autorizado:</span>
+              <span className="text-slate-500">Valor Autorizado:</span>
               <span className="font-extrabold text-amber-700 text-sm">
                 {formatCurrency(ordem.valor_aprovado || 0)}
               </span>
@@ -371,7 +371,7 @@ export const AprovacaoPublica: React.FC = () => {
           </div>
 
           <div className="bg-slate-50 px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-            <span className="text-slate-400 block font-semibold uppercase text-[10px]">
+            <span className="text-slate-500 block font-semibold uppercase text-[10px]">
               O.S. Número
             </span>
             <span className="font-mono font-extrabold text-[#1B2430]">
@@ -390,25 +390,25 @@ export const AprovacaoPublica: React.FC = () => {
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
             <div>
-              <span className="text-slate-400 block font-semibold">Veículo / Modelo</span>
+              <span className="text-slate-500 block font-semibold">Veículo / Modelo</span>
               <span className="font-bold text-slate-900 text-sm">
                 {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : '-'}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block font-semibold">Placa</span>
+              <span className="text-slate-500 block font-semibold">Placa</span>
               <span className="font-mono font-bold text-[#2563EB] text-sm">
                 {veiculo?.placa || '-'}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block font-semibold">Ano / Cor</span>
+              <span className="text-slate-500 block font-semibold">Ano / Cor</span>
               <span className="font-semibold text-slate-800">
                 {veiculo?.ano || '-'} • {veiculo?.cor || '-'}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block font-semibold">Quilometragem</span>
+              <span className="text-slate-500 block font-semibold">Quilometragem</span>
               <span className="font-semibold text-slate-800">
                 {veiculo?.quilometragem ? `${veiculo.quilometragem} km` : '-'}
               </span>
@@ -422,7 +422,7 @@ export const AprovacaoPublica: React.FC = () => {
             <CardTitle className="text-sm font-bold text-slate-800">
               Serviços Recomendados (Mão de Obra Técnica)
             </CardTitle>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] text-slate-500 mt-0.5">
               Desmarque os itens que você não deseja autorizar.
             </p>
           </CardHeader>
@@ -440,7 +440,7 @@ export const AprovacaoPublica: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {servicos.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-slate-400">
+                      <td colSpan={4} className="py-4 text-center text-slate-500">
                         Nenhum serviço discriminado.
                       </td>
                     </tr>
@@ -478,7 +478,7 @@ export const AprovacaoPublica: React.FC = () => {
             <CardTitle className="text-sm font-bold text-slate-800">
               Peças e Componentes Originais / Certificados
             </CardTitle>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] text-slate-500 mt-0.5">
               Desmarque os itens que você não deseja autorizar.
             </p>
           </CardHeader>
@@ -497,7 +497,7 @@ export const AprovacaoPublica: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {pecas.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-4 text-center text-slate-400">
+                      <td colSpan={5} className="py-4 text-center text-slate-500">
                         Nenhuma peça incluída.
                       </td>
                     </tr>
@@ -537,7 +537,7 @@ export const AprovacaoPublica: React.FC = () => {
         <div className="bg-[#1B2430] rounded-3xl p-6 text-white shadow-lg space-y-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-700 pb-4">
             <div className="space-y-1 text-center sm:text-left">
-              <span className="text-xs text-slate-400 uppercase tracking-wider font-bold">
+              <span className="text-xs text-slate-500 uppercase tracking-wider font-bold">
                 {algumRecusado ? 'Valor dos Itens Selecionados' : 'Total Geral da Proposta'}
               </span>
               <p className="text-xs text-slate-300">
@@ -568,7 +568,7 @@ export const AprovacaoPublica: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-xs text-slate-400 text-center sm:text-left">
+          <div className="text-xs text-slate-500 text-center sm:text-left">
             Condições: Pagamento em até 6x sem juros no cartão ou desconto à vista no Pix. Garantia
             de 90 dias em serviços e peças.
           </div>
@@ -619,7 +619,7 @@ export const AprovacaoPublica: React.FC = () => {
           </Button>
         </div>
 
-        <div className="text-center text-xs text-slate-400 pb-8">
+        <div className="text-center text-xs text-slate-500 pb-8">
           Ambiente Seguro de Aprovação Digital • {empresa?.nome || 'Dealsys Services'}
         </div>
       </div>

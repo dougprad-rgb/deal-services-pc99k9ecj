@@ -129,7 +129,7 @@ export const Clientes: React.FC = () => {
             <Users className="w-7 h-7 text-[#2563EB]" />
             Clientes & Frota
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Base de clientes cadastrados, histórico de ordens de serviço e veículos.
           </p>
         </div>
@@ -162,7 +162,7 @@ export const Clientes: React.FC = () => {
       {/* Lista de Clientes */}
       <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Carregando clientes...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Carregando clientes...</div>
         ) : clientesFiltrados.length === 0 ? (
           <div className="p-12 text-center text-sm text-slate-500">Nenhum cliente encontrado.</div>
         ) : (
@@ -171,10 +171,10 @@ export const Clientes: React.FC = () => {
               <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
                 <tr>
                   <th className="py-3 px-4">Nome do Cliente</th>
-                  <th className="py-3 px-4">Telefone / WhatsApp</th>
-                  <th className="py-3 px-4">E-mail</th>
-                  <th className="py-3 px-4">Veículos Vinculados</th>
-                  <th className="py-3 px-4">Histórico de O.S.</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Telefone / WhatsApp</th>
+                  <th className="py-3 px-4 hidden md:table-cell">E-mail</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Veículos Vinculados</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Histórico de O.S.</th>
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
               </thead>
@@ -185,20 +185,29 @@ export const Clientes: React.FC = () => {
 
                   return (
                     <tr key={cliente.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900">{cliente.nome}</td>
+                      <td className="py-3.5 px-4 font-bold text-slate-900">
+                        {cliente.nome}
+                        {/* Celular: telefone aqui; as outras colunas ficam ocultas e o botão
+                            Ver Perfil continua visível sem rolar a tabela. */}
+                        <div className="md:hidden text-xs font-medium text-slate-600 mt-0.5">
+                          {cliente.telefone}
+                        </div>
+                      </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         <div className="flex items-center gap-1.5 text-slate-700 text-xs font-medium">
                           <Phone className="w-3.5 h-3.5 text-emerald-600" />
                           <span>{cliente.telefone}</span>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 text-xs text-slate-500">{cliente.email || '-'}</td>
+                      <td className="py-3.5 px-4 text-xs text-slate-500 hidden md:table-cell">
+                        {cliente.email || '-'}
+                      </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         {veiculosDoCliente.length === 0 ? (
-                          <span className="text-xs text-slate-400">Nenhum veículo</span>
+                          <span className="text-xs text-slate-500">Nenhum veículo</span>
                         ) : (
                           <div className="flex flex-wrap gap-1">
                             {veiculosDoCliente.map((v) => (
@@ -213,7 +222,7 @@ export const Clientes: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
                           {ordensDoCliente.length} O.S.
                         </span>
@@ -383,7 +392,7 @@ export const Clientes: React.FC = () => {
                           <span className="font-bold font-mono text-slate-900">
                             #{o.id.slice(0, 8).toUpperCase()}
                           </span>
-                          <span className="text-slate-400 ml-2">{formatDate(o.created)}</span>
+                          <span className="text-slate-500 ml-2">{formatDate(o.created)}</span>
                           <div className="text-slate-600 mt-0.5">
                             Status:{' '}
                             <strong className="uppercase">{o.status.replace('_', ' ')}</strong>

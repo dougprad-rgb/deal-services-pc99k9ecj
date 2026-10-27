@@ -28,6 +28,20 @@ describe('agenda do dia', () => {
     expect(lista[0]).toMatchObject({ cliente_nome: 'CLIENTE CELULAR OK', consultor_nome: 'CONSULTOR TESTE' })
   })
 
+  it('agenda completa (app): traz também o que mudou de situação, como o cancelado', async () => {
+    const r = await dealernet(token, 'agendamentos', {
+      empresa_id: lojaA,
+      data: '2026-10-28',
+      incluir_todos: true,
+    })
+    const lista = r.dados.agendamentos as { codigo: number; status: string }[]
+    expect(lista.map((a) => [a.codigo, a.status])).toEqual([
+      [9001, 'CON'],
+      [9002, 'AGE'],
+      [9003, 'CAN'],
+    ])
+  })
+
   it('consultar a agenda não grava nada no Dealernet', async () => {
     await dealernet(token, 'agendamentos', { empresa_id: lojaA, data: '2026-10-28' })
     const ops = (await falso.chamadas()).map((c) => c.operacao)
@@ -96,4 +110,28 @@ describe('celular do cliente para WhatsApp/SMS', () => {
     const ops = (await falso.chamadas()).map((c) => c.operacao)
     expect(ops).not.toContain('OFICINASMS')
   })
+})
+
+describe('tipos de O.S. da loja (Dealernet)', () => {
+  it('lista só os ativos da loja, pelo nome, com os de Cliente primeiro', async () => {
+    const r = await dealernet(token, 'tipos_os', { empresa_id: lojaA })
+    expect(r.dados.success).toBe(true)
+    expect(r.dados.tipos.map((t: { codigo: number }) => t.codigo)).toEqual([2, 5, 16])
+    expect(r.dados.tipos[0]).toEqual({ codigo: 2, descricao: 'AC - ACESSORIOS CLIENTE', classificacao: 'Cliente' })
+  })
+
+  it('a loja é procurada pelo "Código no DMS" e a consulta não grava nada', async () => {
+    // forcar: sem a cópia de 1 dia em memória (a consulta anterior já guardou).
+    await dealernet(token, 'tipos_os', { empresa_id: lojaA, forcar: true })
+    const chamadas = await falso.chamadas()
+    const empresa = chamadas.find((c) => c.operacao === 'EMPRESAGET')
+    expect(empresa?.corpo).toContain('<deal:Empresain>3</deal:Empresain>')
+    expect(chamadas.map((c) => c.operacao).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+})
+
+it('tipos de O.S. ficam 1 dia em memória: a segunda consulta não vai ao Dealernet', async () => {
+  await falso.reiniciar()
+  await dealernet(token, 'tipos_os', { empresa_id: lojaA })
+  expect((await falso.chamadas()).filter((c) => c.operacao === 'TIPOOS')).toHaveLength(0)
 })

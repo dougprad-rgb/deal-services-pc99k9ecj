@@ -13,10 +13,10 @@
  */
 import http from 'node:http'
 
-const envelope = (operacao, corpo) =>
+const envelope = (operacao, corpo, classe = 'WS_Oficina') =>
   '<?xml version="1.0" encoding="utf-8"?>' +
   '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
-  `<WS_Oficina.${operacao}Response xmlns="DealerNet">${corpo}</WS_Oficina.${operacao}Response>` +
+  `<${classe}.${operacao}Response xmlns="DealerNet">${corpo}</${classe}.${operacao}Response>` +
   '</SOAP-ENV:Body></SOAP-ENV:Envelope>'
 
 const retorno = (status, mensagem, chave = 0) =>
@@ -69,6 +69,29 @@ const PADRAO = {
         retorno(1, ''),
     ),
   GETDADOSCLIENTE: (corpo) => cliente(Number(/<deal:Codigo>(\d+)</.exec(corpo)?.[1] || 0)),
+  EMPRESAGET: (corpo) =>
+    /<deal:Empresain>3</.test(corpo)
+      ? envelope(
+          'EMPRESAGET',
+          '<Sdt_empresadados><Empresa_Codigo>3</Empresa_Codigo><Empresa_Nome>LOJA A</Empresa_Nome>' +
+            '<Empresa_DocIdentificador>11222333000181</Empresa_DocIdentificador></Sdt_empresadados>' +
+            retorno(1, ''),
+        )
+      : envelope('EMPRESAGET', retorno(0, 'Empresa não encontrada')),
+  TIPOOS: (corpo) => {
+    const tipo = (codigo, descricao, classe, ativo = true) =>
+      `<SDT_FSTipoOSOut xmlns="DealerNet"><TipoOS_Codigo>${codigo}</TipoOS_Codigo>` +
+      `<TipoOS_Descricao>${descricao}</TipoOS_Descricao><TipoOS_Status>${ativo}</TipoOS_Status>` +
+      `<Classificacao_Descricao>${classe}</Classificacao_Descricao></SDT_FSTipoOSOut>`
+    // Só a loja do CNPJ pedido (11222333000181); outro CNPJ não tem tipos.
+    const itens = /11222333000181/.test(corpo)
+      ? tipo(16, 'E1 - CORTESIA VEICULOS NOVOS', 'Departamento') +
+        tipo(2, 'AC - ACESSORIOS CLIENTE', 'Cliente') +
+        tipo(5, 'GA - GARANTIA FABRICA', 'Garantia') +
+        tipo(99, 'ZZ - DESATIVADO', 'Cliente', false)
+      : ''
+    return envelope('TIPOOS', `<Sdt_fstipoosout>${itens}</Sdt_fstipoosout>`, 'WS_FastServiceApi')
+  },
   USUARIOGET: () =>
     envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),
 }
@@ -98,7 +121,7 @@ export function iniciarDealernetFalso(porta = 0) {
       }
       if (url.startsWith('/__falso/chamadas')) return json(200, chamadas)
 
-      const operacao = /WS_Oficina\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
+      const operacao = /WS_(?:Oficina|FastServiceApi)\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
       chamadas.push({ operacao, corpo })
       const xml =
         respostas[operacao] ??

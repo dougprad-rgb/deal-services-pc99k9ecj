@@ -521,7 +521,9 @@ export const Catalogo: React.FC = () => {
         resultado.kitsCriados > 0 ? `${resultado.kitsCriados} kit(s) criado(s)` : null,
         resultado.kitsAtualizados > 0 ? `${resultado.kitsAtualizados} kit(s) atualizado(s)` : null,
         resultado.pecasCriadas > 0 ? `${resultado.pecasCriadas} peça(s) criada(s)` : null,
-        resultado.pecasAtualizadas > 0 ? `${resultado.pecasAtualizadas} peça(s) atualizada(s)` : null,
+        resultado.pecasAtualizadas > 0
+          ? `${resultado.pecasAtualizadas} peça(s) atualizada(s)`
+          : null,
         resultado.servicosCriados > 0 ? `${resultado.servicosCriados} serviço(s) criado(s)` : null,
         resultado.servicosAtualizados > 0
           ? `${resultado.servicosAtualizados} serviço(s) atualizado(s)`
@@ -594,7 +596,7 @@ export const Catalogo: React.FC = () => {
             <BookOpen className="w-7 h-7 text-[#2563EB]" />
             Cardápio de Serviços & Peças (Catálogo)
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-600 mt-1">
             Cadastre sua tabela de mão de obra padrão, peças frequentes e kits prontos para orçar em
             segundos.
           </p>
@@ -639,8 +641,8 @@ export const Catalogo: React.FC = () => {
         </div>
       </div>
 
-      {/* Navegação entre Abas */}
-      <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-3 pt-2">
+      {/* Navegação entre Abas (no celular quebra de linha: a aba Kits ficava fora da tela) */}
+      <div className="flex flex-wrap border-b border-slate-200 bg-white rounded-t-2xl px-3 pt-2">
         <button
           onClick={() => {
             setAbaAtiva('servicos')
@@ -716,7 +718,7 @@ export const Catalogo: React.FC = () => {
 
         <div className="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
           {abaAtiva === 'servicos' && (
-            <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-1 sm:pb-0">
+            <div className="flex flex-wrap items-center gap-1 max-w-full">
               <button
                 onClick={() => setCategoriaFiltro('todas')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
@@ -760,7 +762,7 @@ export const Catalogo: React.FC = () => {
       {abaAtiva === 'servicos' && (
         <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
           {loading ? (
-            <div className="p-12 text-center text-sm text-slate-400">
+            <div className="p-12 text-center text-sm text-slate-500">
               Carregando serviços do catálogo...
             </div>
           ) : servicosFiltrados.length === 0 ? (
@@ -863,7 +865,7 @@ export const Catalogo: React.FC = () => {
       {abaAtiva === 'pecas' && (
         <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
           {loading ? (
-            <div className="p-12 text-center text-sm text-slate-400">
+            <div className="p-12 text-center text-sm text-slate-500">
               Carregando peças do catálogo...
             </div>
           ) : pecasFiltradas.length === 0 ? (
@@ -901,7 +903,7 @@ export const Catalogo: React.FC = () => {
                             {p.codigo}
                           </span>
                         )}
-                        {p.fabricante && <span className="text-slate-400">{p.fabricante}</span>}
+                        {p.fabricante && <span className="text-slate-500">{p.fabricante}</span>}
                         {!p.codigo && !p.fabricante && '-'}
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -965,7 +967,7 @@ export const Catalogo: React.FC = () => {
       {abaAtiva === 'kits' && (
         <div className="space-y-4">
           {loading ? (
-            <div className="p-12 text-center text-sm text-slate-400 bg-white rounded-2xl border">
+            <div className="p-12 text-center text-sm text-slate-500 bg-white rounded-2xl border">
               Carregando kits do catálogo...
             </div>
           ) : kitsFiltrados.length === 0 ? (
@@ -1016,7 +1018,7 @@ export const Catalogo: React.FC = () => {
                         <div className="text-right shrink-0">
                           {k.desconto_percentual && k.desconto_percentual > 0 ? (
                             <div className="space-y-0.5">
-                              <span className="text-xs text-slate-400 line-through block">
+                              <span className="text-xs text-slate-500 line-through block">
                                 {formatCurrency(totalBruto)}
                               </span>
                               <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
@@ -1038,7 +1040,7 @@ export const Catalogo: React.FC = () => {
                       <div className="mt-4 pt-3 border-t border-slate-100 space-y-3">
                         {k.itens_servicos && k.itens_servicos.length > 0 && (
                           <div>
-                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
                               Serviços Inclusos ({k.itens_servicos.length})
                             </span>
                             <div className="space-y-1">
@@ -1062,7 +1064,7 @@ export const Catalogo: React.FC = () => {
 
                         {k.itens_pecas && k.itens_pecas.length > 0 && (
                           <div>
-                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
                               Peças Inclusas ({k.itens_pecas.length})
                             </span>
                             <div className="space-y-1">
@@ -1088,7 +1090,7 @@ export const Catalogo: React.FC = () => {
 
                     {/* Footer card */}
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-slate-500">
                         Composição: {k.itens_servicos?.length || 0} serviço(s) +{' '}
                         {k.itens_pecas?.length || 0} peça(s)
                       </span>
@@ -1476,7 +1478,7 @@ export const Catalogo: React.FC = () => {
                 {/* Lista de serviços adicionados */}
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {kitForm.itens_servicos.length === 0 ? (
-                    <div className="py-4 text-center text-xs text-slate-400">
+                    <div className="py-4 text-center text-xs text-slate-500">
                       Nenhum serviço adicionado ao kit ainda.
                     </div>
                   ) : (
@@ -1566,7 +1568,7 @@ export const Catalogo: React.FC = () => {
                 {/* Lista de peças adicionadas */}
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {kitForm.itens_pecas.length === 0 ? (
-                    <div className="py-4 text-center text-xs text-slate-400">
+                    <div className="py-4 text-center text-xs text-slate-500">
                       Nenhuma peça adicionada ao kit ainda.
                     </div>
                   ) : (
@@ -1632,7 +1634,7 @@ export const Catalogo: React.FC = () => {
               </div>
 
               <div className="text-right">
-                <span className="text-xs text-slate-400 block font-semibold">
+                <span className="text-xs text-slate-500 block font-semibold">
                   Preço Final Promocional do Kit
                 </span>
                 <span className="text-2xl font-extrabold text-[#2563EB]">
@@ -1662,7 +1664,10 @@ export const Catalogo: React.FC = () => {
       </Dialog>
 
       {/* ===================== MODAL DE IMPORTAÇÃO VIA IA ===================== */}
-      <Dialog open={modalImportarOpen} onOpenChange={(open) => !importando && setModalImportarOpen(open)}>
+      <Dialog
+        open={modalImportarOpen}
+        onOpenChange={(open) => !importando && setModalImportarOpen(open)}
+      >
         <DialogContent className="bg-white rounded-2xl max-w-md">
           <DialogHeader>
             <DialogTitle className="text-slate-900 font-bold flex items-center gap-2">
@@ -1675,9 +1680,9 @@ export const Catalogo: React.FC = () => {
             <p className="text-xs text-slate-500 leading-relaxed">
               Envie o arquivo da montadora com a tabela de peças, serviços ou kits de revisão, em{' '}
               <strong>qualquer formato</strong>: Excel, CSV, PDF (inclusive escaneado), Word,
-              PowerPoint, texto ou até a foto da tabela. Nosso motor de extração local lê o arquivo e
-              cadastra automaticamente no catálogo — peças e serviços já existentes (mesmo nome) têm
-              o preço atualizado em vez de duplicados.
+              PowerPoint, texto ou até a foto da tabela. Nosso motor de extração local lê o arquivo
+              e cadastra automaticamente no catálogo — peças e serviços já existentes (mesmo nome)
+              têm o preço atualizado em vez de duplicados.
             </p>
 
             {importando ? (
@@ -1691,11 +1696,7 @@ export const Catalogo: React.FC = () => {
                 <span className="text-xs text-slate-500 font-medium">
                   Clique para selecionar o arquivo (qualquer formato)
                 </span>
-                <input
-                  type="file"
-                  className="hidden"
-                  onChange={handleSelecionarArquivoImportar}
-                />
+                <input type="file" className="hidden" onChange={handleSelecionarArquivoImportar} />
               </label>
             )}
           </div>

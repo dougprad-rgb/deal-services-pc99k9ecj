@@ -203,6 +203,7 @@ export default function Layout() {
             </div>
             <button
               onClick={() => setMobileMenuOpen(false)}
+              aria-label="Fechar menu"
               className="lg:hidden text-slate-400 hover:text-white p-1 rounded-md"
             >
               <X className="w-5 h-5" />
@@ -286,6 +287,8 @@ export default function Layout() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu"
+              aria-expanded={mobileMenuOpen}
               className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
             >
               <Menu className="w-5 h-5" />
@@ -388,7 +391,12 @@ export default function Layout() {
         </header>
 
         {/* Dynamic page container (max 1200px centered) */}
-        <main className={`flex-1 overflow-y-auto ${modoApp ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'}`}>
+        {/* tabIndex: a área com rolagem precisa ser alcançável pelo teclado (WCAG). */}
+        <main
+          tabIndex={0}
+          aria-label="Conteúdo da página"
+          className={`flex-1 overflow-y-auto focus:outline-none ${modoApp ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'}`}
+        >
           <div className="max-w-[1200px] mx-auto w-full">
             {empresas.length === 0 && location.pathname !== '/empresas' ? (
               // Conta sem nenhuma loja liberada (multiempresa): diz o que fazer.

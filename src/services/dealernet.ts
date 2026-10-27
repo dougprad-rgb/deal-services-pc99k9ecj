@@ -285,6 +285,16 @@ export const dealernetService = {
    * Agendamentos do dia (AAAA-MM-DD) na empresa ativa. É o modo rápido: o nome do cliente
    * só vem se já estiver em memória no servidor; o resto a tela busca com conferirCliente.
    */
+  /** Tipos de O.S. ativos da loja, consultados no Dealernet (nome e classificação). */
+  tiposOs(empresaId: string) {
+    return chamar<
+      Resposta & {
+        padrao: number
+        tipos: { codigo: number; descricao: string; classificacao: string }[]
+      }
+    >('tipos_os', { empresa_id: empresaId })
+  },
+
   listarAgendamentos(empresaId: string, data: string) {
     return chamar<
       Resposta & {

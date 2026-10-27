@@ -154,3 +154,37 @@ test('cliente abre o link de assinatura com os 6 primeiros dígitos do CPF', asy
   await page.getByRole('button', { name: 'Abrir' }).click()
   await expect(page.frameLocator('iframe').getByText('Ordem de serviço 4242').or(page.getByText('Ordem de serviço 4242')).first()).toBeVisible({ timeout: 15_000 })
 })
+
+test('nenhuma tela transborda para os lados no celular', async ({ page }, info) => {
+  test.skip(info.project.name !== 'celular', 'só no celular')
+  await entrar(page, 'admin.a')
+  for (const [rota] of TELAS) {
+    await page.goto(rota)
+    await page.waitForTimeout(1500)
+    const vazando = await page.evaluate(() => {
+      const largura = document.documentElement.clientWidth
+      return [...document.querySelectorAll('button, a, input, select')]
+        .filter((el) => {
+          const r = el.getBoundingClientRect()
+          return r.width > 0 && r.right > largura + 1
+        })
+        .map((el) => (el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 30))
+    })
+    expect(vazando, `controles fora da tela em ${rota}`).toEqual([])
+  }
+})
+
+test('Agenda: tipo de O.S. escolhido pelo nome (lista do Dealernet), agrupado', async ({ page }, info) => {
+  await entrar(page, 'admin.a')
+  await page.goto('/agendamentos')
+  await page.locator('#tipo-os').click()
+  await expect(page.getByRole('option', { name: 'AC - ACESSORIOS CLIENTE' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Garantia', { exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /DESATIVADO/ })).toHaveCount(0)
+  await page.getByRole('option', { name: 'AC - ACESSORIOS CLIENTE' }).click()
+  await expect(page.locator('#tipo-os')).toContainText('AC - ACESSORIOS CLIENTE')
+  await page.screenshot({ path: `test-results/tour/${info.project.name}-agenda-tipo.png` })
+  await page.goto('/')
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: `test-results/tour/${info.project.name}-painel.png` })
+})
