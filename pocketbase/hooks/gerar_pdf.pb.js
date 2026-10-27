@@ -1,7 +1,49 @@
+/**
+ * Folha do orçamento para imprimir/salvar em PDF (só a equipe da loja).
+ *
+ *  POST /backend/v1/orcamento/{id}/pdf-link   (login) link de uso único, válido por 5 minutos
+ *  GET  /backend/v1/orcamento/{id}/pdf?chave=  a folha; a chave só abre uma vez
+ *
+ * A folha abre numa janela nova (navegador ou app), que não leva o login: por isso o link
+ * de uso único, em vez de deixar a rota aberta para quem tiver o id da O.S.
+ */
+routerAdd(
+  'POST',
+  '/backend/v1/orcamento/{id}/pdf-link',
+  (e) => {
+    let ordem
+    try {
+      ordem = $app.findRecordById('ordens_servico', e.request.pathValue('id'))
+    } catch (_) {
+      return e.json(404, { error: 'Ordem de serviço não encontrada' })
+    }
+    if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, ordem.getString('empresa_id'))) {
+      return e.json(403, { error: 'Você não tem acesso a esta empresa.' })
+    }
+    const chave = $security.randomString(40)
+    $app.store().set('pdf:' + chave, JSON.stringify({ id: ordem.id, expira: Date.now() + 300000 }))
+    return e.json(200, { url: '/backend/v1/orcamento/' + ordem.id + '/pdf?chave=' + chave })
+  },
+  $apis.requireAuth(),
+)
+
 routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
   const ordemId = e.request.pathValue('id')
   if (!ordemId) {
     return e.json(400, { error: 'ID da ordem não informado' })
+  }
+
+  // Link de uso único gerado com login (POST .../pdf-link).
+  const chave = String(e.requestInfo().query.chave || '')
+  let link = null
+  try {
+    link = JSON.parse($app.store().get('pdf:' + chave) || 'null')
+  } catch (_) {}
+  if (chave) $app.store().remove('pdf:' + chave)
+  if (!link || link.id !== ordemId || link.expira < Date.now()) {
+    return e.json(403, {
+      error: 'Link do orçamento vencido ou já usado. Peça o PDF de novo no sistema.',
+    })
   }
 
   let ordem

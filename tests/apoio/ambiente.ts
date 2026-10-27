@@ -36,7 +36,14 @@ export default async function setup(projeto: TestProject) {
     'dealsys-pocketbase-teste',
     { deleteOnExit: false },
   )
-  container = await imagem
+  // Teste de carga: mesmo limite de memória de produção (deploy/banco: mem_limit 512m).
+  const memoriaGb = Number(process.env.PB_MEMORIA_GB || 0)
+  const cpus = Number(process.env.PB_CPUS || 0)
+  const limitada = memoriaGb
+    ? imagem.withResourcesQuota({ memory: memoriaGb, ...(cpus ? { cpu: cpus } : {}) })
+    : imagem
+  container = await limitada
+    .withEnvironment(process.env.PB_GOMEMLIMIT ? { GOMEMLIMIT: process.env.PB_GOMEMLIMIT } : {})
     .withExposedPorts(8090)
     .withWaitStrategy(Wait.forHttp('/api/health', 8090).forStatusCode(200))
     .withStartupTimeout(120_000)
@@ -50,6 +57,14 @@ export default async function setup(projeto: TestProject) {
   const { token: superToken } = await api(base, '/api/collections/_superusers/auth-with-password', '', {
     identity: SUPER.email,
     password: SUPER.senha,
+  })
+
+  // Limite de requisições (migração 0038) desligado nos testes funcionais: tudo sai do mesmo
+  // IP, muito mais rápido que uma loja. tests/integracao/limitador.test.ts liga e confere.
+  await fetch(base + '/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: superToken },
+    body: JSON.stringify({ rateLimits: { enabled: false } }),
   })
 
   const criar = (colecao: string, dados: Record<string, unknown>) =>
@@ -93,6 +108,7 @@ export default async function setup(projeto: TestProject) {
   projeto.provide('lojaA', lojaA.id)
   projeto.provide('lojaB', lojaB.id)
   projeto.provide('superToken', superToken)
+  projeto.provide('containerId', container.getId())
 
   return async () => {
     await container?.stop()
@@ -107,5 +123,6 @@ declare module 'vitest' {
     lojaA: string
     lojaB: string
     superToken: string
+    containerId: string
   }
 }

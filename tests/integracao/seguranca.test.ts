@@ -171,3 +171,43 @@ describe('perfis', () => {
     expect(r.status).toBe(403)
   })
 })
+
+describe('PDF do orçamento: link de uso único', () => {
+  it('sem chave não abre', async () => {
+    const r = await chamar(`/backend/v1/orcamento/${osDaLojaA}/pdf`)
+    expect(r.status).toBe(403)
+  })
+
+  it('pedir o link exige login da loja', async () => {
+    expect((await chamar(`/backend/v1/orcamento/${osDaLojaA}/pdf-link`, { metodo: 'POST' })).status).toBe(401)
+    const outra = await chamar(`/backend/v1/orcamento/${osDaLojaA}/pdf-link`, {
+      metodo: 'POST',
+      token: await entrar('consultor.b'),
+    })
+    expect(outra.status).toBe(403)
+  })
+
+  it('o link abre uma vez só', async () => {
+    const { dados } = await chamar(`/backend/v1/orcamento/${osDaLojaA}/pdf-link`, {
+      metodo: 'POST',
+      token: await entrar('consultor.a'),
+    })
+    const primeira = await chamar(dados.url)
+    expect(primeira.status).toBe(200)
+    expect(primeira.dados.texto).toContain('Cliente Sigiloso')
+    expect((await chamar(dados.url)).status).toBe(403)
+  })
+})
+
+describe('webhook do Dealernet', () => {
+  it('chave errada é recusada e não grava nada no banco', async () => {
+    const sup = inject('superToken')
+    const antes = (await chamar('/api/collections/integracoes_logs/records?perPage=1', { token: sup })).dados.totalItems
+    const r = await chamar('/backend/v1/integracao/receber', {
+      corpo: { empresa_id: inject('lojaA'), entidade: 'lixo', dados: { x: 'y'.repeat(1000) } },
+    })
+    const depois = (await chamar('/api/collections/integracoes_logs/records?perPage=1', { token: sup })).dados.totalItems
+    expect(r.status).toBeGreaterThanOrEqual(401)
+    expect(depois).toBe(antes)
+  })
+})
