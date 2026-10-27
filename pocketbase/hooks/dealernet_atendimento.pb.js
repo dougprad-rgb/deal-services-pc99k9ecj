@@ -942,6 +942,65 @@ routerAdd(
       return e.json(200, Object.assign({ success: true }, t))
     }
 
+    // ------------------------------------------------------------------ tipos_os
+    // Tipos de O.S. ativos da loja, direto do Dealernet (consultas, nada é gravado): o CNPJ da
+    // loja vem do EMPRESAGET (pelo "Código no DMS") e filtra o TIPOOS do FastService. Assim o
+    // consultor escolhe pelo nome, mesmo sem os tipos cadastrados no De/Para. 1 dia em memória.
+    if (acao === 'tipos_os') {
+      const emp = wf.chamar(
+        cfg,
+        'EMPRESAGET',
+        wf.credenciais(cfg) +
+          wf.campos([
+            ['Empresain', cfg.empresaWf],
+            ['Empresadocumentoin', ''],
+          ]),
+      )
+      const noDoc = emp.ok ? wf.achar(emp.raiz, 'Empresa_DocIdentificador') : null
+      const documento = noDoc ? noDoc.texto.trim() : ''
+      if (!documento) {
+        return e.json(200, {
+          success: false,
+          mensagem: emp.erro || 'Loja não encontrada no Dealernet (confira o "Código no DMS").',
+        })
+      }
+      const res = wf.chamar(
+        cfg,
+        'TIPOOS',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fstipoosin',
+              {
+                xml: wf.campos([
+                  ['Empresa_Documento', documento],
+                  ['Sigla', ''],
+                  ['Descricao', ''],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (!res.ok) return e.json(200, { success: false, mensagem: res.erro })
+      const ORDEM = { Cliente: 0, Garantia: 1, Departamento: 2 }
+      const ordem = (c) => (c in ORDEM ? ORDEM[c] : 9)
+      const tipos = wf
+        .filhos(wf.achar(res.raiz, 'Sdt_fstipoosout'), 'SDT_FSTipoOSOut')
+        .filter((t) => wf.txt(t, 'TipoOS_Status') === 'true')
+        .map((t) => ({
+          codigo: wf.num(t, 'TipoOS_Codigo'),
+          descricao: wf.txt(t, 'TipoOS_Descricao').replace(/\s+/g, ' ').trim(),
+          classificacao: wf.txt(t, 'Classificacao_Descricao'),
+        }))
+        .sort(
+          (a, b) =>
+            ordem(a.classificacao) - ordem(b.classificacao) ||
+            a.descricao.localeCompare(b.descricao),
+        )
+      return e.json(200, { success: true, padrao: cfg.tipoOsPadrao, tipos: tipos })
+    }
+
     if (acao === 'cliente') {
       const r = lerCliente(inteiro(body.cliente_codigo))
       if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
@@ -1271,8 +1330,14 @@ routerAdd(
           .trim()
       } catch (_) {}
       const mesmaMarca = (a, b) =>
-        String(a).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase() ===
-        String(b).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+        String(a)
+          .normalize('NFD')
+          .replace(/[̀-ͯ]/g, '')
+          .toUpperCase() ===
+        String(b)
+          .normalize('NFD')
+          .replace(/[̀-ͯ]/g, '')
+          .toUpperCase()
 
       let motivo = ''
       if (marcaLoja && marcaKit && !mesmaMarca(marcaLoja, marcaKit)) {
@@ -2936,7 +3001,8 @@ routerAdd(
               mensagem: 'Celular inválido: informe DDD e os 9 dígitos.',
             })
           }
-          if (informado !== t.telefone) guardarTelefoneCorrigido(body.cliente_codigo, informado, t.telefone_dealernet)
+          if (informado !== t.telefone)
+            guardarTelefoneCorrigido(body.cliente_codigo, informado, t.telefone_dealernet)
           body.telefone = informado
         }
       }

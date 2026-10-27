@@ -2,3 +2,13 @@ section[aria-label^='Notifications'] {
   padding: 0 !important;
   margin: 0 !important;
 }
+
+/* Avisos coloridos (richColors) no tema claro: o padrão do Sonner fica abaixo do contraste
+   mínimo WCAG AA (4,5:1) — o aviso amarelo tinha 3,1:1. Mesmo tom, mais escuro. */
+[data-sonner-toaster][data-theme='light'] [data-sonner-toast][data-rich-colors='true'],
+[data-sonner-toaster][data-sonner-theme='light'] [data-sonner-toast][data-rich-colors='true'] {
+  --success-text: hsl(140, 100%, 25%);
+  --info-text: hsl(210, 92%, 42%);
+  --warning-text: hsl(31, 92%, 34%);
+  --error-text: hsl(360, 100%, 42%);
+}
