@@ -241,10 +241,10 @@ export default function Layout() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-white truncate">
-                {empresaAtiva?.nome || 'Oficina Demo Motors'}
+                {empresaAtiva?.nome || 'Nenhuma loja selecionada'}
               </p>
               <p className="text-xs text-slate-400 truncate">
-                {perfil ? `Seu perfil: ${rotuloDoPerfil(perfil)}` : 'Multi-empresa ativa'}
+                {perfil ? `Seu perfil: ${rotuloDoPerfil(perfil)}` : 'Escolha a loja no topo'}
               </p>
             </div>
           </div>
@@ -254,12 +254,12 @@ export default function Layout() {
             <div className="flex items-center gap-2.5 min-w-0">
               <Avatar className="w-8 h-8 border border-slate-700">
                 <AvatarFallback className="bg-[#2563EB] text-white font-bold text-xs">
-                  {user.name ? user.name.slice(0, 2).toUpperCase() : 'OF'}
+                  {(user.name || user.email || '?').slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-200 truncate">
-                  {user.name || 'Operador'}
+                  {user.name || user.email}
                 </p>
                 <p className="text-xs text-slate-400 truncate">{user.email}</p>
               </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import type { RecordModel } from 'pocketbase'
 import type { Empresa } from '@/types'
@@ -27,8 +27,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [empresaAtiva, setEmpresaAtiva] = useState<Empresa | null>(null)
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [carregando, setCarregando] = useState<boolean>(true)
+  // Uma recarga por vez: chamadas simultâneas esperam a mesma (o SDK cancelaria uma delas e a
+  // lista de lojas chegaria vazia — "sem acesso a nenhuma loja").
+  const recarregando = useRef<Promise<void> | null>(null)
+  // Usuário da sessão atual: a renovação do token (authRefresh) dispara onChange com o mesmo
+  // usuário e não deve recarregar as lojas — antes isso virava um laço de requisições.
+  const usuarioDaSessao = useRef<string | null>(pb.authStore.record?.id ?? null)
 
-  const recarregarEmpresas = async () => {
+  const recarregarEmpresas = () => {
+    recarregando.current ??= buscarEmpresas().finally(() => {
+      recarregando.current = null
+    })
+    return recarregando.current
+  }
+
+  const buscarEmpresas = async () => {
     try {
       // Perfis e acessos podem ter mudado (outro administrador alterou): relê o usuário.
       try {
@@ -39,6 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       const records = await pb.collection('empresas').getFullList<Empresa>({
         sort: 'nome',
+        requestKey: null,
       })
       setEmpresas(records)
 
@@ -56,12 +70,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   useEffect(() => {
-    const unsubscribe = pb.authStore.onChange((token, model) => {
+    const unsubscribe = pb.authStore.onChange((_token, model) => {
       setUser(model)
+      const id = model?.id ?? null
+      if (id === usuarioDaSessao.current) return // só renovou o token
+      usuarioDaSessao.current = id
       if (!model) {
         setEmpresaAtiva(null)
       } else {
-        recarregarEmpresas()
+        void recarregarEmpresas()
       }
     })
 

@@ -81,19 +81,17 @@ routerAdd(
       'Caso tenha dúvidas, estamos à disposição por aqui!'
 
     // Normalizar telefone (remover caracteres não numéricos)
-    let cleanPhone = clienteTelefone.replace(/[^0-9]/g, '')
-    if (cleanPhone.length >= 10 && !cleanPhone.startsWith('55')) {
-      cleanPhone = '55' + cleanPhone
-    }
+    const cleanPhone = require(`${__hooks}/lib/telefone.js`).whatsapp(clienteTelefone)
 
     const waMeLink = 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(mensagemTexto)
 
-    const metaToken = $secrets.get('WHATSAPP_API_TOKEN') || $os.getenv('WHATSAPP_API_TOKEN') || ''
-    const phoneId =
-      $secrets.get('WHATSAPP_PHONE_NUMBER_ID') || $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
+    // API oficial (Meta Cloud): variáveis de ambiente do PocketBase. Sem elas, link wa.me.
+    const metaToken = $os.getenv('WHATSAPP_API_TOKEN') || ''
+    const phoneId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
 
     let metaEnviado = false
     let responseData = {}
+    let metaErro = ''
 
     if (metaToken && phoneId && cleanPhone) {
       try {
@@ -120,9 +118,12 @@ routerAdd(
           ordem.set('status_envio_whatsapp', 'enviado')
         } else {
           ordem.set('status_envio_whatsapp', 'falha')
+          const erro = (res.json && res.json.error) || {}
+          metaErro = 'Meta respondeu HTTP ' + res.statusCode + (erro.message ? ': ' + erro.message : '')
         }
       } catch (httpErr) {
         ordem.set('status_envio_whatsapp', 'falha')
+        metaErro = 'Falha ao falar com a Meta: ' + httpErr
       }
     } else {
       // Modo fallback direto para wa.me
@@ -157,6 +158,7 @@ routerAdd(
     return e.json(200, {
       success: true,
       metaEnviado: metaEnviado,
+      metaErro: metaErro,
       waMeLink: waMeLink,
       mensagemTexto: mensagemTexto,
       tokenAprovacao: token,

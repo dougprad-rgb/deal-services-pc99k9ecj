@@ -6,6 +6,10 @@ services:
     restart: unless-stopped
     ports:
       - "8090:8090"
+    # Segredos locais fora do git (.env.whatsapp): WHATSAPP_API_TOKEN e WHATSAPP_PHONE_NUMBER_ID.
+    env_file:
+      - path: .env.whatsapp
+        required: false
     volumes:
       - pocketbase_data:/pb/pb_data
     healthcheck:

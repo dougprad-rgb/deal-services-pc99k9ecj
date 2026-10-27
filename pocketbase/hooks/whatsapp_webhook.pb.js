@@ -5,7 +5,6 @@ routerAdd('GET', '/backend/v1/whatsapp/webhook', (e) => {
   const challenge = query['hub.challenge']
 
   const webhookVerifyToken =
-    $secrets.get('WHATSAPP_WEBHOOK_VERIFY_TOKEN') ||
     $os.getenv('WHATSAPP_WEBHOOK_VERIFY_TOKEN') ||
     'oficina_webhook_token_123'
 

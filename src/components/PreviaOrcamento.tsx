@@ -80,12 +80,33 @@ export default function PreviaOrcamento({
   const [email, setEmail] = useState(emailPadrao)
   const [telefone, setTelefone] = useState(telefonePadrao)
   const [enviando, setEnviando] = useState<'' | 'email' | 'sms' | 'whatsapp'>('')
+  // Celular conferido no cadastro atual do Dealernet (a cópia da agenda pode estar velha).
+  const [avisoTelefone, setAvisoTelefone] = useState('')
+  const [telefoneDealernet, setTelefoneDealernet] = useState('')
 
   useEffect(() => {
     if (!aberto) return
     setEmail(emailPadrao)
     setTelefone(telefonePadrao)
+    setAvisoTelefone('')
     let cancelado = false
+    dealernetService
+      .telefoneCliente(empresaId, clienteCodigo)
+      .then((t) => {
+        if (cancelado || !t.success) return
+        setTelefone(t.telefone.replace(/^55/, ''))
+        setTelefoneDealernet(t.telefone_dealernet.replace(/^55/, ''))
+        setAvisoTelefone(
+          t.situacao !== 'ok' && !t.corrigido
+            ? `${t.mensagem} Digite o celular correto para enviar.`
+            : t.corrigido
+              ? `Celular corrigido no Dealsys; no Dealernet o cadastro ainda está com ${
+                  t.telefone_dealernet.replace(/^55/, '') || 'nenhum celular'
+                }.`
+              : '',
+        )
+      })
+      .catch(() => undefined)
     setCarregando(true)
     setErro('')
     dealernetService
@@ -103,7 +124,7 @@ export default function PreviaOrcamento({
     return () => {
       cancelado = true
     }
-  }, [aberto, empresaId, agendamentoCodigo, orcamentoCodigo, emailPadrao, telefonePadrao])
+  }, [aberto, empresaId, agendamentoCodigo, orcamentoCodigo, clienteCodigo, emailPadrao, telefonePadrao])
 
   // Uma linha por serviço e por peça; item não autorizado fica fora do total.
   const { linhas, maoDeObra, pecas, total, temStatus } = useMemo(() => {
@@ -494,6 +515,17 @@ export default function PreviaOrcamento({
               {enviando === 'email' ? 'Enviando...' : 'E-mail'}
             </Button>
           </div>
+          {avisoTelefone && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+              {avisoTelefone}
+            </p>
+          )}
+          {telefoneDealernet && telefone.replace(/\D/g, '') !== telefoneDealernet && (
+            <p className="text-xs text-slate-500">
+              O número novo fica salvo no Dealsys para este cliente. Atualize também o cadastro no
+              Dealernet: o webservice dele não permite alterar o telefone pelo sistema.
+            </p>
+          )}
           <div className="flex gap-2">
             <Input
               value={telefone}

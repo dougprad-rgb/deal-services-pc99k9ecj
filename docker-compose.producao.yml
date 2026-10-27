@@ -40,6 +40,9 @@ services:
       FRONTEND_URL: https://${DOMINIO}
       # Atrás do Caddy: o IP do cliente (gravado nas assinaturas) vem do X-Forwarded-For.
       ATRAS_DE_PROXY: "1"
+      # WhatsApp oficial (Meta Cloud API). Vazio: o sistema gera o link wa.me.
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
     volumes:
       - pocketbase_data:/pb/pb_data
     healthcheck:
