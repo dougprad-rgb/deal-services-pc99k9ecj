@@ -12,6 +12,9 @@ services:
     environment:
       FRONTEND_URL: https://${DOMINIO:?defina DOMINIO no producao.env}
       ATRAS_DE_PROXY: "1"
+      # WhatsApp oficial (Meta Cloud API). Vazio: o sistema gera o link wa.me.
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
     volumes:
       - pocketbase_data:/pb/pb_data
     # Servidor dividido com o SQL Server do DealSysHub: nunca disputar memória com ele.

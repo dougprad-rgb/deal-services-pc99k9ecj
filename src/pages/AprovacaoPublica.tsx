@@ -60,20 +60,16 @@ export const AprovacaoPublica: React.FC = () => {
 
     const carregarDadosPublicos = async () => {
       try {
-        // Busca O.S. validando o token via query param
-        const osRecord = await pb.collection('ordens_servico').getOne<OrdemServico>(id, {
-          expand: 'veiculo_id,cliente_id,empresa_id',
-          token: token,
-        })
-
-        // Validação estrita do token_aprovacao
-        if (osRecord.token_aprovacao !== token) {
-          setErrorState('Token de segurança incorreto ou expirado. Solicite novo link à oficina.')
-          setLoading(false)
-          return
-        }
-
+        // O servidor confere o token e devolve só esta O.S. (as coleções não são públicas).
+        const dados = await pb.send<{
+          ordem: OrdemServico
+          empresa: Empresa | null
+          servicos: ServicoOS[]
+          pecas: PecaOS[]
+        }>(`/backend/v1/aprovacao/${id}`, { query: { token } })
+        const osRecord = dados.ordem
         setOrdem(osRecord)
+        setEmpresa(dados.empresa)
 
         // Se já estiver decidido
         if (osRecord.status === 'aprovado') {
@@ -84,41 +80,14 @@ export const AprovacaoPublica: React.FC = () => {
           setSucessoParcial(true)
         }
 
-        // Carrega dados da empresa
-        if (osRecord.empresa_id) {
-          try {
-            const emp = await pb.collection('empresas').getOne<Empresa>(osRecord.empresa_id, {
-              public: '1',
-            })
-            setEmpresa(emp)
-          } catch {
-            /* intentionally ignored */
-          }
-        }
+        setServicos(dados.servicos)
+        setPecas(dados.pecas)
 
-        // Carrega serviços e peças
-        try {
-          const [sv, pc] = await Promise.all([
-            pb.collection('servicos_os').getFullList<ServicoOS>({
-              filter: `ordem_id = "${id}"`,
-              public: '1',
-            }),
-            pb.collection('pecas_os').getFullList<PecaOS>({
-              filter: `ordem_id = "${id}"`,
-              public: '1',
-            }),
-          ])
-          setServicos(sv)
-          setPecas(pc)
-
-          // Default: todos os itens começam marcados como aprovados
-          const todasAprovacoes: Record<string, boolean> = {}
-          for (const s of sv) todasAprovacoes[s.id] = s.status !== 'recusado'
-          for (const p of pc) todasAprovacoes[p.id] = p.status !== 'recusado'
-          setAprovacoes(todasAprovacoes)
-        } catch {
-          /* intentionally ignored */
-        }
+        // Default: todos os itens começam marcados como aprovados
+        const todasAprovacoes: Record<string, boolean> = {}
+        for (const s of dados.servicos) todasAprovacoes[s.id] = s.status !== 'recusado'
+        for (const p of dados.pecas) todasAprovacoes[p.id] = p.status !== 'recusado'
+        setAprovacoes(todasAprovacoes)
       } catch (err: any) {
         console.error('Erro ao carregar orçamento público:', err)
         setErrorState('Orçamento não encontrado ou token inválido. Entre em contato com a oficina.')
@@ -145,49 +114,20 @@ export const AprovacaoPublica: React.FC = () => {
     setSubmetendo(true)
 
     try {
-      await Promise.all([
-        ...servicos.map((s) =>
-          pb.collection('servicos_os').update(
-            s.id,
-            { status: aprovacoes[s.id] ? 'aprovado' : 'recusado' },
-            { token: token },
-          ),
-        ),
-        ...pecas.map((p) =>
-          pb.collection('pecas_os').update(
-            p.id,
-            { status: aprovacoes[p.id] ? 'aprovado' : 'recusado' },
-            { token: token },
-          ),
-        ),
-      ])
-
-      const valorAprovado =
-        servicos.reduce(
-          (acc, s) => acc + (aprovacoes[s.id] ? (s.valor || 0) * (s.quantidade || 1) : 0),
-          0,
-        ) +
-        pecas.reduce(
-          (acc, p) => acc + (aprovacoes[p.id] ? (p.valor_unitario || 0) * (p.quantidade || 1) : 0),
-          0,
-        )
-
-      let novoStatus: OrdemServico['status'] = 'aprovado'
-      if (totalAprovados === 0) novoStatus = 'recusado'
-      else if (totalAprovados < totalItens) novoStatus = 'parcialmente_aprovado'
-
-      await pb.collection('ordens_servico').update(
-        id,
+      // O servidor confere o token, marca os itens e calcula valor aprovado e situação.
+      const r = await pb.send<{ status: OrdemServico['status']; valor_aprovado: number }>(
+        `/backend/v1/aprovacao/${id}`,
         {
-          status: novoStatus,
-          valor_aprovado: valorAprovado,
-          status_envio_whatsapp: novoStatus === 'recusado' ? undefined : 'entregue',
-          ...(algumRecusado
-            ? { motivo_recusa: motivoRecusa.trim() || 'Itens recusados pelo cliente na página web' }
-            : {}),
+          method: 'POST',
+          body: {
+            token,
+            aprovados: itensSelecionados.filter((it) => aprovacoes[it.id]).map((it) => it.id),
+            motivo: algumRecusado ? motivoRecusa.trim() : '',
+          },
         },
-        { token: token },
       )
+      const novoStatus = r.status
+      setOrdem((atual) => (atual ? { ...atual, valor_aprovado: r.valor_aprovado } : atual))
 
       if (novoStatus === 'aprovado') {
         setSucessoAprovacao(true)
@@ -386,7 +326,7 @@ export const AprovacaoPublica: React.FC = () => {
             </div>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-[#1B2430]">
-                {empresa?.nome || 'Oficina Demo Motors'}
+                {empresa?.nome || 'Oficina'}
               </h1>
               <p className="text-xs text-slate-500 flex items-center justify-center sm:justify-start gap-1 mt-0.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />

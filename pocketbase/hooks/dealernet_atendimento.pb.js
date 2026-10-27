@@ -68,9 +68,9 @@ routerAdd(
     // "Atualizar preços" e afins: refaz a consulta no Dealernet mesmo com resposta em memória.
     cfg.forcar = !!body.forcar
 
-    const lerCliente = (codigo) => {
+    const lerCliente = (codigo, semCache) => {
       const res = wf.chamar(
-        cfg,
+        semCache ? Object.assign({}, cfg, { forcar: true }) : cfg,
         'GETDADOSCLIENTE',
         wf.credenciais(cfg) +
           wf.campos([['Sdt_cliente', { xml: wf.campos([['Codigo', codigo]]) }]]),
@@ -869,6 +869,79 @@ routerAdd(
     }
 
     // ------------------------------------------------------------------ cliente
+    // ------------------------------------------------------------------ telefone_cliente
+    // Celular para enviar o orçamento (WhatsApp/SMS), conferido no cadastro atual do Dealernet
+    // (sem cache). Se o consultor já corrigiu o número aqui, usa o corrigido — até o cadastro
+    // do Dealernet mudar, quando a correção perde o sentido e é apagada.
+    const telefoneDoCliente = (clienteCodigo) => {
+      const tel = require(`${__hooks}/lib/telefone.js`)
+      const r = lerCliente(inteiro(clienteCodigo), true)
+      if (r.erro) return { erro: r.erro }
+      const contatos = r.cliente.contatos.filter((t) => t.fone)
+      const cel = contatos.find((t) => /cel/i.test(t.tipo)) || contatos[0]
+      const doDealernet = cel ? tel.whatsapp(cel.ddd + cel.fone) : ''
+      let corrigido = null
+      try {
+        corrigido = $app.findFirstRecordByFilter(
+          'clientes_telefones',
+          'empresa_id = {:e} && cliente_codigo = {:c}',
+          { e: empresaId, c: inteiro(clienteCodigo) },
+        )
+      } catch (_) {}
+      if (corrigido && corrigido.getString('telefone_dealernet') !== doDealernet) {
+        $app.delete(corrigido) // o Dealernet foi atualizado: vale o de lá
+        corrigido = null
+      }
+      const situacao = !doDealernet ? 'sem_celular' : tel.valido(doDealernet) ? 'ok' : 'invalido'
+      return {
+        telefone: corrigido ? corrigido.getString('telefone') : doDealernet,
+        telefone_dealernet: doDealernet,
+        corrigido: !!corrigido,
+        situacao: situacao,
+        mensagem:
+          situacao === 'sem_celular'
+            ? 'Telefone desatualizado: o cliente não tem celular no cadastro do Dealernet.'
+            : situacao === 'invalido'
+              ? 'Telefone desatualizado: o celular do cadastro do Dealernet (' +
+                tel.formatar(doDealernet) +
+                ') não é um celular válido.'
+              : '',
+      }
+    }
+
+    /** Guarda o número digitado pelo consultor quando ele difere do cadastro do Dealernet. */
+    const guardarTelefoneCorrigido = (clienteCodigo, telefone, doDealernet) => {
+      const tel = require(`${__hooks}/lib/telefone.js`)
+      const numero = tel.whatsapp(telefone)
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter(
+          'clientes_telefones',
+          'empresa_id = {:e} && cliente_codigo = {:c}',
+          { e: empresaId, c: inteiro(clienteCodigo) },
+        )
+      } catch (_) {}
+      if (numero === doDealernet) {
+        if (rec) $app.delete(rec)
+        return
+      }
+      if (!rec) {
+        rec = new Record($app.findCollectionByNameOrId('clientes_telefones'))
+        rec.set('empresa_id', empresaId)
+        rec.set('cliente_codigo', inteiro(clienteCodigo))
+      }
+      rec.set('telefone', numero)
+      rec.set('telefone_dealernet', doDealernet)
+      rec.set('usuario_id', e.auth ? e.auth.id : '')
+      $app.save(rec)
+    }
+
+    if (acao === 'telefone_cliente') {
+      const t = telefoneDoCliente(body.cliente_codigo)
+      if (t.erro) return e.json(200, { success: false, mensagem: t.erro })
+      return e.json(200, Object.assign({ success: true }, t))
+    }
+
     if (acao === 'cliente') {
       const r = lerCliente(inteiro(body.cliente_codigo))
       if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
@@ -2319,11 +2392,7 @@ routerAdd(
     // WhatsApp, devolve o link wa.me com a mensagem pronta para o consultor enviar.
 
     const segredo = (nome) => {
-      try {
-        return $secrets.get(nome) || $os.getenv(nome) || ''
-      } catch (_) {
-        return $os.getenv(nome) || ''
-      }
+      return $os.getenv(nome) || ''
     }
 
     /** Totais e dados do orçamento gravado no Dealernet, para montar as mensagens. */
@@ -2369,11 +2438,7 @@ routerAdd(
       }
     }
     /** Só dígitos, com DDI 55 (celular brasileiro). */
-    const telefoneE164 = (fone) => {
-      let d = String(fone || '').replace(/\D/g, '')
-      if (d.length >= 10 && d.indexOf('55') !== 0) d = '55' + d
-      return d
-    }
+    const telefoneE164 = (fone) => require(`${__hooks}/lib/telefone.js`).whatsapp(fone)
 
     const registrarEnvio = (agLocal, orcamentoCodigo, canal, resultado, enviado, recebido) => {
       if (agLocal) {
@@ -2630,7 +2695,12 @@ routerAdd(
           resultado.via = 'api'
           resultado.mensagem = resultado.success
             ? 'WhatsApp do orçamento ' + orcamentoCodigo + ' enviado.'
-            : 'A API do WhatsApp respondeu HTTP ' + resp.statusCode + '. Use o link para enviar.'
+            : 'A API do WhatsApp respondeu HTTP ' +
+              resp.statusCode +
+              (resp.json && resp.json.error && resp.json.error.message
+                ? ' (' + resp.json.error.message + ')'
+                : '') +
+              '. Use o link para enviar.'
         } catch (err) {
           resultado.mensagem = 'Falha na API do WhatsApp: ' + err + '. Use o link para enviar.'
         }
@@ -2848,6 +2918,28 @@ routerAdd(
       }
       const canal = body.canal || 'email'
       let r
+      if (canal === 'sms' || canal === 'whatsapp') {
+        // Confere o celular no cadastro atual do Dealernet antes de enviar.
+        const tel = require(`${__hooks}/lib/telefone.js`)
+        const t = telefoneDoCliente(body.cliente_codigo)
+        if (t.erro) return e.json(200, { success: false, mensagem: t.erro })
+        const informado = tel.whatsapp(body.telefone)
+        if (!informado) {
+          if (t.situacao !== 'ok' && !t.corrigido) {
+            return e.json(200, Object.assign({ success: false, telefone_desatualizado: true }, t))
+          }
+          body.telefone = t.telefone
+        } else {
+          if (!tel.valido(informado)) {
+            return e.json(200, {
+              success: false,
+              mensagem: 'Celular inválido: informe DDD e os 9 dígitos.',
+            })
+          }
+          if (informado !== t.telefone) guardarTelefoneCorrigido(body.cliente_codigo, informado, t.telefone_dealernet)
+          body.telefone = informado
+        }
+      }
       if (canal === 'sms') {
         r = enviarOrcamentoPorSms(orcamento, body.cliente_codigo, body.telefone, agLocal)
       } else if (canal === 'whatsapp') {

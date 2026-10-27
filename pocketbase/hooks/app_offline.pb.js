@@ -25,10 +25,17 @@ routerAdd(
     }
     if (!acesso.pode(e.auth, empresaId, 'operacao')) return acesso.semPermissao(e, 'operacao')
 
+    let ja = null
     try {
-      const ja = $app.findFirstRecordByFilter('ordens_servico', 'id_local = {:id}', { id: idLocal })
-      return e.json(200, { success: true, os_id: ja.id, repetido: true })
+      ja = $app.findFirstRecordByFilter('ordens_servico', 'id_local = {:id}', { id: idLocal })
     } catch (_) {}
+    if (ja) {
+      // Reenvio da mesma loja devolve a O.S.; de outra loja não revela nada.
+      if (ja.getString('empresa_id') !== empresaId) {
+        return e.json(409, { success: false, mensagem: 'Identificador do checklist já usado.' })
+      }
+      return e.json(200, { success: true, os_id: ja.id, repetido: true })
+    }
 
     const placa = String(b.placa || '')
       .trim()
@@ -255,6 +262,9 @@ routerAdd(
       try {
         rec = $app.findFirstRecordByFilter(colecao, 'id_local = {:id}', { id: idLocal })
       } catch (_) {}
+      if (rec && rec.getString('ordem_id') !== os.id) {
+        return e.json(409, { success: false, mensagem: 'Identificador do item já usado.' })
+      }
       if (!rec) {
         rec = new Record($app.findCollectionByNameOrId(colecao))
         rec.set('id_local', idLocal)

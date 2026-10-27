@@ -54,3 +54,7 @@ core.[0-9]*
 
 # Produção: variáveis do servidor (modelo em producao.env.example)
 producao.env
+
+# Testes (Playwright)
+test-results/
+playwright-report/

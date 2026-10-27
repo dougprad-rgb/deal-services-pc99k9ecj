@@ -450,6 +450,18 @@ export const dealernetService = {
     >('orcamento', { ...ctx, ...dados })
   },
 
+  /** Celular do cliente conferido no cadastro atual do Dealernet (ou o corrigido no Dealsys). */
+  telefoneCliente(empresaId: string, clienteCodigo: number) {
+    return chamar<
+      Resposta & {
+        telefone: string
+        telefone_dealernet: string
+        corrigido: boolean
+        situacao: 'ok' | 'sem_celular' | 'invalido'
+      }
+    >('telefone_cliente', { empresa_id: empresaId, cliente_codigo: clienteCodigo })
+  },
+
   /** Reenvia por e-mail (pelo Dealernet) o orçamento já gerado para o agendamento. */
   enviarOrcamento(
     empresaId: string,

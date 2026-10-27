@@ -267,6 +267,9 @@ export const Orcamentos: React.FC = () => {
         if (data.metaEnviado) {
           toast.success('Orçamento reenviado via Meta Cloud WhatsApp!')
         } else if (data.waMeLink) {
+          if (data.metaErro) {
+            toast.error('WhatsApp oficial não enviou', { description: data.metaErro })
+          }
           toast.success('Link do WhatsApp gerado!')
           window.open(data.waMeLink, '_blank')
         }

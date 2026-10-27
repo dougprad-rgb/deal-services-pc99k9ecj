@@ -452,6 +452,9 @@ export const Oficina: React.FC = () => {
         if (data.metaEnviado) {
           toast.success('Orçamento enviado automaticamente pelo WhatsApp oficial Meta Cloud!')
         } else if (data.waMeLink) {
+          if (data.metaErro) {
+            toast.error('WhatsApp oficial não enviou', { description: data.metaErro })
+          }
           // Fallback wa.me
           toast.success('Link do WhatsApp gerado! Abrindo conversa...')
           window.open(data.waMeLink, '_blank')
