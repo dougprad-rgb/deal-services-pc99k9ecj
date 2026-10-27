@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { offlineSync } from '@/services/offlineSync'
 import { agendamentoService } from '@/services/agendamento'
 import type { ChecklistItem, OrdemServico, Veiculo } from '@/types'
-import { formatPhone, formatPlaca } from '@/lib/formatters'
+import { formatDocumento, formatPhone, formatPlaca } from '@/lib/formatters'
 import {
   Check,
   AlertTriangle,
@@ -152,6 +152,7 @@ export const Recepcao: React.FC = () => {
   const [clienteNome, setClienteNome] = useState('')
   const [clienteTelefone, setClienteTelefone] = useState('')
   const [clienteEmail, setClienteEmail] = useState('')
+  const [clienteDocumento, setClienteDocumento] = useState('')
 
   // Consultor responsável (vem do agendamento sincronizado do ERP, se existir)
   const [consultorNome, setConsultorNome] = useState<string | null>(null)
@@ -226,6 +227,7 @@ export const Recepcao: React.FC = () => {
     if (dados.clienteNome) setClienteNome(dados.clienteNome)
     if (dados.clienteTelefone) setClienteTelefone(formatPhone(dados.clienteTelefone))
     if (dados.clienteEmail) setClienteEmail(dados.clienteEmail)
+    if (dados.clienteDocumento) setClienteDocumento(formatDocumento(dados.clienteDocumento))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agendamentoDaAgenda])
 
@@ -255,6 +257,7 @@ export const Recepcao: React.FC = () => {
             setClienteNome(cl.nome || '')
             setClienteTelefone(cl.telefone || '')
             setClienteEmail(cl.email || '')
+            setClienteDocumento(formatDocumento(cl.documento || ''))
           }
           toast.info('Veículo já cadastrado encontrado! Dados preenchidos.')
         }
@@ -524,6 +527,7 @@ export const Recepcao: React.FC = () => {
         clienteNome,
         clienteTelefone,
         clienteEmail,
+        clienteDocumento,
         consultorNome,
         agendamentoId,
         walkaroundDealernet,
@@ -564,6 +568,7 @@ export const Recepcao: React.FC = () => {
     clienteNome,
     clienteTelefone,
     clienteEmail,
+    clienteDocumento,
     consultorNome,
     agendamentoId,
     walkaroundDealernet,
@@ -595,6 +600,7 @@ export const Recepcao: React.FC = () => {
         setClienteNome(r.clienteNome || '')
         setClienteTelefone(r.clienteTelefone || '')
         setClienteEmail(r.clienteEmail || '')
+        setClienteDocumento(r.clienteDocumento || '')
         if (r.consultorNome) setConsultorNome(r.consultorNome)
         if (r.agendamentoId) setAgendamentoId(r.agendamentoId)
         if (r.walkaroundDealernet) setWalkaroundDealernet(true)
@@ -856,6 +862,7 @@ export const Recepcao: React.FC = () => {
       cliente_nome: clienteNome,
       cliente_telefone: clienteTelefone,
       cliente_email: clienteEmail,
+      cliente_documento: clienteDocumento.replace(/\D/g, ''),
       itens_checklist: checklist,
       status: statusOS,
       data_entrada: new Date().toISOString(),
@@ -873,18 +880,25 @@ export const Recepcao: React.FC = () => {
     }
 
     try {
-      // 1. Cria ou atualiza cliente
+      // 1. Cria ou atualiza cliente (CPF/CNPJ: senha dos links ao cliente)
+      const docDigitos = [11, 14].includes(clienteDocumento.replace(/\D/g, '').length)
+        ? clienteDocumento.replace(/\D/g, '')
+        : ''
       let clienteId = ''
       try {
         const clExistente = await pb
           .collection('clientes')
           .getFirstListItem(`empresa_id = "${empresaAtiva.id}" && telefone = "${clienteTelefone}"`)
         clienteId = clExistente.id
+        if (docDigitos && docDigitos !== clExistente.documento) {
+          await pb.collection('clientes').update(clienteId, { documento: docDigitos })
+        }
       } catch (_) {
         const novoCl = await pb.collection('clientes').create({
           nome: clienteNome,
           telefone: clienteTelefone,
           email: clienteEmail || undefined,
+          documento: docDigitos || undefined,
           empresa_id: empresaAtiva.id,
         })
         clienteId = novoCl.id
@@ -970,6 +984,7 @@ export const Recepcao: React.FC = () => {
     setClienteNome('')
     setClienteTelefone('')
     setClienteEmail('')
+    setClienteDocumento('')
     setChecklist(CHECKLIST_DEFAULT)
     setConsultorNome(null)
     setAgendamentoId(null)
@@ -1192,6 +1207,24 @@ export const Recepcao: React.FC = () => {
                       onChange={(e) => setClienteEmail(e.target.value)}
                       className="border-slate-300"
                     />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="clDocumento" className="text-xs font-semibold text-slate-700">
+                      CPF ou CNPJ
+                    </Label>
+                    <Input
+                      id="clDocumento"
+                      inputMode="numeric"
+                      placeholder="000.000.000-00"
+                      value={clienteDocumento}
+                      onChange={(e) => setClienteDocumento(formatDocumento(e.target.value))}
+                      aria-describedby="clDocumentoDica"
+                      className="border-slate-300"
+                    />
+                    <p id="clDocumentoDica" className="text-[11px] text-slate-500">
+                      Os 6 primeiros dígitos são a senha do link do orçamento enviado ao cliente.
+                    </p>
                   </div>
                 </div>
               </div>

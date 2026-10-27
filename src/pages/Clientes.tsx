@@ -3,7 +3,7 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
 import type { Cliente, Veiculo, OrdemServico } from '@/types'
-import { formatPhone, formatDate, formatCurrency } from '@/lib/formatters'
+import { formatDocumento, formatPhone, formatDate, formatCurrency } from '@/lib/formatters'
 import {
   Users,
   Search,
@@ -35,6 +35,7 @@ export const Clientes: React.FC = () => {
   const [nome, setNome] = useState('')
   const [telefone, setTelefone] = useState('')
   const [email, setEmail] = useState('')
+  const [documento, setDocumento] = useState('')
   const [salvando, setSalvando] = useState(false)
 
   // Modal Detalhes do Cliente
@@ -89,12 +90,16 @@ export const Clientes: React.FC = () => {
         nome: nome.trim(),
         telefone: telefone.trim(),
         email: email.trim() || undefined,
+        documento: [11, 14].includes(documento.replace(/\D/g, '').length)
+          ? documento.replace(/\D/g, '')
+          : undefined,
         empresa_id: empresaAtiva.id,
       })
       toast.success('Cliente cadastrado com sucesso!')
       setNome('')
       setTelefone('')
       setEmail('')
+      setDocumento('')
       setModalNovoAberto(false)
       carregarDados()
     } catch (err) {
@@ -271,6 +276,22 @@ export const Clientes: React.FC = () => {
                 onChange={(e) => setEmail(e.target.value)}
                 className="text-xs"
               />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="novoDocumento" className="text-xs font-semibold text-slate-700">
+                CPF ou CNPJ
+              </Label>
+              <Input
+                id="novoDocumento"
+                inputMode="numeric"
+                placeholder="000.000.000-00"
+                value={documento}
+                onChange={(e) => setDocumento(formatDocumento(e.target.value))}
+                className="text-xs"
+              />
+              <p className="text-[11px] text-slate-500">
+                Os 6 primeiros dígitos são a senha do link do orçamento enviado ao cliente.
+              </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

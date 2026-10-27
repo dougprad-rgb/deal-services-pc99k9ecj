@@ -124,7 +124,15 @@ export default function PreviaOrcamento({
     return () => {
       cancelado = true
     }
-  }, [aberto, empresaId, agendamentoCodigo, orcamentoCodigo, clienteCodigo, emailPadrao, telefonePadrao])
+  }, [
+    aberto,
+    empresaId,
+    agendamentoCodigo,
+    orcamentoCodigo,
+    clienteCodigo,
+    emailPadrao,
+    telefonePadrao,
+  ])
 
   // Uma linha por serviço e por peça; item não autorizado fica fora do total.
   const { linhas, maoDeObra, pecas, total, temStatus } = useMemo(() => {
@@ -387,7 +395,7 @@ export default function PreviaOrcamento({
       },
     })
     onAssinaturaCriada?.()
-    return r.token
+    return r
   }
 
   return (

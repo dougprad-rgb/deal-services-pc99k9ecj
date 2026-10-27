@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import SenhaDoLink, { pedidoDeSenha, type PedidoDeSenha } from '@/components/SenhaDoLink'
 import { CheckCircle2, Eraser, FileSignature, Loader2, ShieldCheck, XCircle } from 'lucide-react'
 
 const chave = (i: { tipo: string; chave: number }) => `${i.tipo}:${i.chave}`
@@ -137,16 +138,33 @@ export default function AssinarDocumento() {
   const [recusando, setRecusando] = useState(false)
   const [motivo, setMotivo] = useState('')
   const [fim, setFim] = useState<'' | 'assinado' | 'recusado'>('')
+  // Senha do link (CPF/CNPJ ou celular); a equipe logada (presencial) não precisa.
+  const [senha, setSenha] = useState('')
+  const [pedido, setPedido] = useState<PedidoDeSenha | null>(null)
+  const [conferindo, setConferindo] = useState(false)
 
-  useEffect(() => {
+  const abrir = (tentativa: string) => {
+    setConferindo(true)
     assinaturaService
-      .publica(token)
+      .publica(token, tentativa)
       .then((d) => {
+        setSenha(tentativa)
+        setPedido(null)
         setDoc(d)
         setNome(d.signatario_nome || '')
         setAutorizados(new Set(d.itens.map(chave)))
       })
-      .catch(() => setErro('Link inválido ou indisponível.'))
+      .catch((err) => {
+        const p = pedidoDeSenha(err)
+        if (p) setPedido(p)
+        else setErro('Link inválido ou indisponível.')
+      })
+      .finally(() => setConferindo(false))
+  }
+
+  useEffect(() => {
+    abrir('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
   // Serviços com as peças logo abaixo.
@@ -195,7 +213,7 @@ export default function AssinarDocumento() {
         chave: i.chave,
         autorizado: autorizados.has(chave(i)),
       }))
-      await assinaturaService.assinar(token, { nome, documento, imagem, aceite, decisoes })
+      await assinaturaService.assinar(token, { nome, documento, imagem, aceite, decisoes, senha })
       setFim('assinado')
     } catch (err) {
       setErro(
@@ -210,7 +228,7 @@ export default function AssinarDocumento() {
   const recusar = async () => {
     setEnviando(true)
     try {
-      await assinaturaService.recusar(token, motivo)
+      await assinaturaService.recusar(token, motivo, senha)
       setFim('recusado')
     } catch (err) {
       setErro(
@@ -221,6 +239,13 @@ export default function AssinarDocumento() {
       setEnviando(false)
     }
   }
+
+  if (pedido && !doc)
+    return (
+      <Tela>
+        <SenhaDoLink pedido={pedido} enviando={conferindo} onEnviar={abrir} />
+      </Tela>
+    )
 
   if (!doc && !erro)
     return (

@@ -21,6 +21,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/componen
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
+import SenhaDoLink, { pedidoDeSenha, type PedidoDeSenha } from '@/components/SenhaDoLink'
 import { toast } from 'sonner'
 
 export const AprovacaoPublica: React.FC = () => {
@@ -49,6 +50,13 @@ export const AprovacaoPublica: React.FC = () => {
   const [sucessoRecusa, setSucessoRecusa] = useState(false)
   const [sucessoParcial, setSucessoParcial] = useState(false)
 
+  // Senha do link (CPF/CNPJ ou celular do cliente), conferida pelo servidor.
+  const [senha, setSenha] = useState('')
+  const [pedidoSenha, setPedidoSenha] = useState<PedidoDeSenha | null>(null)
+  // Objeto novo a cada envio: a mesma senha digitada de novo também é conferida.
+  const [tentativa, setTentativa] = useState<{ senha: string }>({ senha: '' })
+  const [conferindo, setConferindo] = useState(false)
+
   useEffect(() => {
     if (!id || !token) {
       setErrorState(
@@ -59,6 +67,7 @@ export const AprovacaoPublica: React.FC = () => {
     }
 
     const carregarDadosPublicos = async () => {
+      setConferindo(true)
       try {
         // O servidor confere o token e devolve só esta O.S. (as coleções não são públicas).
         const dados = await pb.send<{
@@ -66,7 +75,11 @@ export const AprovacaoPublica: React.FC = () => {
           empresa: Empresa | null
           servicos: ServicoOS[]
           pecas: PecaOS[]
-        }>(`/backend/v1/aprovacao/${id}`, { query: { token } })
+        }>(`/backend/v1/aprovacao/${id}`, {
+          query: tentativa.senha ? { token, senha: tentativa.senha } : { token },
+        })
+        setSenha(tentativa.senha)
+        setPedidoSenha(null)
         const osRecord = dados.ordem
         setOrdem(osRecord)
         setEmpresa(dados.empresa)
@@ -89,15 +102,23 @@ export const AprovacaoPublica: React.FC = () => {
         for (const p of dados.pecas) todasAprovacoes[p.id] = p.status !== 'recusado'
         setAprovacoes(todasAprovacoes)
       } catch (err: any) {
-        console.error('Erro ao carregar orçamento público:', err)
-        setErrorState('Orçamento não encontrado ou token inválido. Entre em contato com a oficina.')
+        const pedido = pedidoDeSenha(err)
+        if (pedido) {
+          setPedidoSenha(pedido)
+        } else {
+          console.error('Erro ao carregar orçamento público:', err)
+          setErrorState(
+            'Orçamento não encontrado ou token inválido. Entre em contato com a oficina.',
+          )
+        }
       } finally {
         setLoading(false)
+        setConferindo(false)
       }
     }
 
     carregarDadosPublicos()
-  }, [id, token])
+  }, [id, token, tentativa])
 
   const handleToggleItem = (itemId: string, aprovado: boolean) => {
     setAprovacoes((prev) => ({ ...prev, [itemId]: aprovado }))
@@ -121,6 +142,7 @@ export const AprovacaoPublica: React.FC = () => {
           method: 'POST',
           body: {
             token,
+            senha,
             aprovados: itensSelecionados.filter((it) => aprovacoes[it.id]).map((it) => it.id),
             motivo: algumRecusado ? motivoRecusa.trim() : '',
           },
@@ -157,6 +179,19 @@ export const AprovacaoPublica: React.FC = () => {
             Carregando detalhes do orçamento...
           </p>
         </div>
+      </div>
+    )
+  }
+
+  // Senha do link antes de mostrar qualquer dado do orçamento.
+  if (pedidoSenha && !ordem) {
+    return (
+      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4">
+        <SenhaDoLink
+          pedido={pedidoSenha}
+          enviando={conferindo}
+          onEnviar={(s) => setTentativa({ senha: s })}
+        />
       </div>
     )
   }
@@ -517,12 +552,14 @@ export const AprovacaoPublica: React.FC = () => {
                 {formatCurrency(
                   algumRecusado
                     ? servicos.reduce(
-                        (acc, s) => acc + (aprovacoes[s.id] ? (s.valor || 0) * (s.quantidade || 1) : 0),
+                        (acc, s) =>
+                          acc + (aprovacoes[s.id] ? (s.valor || 0) * (s.quantidade || 1) : 0),
                         0,
                       ) +
                         pecas.reduce(
                           (acc, p) =>
-                            acc + (aprovacoes[p.id] ? (p.valor_unitario || 0) * (p.quantidade || 1) : 0),
+                            acc +
+                            (aprovacoes[p.id] ? (p.valor_unitario || 0) * (p.quantidade || 1) : 0),
                           0,
                         )
                     : totalGeral,

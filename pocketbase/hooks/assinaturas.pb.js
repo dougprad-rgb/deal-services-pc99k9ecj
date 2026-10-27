@@ -11,6 +11,9 @@
  *   POST /backend/v1/assinatura-publica/{token}/assinar   (cliente) assina
  *   POST /backend/v1/assinatura-publica/{token}/recusar   (cliente) recusa
  *
+ * Senha do link (lib/senha_link.js): 6 primeiros dígitos do CPF/CNPJ do signatário ou, sem
+ * documento, 4 últimos do celular. A equipe logada (assinatura presencial) não precisa dela.
+ *
  * Provedor 'interno' = assinatura eletrônica simples (Lei 14.063/2020, art. 4º, I): o
  * documento apresentado é guardado com o hash SHA-256; a assinatura guarda nome, CPF/CNPJ,
  * a imagem desenhada, o texto do aceite, data/hora, IP e navegador. O pedido aceita outros
@@ -57,6 +60,14 @@ routerAdd(
     const dias =
       modo === 'presencial' ? 1 : Math.max(1, Math.min(60, parseInt(body.validade_dias, 10) || 7))
     const signatario = body.signatario || {}
+    const senhaLink = require(`${__hooks}/lib/senha_link.js`)
+    const esperada = senhaLink.senhaEsperada(signatario.documento, signatario.telefone)
+    if (modo === 'remoto' && !esperada) {
+      return e.json(400, {
+        mensagem:
+          'Para enviar o link, o cliente precisa ter CPF/CNPJ ou celular no cadastro (eles formam a senha do link).',
+      })
+    }
     const rec = new Record($app.findCollectionByNameOrId('assinaturas'))
     rec.set('empresa_id', empresaId)
     rec.set('tipo', tipo)
@@ -85,6 +96,8 @@ routerAdd(
       modo: modo,
       expira_em: rec.getString('expira_em'),
       documento_hash: rec.getString('documento_hash'),
+      senha_tipo: esperada ? esperada.tipo : '',
+      senha_dica: esperada ? senhaLink.dica(esperada.tipo) : '',
     })
   },
   $apis.requireAuth(),
@@ -122,6 +135,16 @@ routerAdd('GET', '/backend/v1/assinatura-publica/{token}', (e) => {
   const { pedidoDoToken, textoAceite } = require(`${__hooks}/lib/assinaturas.js`)
   const p = pedidoDoToken(e.request.pathValue('token'))
   if (!p.rec) return e.json(404, { status: 'inexistente', mensagem: 'Link inválido.' })
+  const senhaLink = require(`${__hooks}/lib/senha_link.js`)
+  const recusa = senhaLink.conferir(
+    e,
+    p.rec,
+    senhaLink.senhaEsperada(
+      p.rec.getString('signatario_documento'),
+      p.rec.getString('signatario_telefone'),
+    ),
+  )
+  if (recusa) return e.json(recusa.status, recusa.corpo)
   const rec = p.rec
   let loja = ''
   try {
@@ -156,6 +179,16 @@ routerAdd('POST', '/backend/v1/assinatura-publica/{token}/assinar', (e) => {
   const { pedidoDoToken, documentoValido, textoAceite } = require(`${__hooks}/lib/assinaturas.js`)
   const p = pedidoDoToken(e.request.pathValue('token'))
   if (!p.rec) return e.json(404, { mensagem: 'Link inválido.' })
+  const senhaLink = require(`${__hooks}/lib/senha_link.js`)
+  const recusa = senhaLink.conferir(
+    e,
+    p.rec,
+    senhaLink.senhaEsperada(
+      p.rec.getString('signatario_documento'),
+      p.rec.getString('signatario_telefone'),
+    ),
+  )
+  if (recusa) return e.json(recusa.status, recusa.corpo)
   if (p.status !== 'pendente') {
     return e.json(400, {
       mensagem:
@@ -222,6 +255,16 @@ routerAdd('POST', '/backend/v1/assinatura-publica/{token}/recusar', (e) => {
   const { pedidoDoToken } = require(`${__hooks}/lib/assinaturas.js`)
   const p = pedidoDoToken(e.request.pathValue('token'))
   if (!p.rec) return e.json(404, { mensagem: 'Link inválido.' })
+  const senhaLink = require(`${__hooks}/lib/senha_link.js`)
+  const recusa = senhaLink.conferir(
+    e,
+    p.rec,
+    senhaLink.senhaEsperada(
+      p.rec.getString('signatario_documento'),
+      p.rec.getString('signatario_telefone'),
+    ),
+  )
+  if (recusa) return e.json(recusa.status, recusa.corpo)
   if (p.status !== 'pendente') {
     return e.json(400, { mensagem: 'Este documento não está mais disponível.' })
   }

@@ -79,10 +79,14 @@ export const assinaturaService = {
     validade_dias?: number
     signatario: { nome: string; documento?: string; email?: string; telefone?: string }
   }) {
-    return pb.send<{ id: string; token: string; status: string; expira_em: string }>(
-      '/backend/v1/assinaturas',
-      { method: 'POST', body: dados },
-    )
+    return pb.send<{
+      id: string
+      token: string
+      status: string
+      expira_em: string
+      /** Senha do link: "os 6 primeiros dígitos do seu CPF ou CNPJ" (ou do celular). */
+      senha_dica: string
+    }>('/backend/v1/assinaturas', { method: 'POST', body: dados })
   },
 
   /** Baixa o PDF do documento assinado (com a página de certificado). */
@@ -117,9 +121,11 @@ export const assinaturaService = {
   },
 
   // ---------------------------------------------------------------- página pública
-  publica(token: string) {
+  /** senha: 6 primeiros dígitos do CPF/CNPJ do cliente (ou 4 últimos do celular). */
+  publica(token: string, senha = '') {
     return pb.send<AssinaturaPublica>(`/backend/v1/assinatura-publica/${token}`, {
       method: 'GET',
+      query: senha ? { senha } : {},
     })
   },
 
@@ -131,6 +137,7 @@ export const assinaturaService = {
       imagem: string
       aceite: boolean
       decisoes: DecisaoAssinatura[]
+      senha?: string
     },
   ) {
     return pb.send<{ status: string; assinado_em: string }>(
@@ -139,10 +146,10 @@ export const assinaturaService = {
     )
   },
 
-  recusar(token: string, motivo: string) {
+  recusar(token: string, motivo: string, senha = '') {
     return pb.send<{ status: string }>(`/backend/v1/assinatura-publica/${token}/recusar`, {
       method: 'POST',
-      body: { motivo },
+      body: { motivo, senha },
     })
   },
 }

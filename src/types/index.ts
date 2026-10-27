@@ -25,6 +25,8 @@ export interface Cliente extends RecordModel {
   nome: string
   telefone: string
   email?: string
+  /** CPF/CNPJ (só dígitos): os 6 primeiros são a senha dos links enviados ao cliente. */
+  documento?: string
   empresa_id: string
 }
 

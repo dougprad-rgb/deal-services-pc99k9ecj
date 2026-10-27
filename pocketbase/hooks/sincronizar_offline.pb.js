@@ -32,6 +32,10 @@ routerAdd(
             novoCliente.set('nome', d.cliente_nome)
             novoCliente.set('telefone', d.cliente_telefone || '')
             novoCliente.set('email', d.cliente_email || '')
+            const documento = String(d.cliente_documento || '').replace(/\D/g, '')
+            if (documento.length === 11 || documento.length === 14) {
+              novoCliente.set('documento', documento)
+            }
             novoCliente.set('empresa_id', empId)
             $app.save(novoCliente)
             clienteId = novoCliente.id

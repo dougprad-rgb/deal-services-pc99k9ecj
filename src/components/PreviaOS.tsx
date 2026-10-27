@@ -178,7 +178,7 @@ export default function PreviaOS({
       },
     })
     onAssinaturaCriada?.()
-    return r.token
+    return r
   }
 
   return (

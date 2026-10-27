@@ -3,7 +3,7 @@
  *
  *  POST /backend/v1/app/checklist
  *    { id_local, empresa_id, agendamento_id?, placa, marca, modelo, ano, cor, km,
- *      cliente_nome, cliente_telefone, cliente_email, consultor_nome, status,
+ *      cliente_nome, cliente_telefone, cliente_email, cliente_documento?, consultor_nome, status,
  *      data_entrada, itens_checklist, fotos_veiculo }
  *  Cria (ou acha) cliente e veículo e abre a O.S. do checklist numa transação só; marca o
  *  agendamento como atendido. As fotos já chegam enviadas (refs pbfile:). Idempotente pelo
@@ -76,6 +76,9 @@ routerAdd(
         }
         cliente.set('nome', nome)
         if (b.cliente_email) cliente.set('email', String(b.cliente_email).trim())
+        // CPF/CNPJ: senha dos links enviados ao cliente (6 primeiros dígitos).
+        const documento = String(b.cliente_documento || '').replace(/\D/g, '')
+        if (documento.length === 11 || documento.length === 14) cliente.set('documento', documento)
         tx.save(cliente)
 
         let veiculo = null
@@ -230,12 +233,10 @@ routerAdd(
       }
       const situacao = aprovar ? 'aprovado' : 'recusado'
       ;['servicos_os', 'pecas_os'].forEach((c) =>
-        $app
-          .findRecordsByFilter(c, 'ordem_id = {:o}', '', 1000, 0, { o: os.id })
-          .forEach((r) => {
-            r.set('status', situacao)
-            $app.save(r)
-          }),
+        $app.findRecordsByFilter(c, 'ordem_id = {:o}', '', 1000, 0, { o: os.id }).forEach((r) => {
+          r.set('status', situacao)
+          $app.save(r)
+        }),
       )
       os.set('status', situacao)
       if (aprovar) {

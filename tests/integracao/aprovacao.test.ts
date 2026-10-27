@@ -22,6 +22,7 @@ beforeAll(async () => {
       modelo: 'ONIX',
       cliente_nome: 'Maria Aparecida Souza',
       cliente_telefone: '16991234567',
+      cliente_documento: '123.456.789-09',
     },
   })
   osId = os.dados.os_id
@@ -47,8 +48,21 @@ describe('GET /backend/v1/aprovacao/{id}', () => {
     expect(r.dados.ordem).toBeUndefined()
   })
 
-  it('com o token do link mostra a O.S., itens e só o primeiro nome do cliente', async () => {
+  it('sem senha pede os 6 primeiros dígitos do CPF/CNPJ, sem mostrar dados', async () => {
     const r = await chamar(`/backend/v1/aprovacao/${osId}?token=${token}`)
+    expect(r.status).toBe(401)
+    expect(r.dados).toMatchObject({ exige_senha: true, senha_tipo: 'documento' })
+    expect(r.dados.ordem).toBeUndefined()
+  })
+
+  it('senha errada não mostra dados e diz quantas tentativas restam', async () => {
+    const r = await chamar(`/backend/v1/aprovacao/${osId}?token=${token}&senha=999999`)
+    expect(r.status).toBe(401)
+    expect(r.dados).toMatchObject({ senha_errada: true, tentativas_restantes: 4 })
+  })
+
+  it('com o token do link mostra a O.S., itens e só o primeiro nome do cliente', async () => {
+    const r = await chamar(`/backend/v1/aprovacao/${osId}?token=${token}&senha=123456`)
     expect(r.status).toBe(200)
     expect(r.dados.ordem).toMatchObject({ id: osId, valor_total: 260.5 })
     expect(r.dados.ordem.expand.cliente_id.nome).toBe('Maria')
@@ -67,16 +81,77 @@ describe('POST /backend/v1/aprovacao/{id}', () => {
     expect(r.status).toBe(404)
   })
 
+  it('decidir sem a senha não registra nada', async () => {
+    const r = await chamar(`/backend/v1/aprovacao/${osId}`, { corpo: { token, aprovados: ids } })
+    expect(r.status).toBe(401)
+  })
+
   it('aprovação parcial: o servidor calcula o valor (ignora valor enviado)', async () => {
     const r = await chamar(`/backend/v1/aprovacao/${osId}`, {
-      corpo: { token, aprovados: [ids[0], ids[2]], valor_aprovado: 999999, motivo: 'Sem a segunda' },
+      corpo: { token, senha: '123456', aprovados: [ids[0], ids[2]], valor_aprovado: 999999, motivo: 'Sem a segunda' },
     })
     expect(r.status).toBe(200)
     expect(r.dados).toEqual({ status: 'parcialmente_aprovado', valor_aprovado: 160.5 })
   })
 
   it('decisão registrada não muda mais', async () => {
-    const r = await chamar(`/backend/v1/aprovacao/${osId}`, { corpo: { token, aprovados: ids } })
+    const r = await chamar(`/backend/v1/aprovacao/${osId}`, {
+      corpo: { token, senha: '123456', aprovados: ids },
+    })
     expect(r.status).toBe(409)
+  })
+})
+
+describe('senha do link', () => {
+  const novaOs = async (idLocal: string, extra: Record<string, unknown>) => {
+    const consultor = await entrar('consultor.a')
+    const os = await chamar('/backend/v1/app/checklist', {
+      token: consultor,
+      corpo: {
+        id_local: idLocal,
+        empresa_id: inject('lojaA'),
+        placa: 'SNH1A23',
+        cliente_nome: 'Cliente Senha',
+        ...extra,
+      },
+    })
+    const rec = await chamar(`/api/collections/ordens_servico/records/${os.dados.os_id}`, {
+      token: consultor,
+    })
+    return { id: os.dados.os_id as string, token: rec.dados.token_aprovacao as string }
+  }
+
+  it('cliente sem CPF/CNPJ: senha são os 4 últimos dígitos do celular', async () => {
+    const os = await novaOs('snh-celular', { cliente_telefone: '(16) 98877-6655' })
+    const sem = await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}`)
+    expect(sem.dados.senha_tipo).toBe('celular')
+    const com = await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}&senha=6655`)
+    expect(com.status).toBe(200)
+  })
+
+  it('5 senhas erradas bloqueiam o link, mesmo com a senha certa depois', async () => {
+    const os = await novaOs('snh-bloqueio', { cliente_telefone: '16977776666', cliente_documento: '11222333000181' })
+    for (let i = 0; i < 5; i++) {
+      await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}&senha=000000`)
+    }
+    const certa = await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}&senha=112223`)
+    expect(certa.status).toBe(429)
+    expect(certa.dados.bloqueado).toBe(true)
+  })
+
+  it('equipe logada da loja abre sem senha', async () => {
+    const os = await novaOs('snh-equipe', { cliente_telefone: '16955554444' })
+    const r = await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}`, {
+      token: await entrar('consultor.a'),
+    })
+    expect(r.status).toBe(200)
+  })
+
+  it('usuário de outra loja não pula a senha', async () => {
+    const os = await novaOs('snh-outra', { cliente_telefone: '16944443333' })
+    const r = await chamar(`/backend/v1/aprovacao/${os.id}?token=${os.token}`, {
+      token: await entrar('consultor.b'),
+    })
+    expect(r.status).toBe(401)
   })
 })
