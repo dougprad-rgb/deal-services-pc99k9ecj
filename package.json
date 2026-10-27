@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integracao": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:arquitetura": "vitest run --project arquitetura && docker run --rm -v \"$PWD\":/w -w /w node:24-alpine node node_modules/dependency-cruiser/bin/dependency-cruiser.mjs src --config .dependency-cruiser.cjs --output-type err"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
@@ -84,7 +85,9 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.2",
+    "autocannon": "^8.0.0",
     "autoprefixer": "^10.5.0",
+    "dependency-cruiser": "^18.6.0",
     "lucide-react": "^0.577.0",
     "magic-string": "^0.30.21",
     "oxc-parser": "^0.137.0",

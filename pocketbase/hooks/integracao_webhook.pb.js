@@ -90,22 +90,11 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
     })
   }
 
-  // Validar API Key
+  // Validar API Key (comparação em tempo constante). Chave errada não grava log: sem
+  // autenticação, cada tentativa encheria o banco com o corpo enviado por quem tentou.
   const configApiKey = (config.getString('api_key') || '').trim()
-  if (!configApiKey || configApiKey !== (apiKeyHeader || '').trim()) {
-    try {
-      const log = new Record(logsCol)
-      log.set('empresa_id', empresaId)
-      log.set('direcao', 'recebimento')
-      log.set('entidade', body.entidade || 'desconhecida')
-      log.set('registro_id', body.registro_id || '')
-      log.set('status', 'erro')
-      log.set('mensagem', 'Chave de API inválida no header X-API-Key')
-      log.set('payload_enviado', null)
-      log.set('payload_recebido', body)
-      $app.save(log)
-    } catch (_) {}
-
+  if (!configApiKey || !$security.equal(configApiKey, (apiKeyHeader || '').trim())) {
+    console.log('[integracao/receber] chave de API inválida (IP ' + e.realIP() + ')')
     return e.json(401, { error: 'Credencial inválida ou ausente (X-API-Key)' })
   }
 

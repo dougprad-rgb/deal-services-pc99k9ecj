@@ -282,10 +282,21 @@ export const Orcamentos: React.FC = () => {
     }
   }
 
-  // Baixar PDF simples do orçamento
-  const handleBaixarPdf = (osId: string) => {
-    const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
-    window.open(`${backendUrl}/backend/v1/orcamento/${osId}/pdf`, '_blank')
+  // Folha do orçamento: o servidor dá um link de uso único (a janela nova não leva o login).
+  // A janela abre no clique, para o navegador não bloquear.
+  const handleBaixarPdf = async (osId: string) => {
+    const janela = window.open('', '_blank')
+    try {
+      const { url } = await pb.send<{ url: string }>(`/backend/v1/orcamento/${osId}/pdf-link`, {
+        method: 'POST',
+      })
+      const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
+      if (janela) janela.location.href = backendUrl + url
+      else window.open(backendUrl + url, '_blank')
+    } catch {
+      janela?.close()
+      toast.error('Não foi possível abrir o PDF do orçamento.')
+    }
   }
 
   // Totais do orçamento selecionado
@@ -465,7 +476,7 @@ export const Orcamentos: React.FC = () => {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => handleBaixarPdf(os.id)}
+                            onClick={() => void handleBaixarPdf(os.id)}
                             title="Baixar PDF do Orçamento"
                             className="h-8 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
                           >
@@ -668,7 +679,7 @@ export const Orcamentos: React.FC = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => handleBaixarPdf(selectedOS.id)}
+                  onClick={() => void handleBaixarPdf(selectedOS.id)}
                   className="border-slate-300 text-xs font-semibold"
                 >
                   <Download className="w-3.5 h-3.5 mr-1" />
