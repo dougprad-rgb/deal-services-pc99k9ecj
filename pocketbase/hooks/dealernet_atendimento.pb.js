@@ -152,6 +152,304 @@ routerAdd(
       }
     }
 
+    // ------------------------------------------------------------------ FastService
+    // Consultas de TMO, peça e kit pelo aws_fastserviceapi: a loja vai pelo CNPJ (EMPRESAGET)
+    // e o Tipo de O.S. pela sigla (TIPOOS), os dois 1 dia em memória. Referências vão em lista
+    // (<item>), várias numa chamada só. Falhou ou não achou: a ação volta ao aws_oficina.
+    let fsDocumento = null
+    let fsErro = ''
+    // Falhou a comunicação (fora do ar, tempo esgotado): o resto da requisição vai direto ao
+    // aws_oficina, sem esperar o FastService de novo a cada item.
+    let fsFora = false
+    const fsFalhou = (res) => {
+      if (!res.ok && !res.semCache) {
+        fsFora = true
+        fsErro = res.erro
+      }
+      return !res.ok
+    }
+    const fsLoja = () => {
+      if (fsFora) return ''
+      if (fsDocumento !== null) return fsDocumento
+      const emp = wf.chamar(
+        cfg,
+        'EMPRESAGET',
+        wf.credenciais(cfg) +
+          wf.campos([
+            ['Empresain', cfg.empresaWf],
+            ['Empresadocumentoin', ''],
+          ]),
+      )
+      const no = emp.ok ? wf.achar(emp.raiz, 'Empresa_DocIdentificador') : null
+      fsDocumento = no ? no.texto.trim() : ''
+      if (!fsDocumento) {
+        fsErro = emp.erro || 'Loja não encontrada no Dealernet (confira o "Código no DMS").'
+      }
+      return fsDocumento
+    }
+
+    /** Tipos de O.S. da loja: código, sigla, classificação e o preço de peça que usam. */
+    let fsTiposLidos = null
+    const fsTipos = () => {
+      if (fsTiposLidos) return fsTiposLidos
+      fsTiposLidos = []
+      const documento = fsLoja()
+      if (!documento) return fsTiposLidos
+      const res = wf.chamar(
+        cfg,
+        'TIPOOS',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fstipoosin',
+              {
+                xml: wf.campos([
+                  ['Empresa_Documento', documento],
+                  ['Sigla', ''],
+                  ['Descricao', ''],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (fsFalhou(res)) return fsTiposLidos
+      fsTiposLidos = wf
+        .filhos(wf.achar(res.raiz, 'Sdt_fstipoosout'), 'SDT_FSTipoOSOut')
+        .map((t) => {
+          const empresa = wf.filhos(wf.filho(t, 'Empresas'), 'Empresa')[0]
+          return {
+            codigo: wf.num(t, 'TipoOS_Codigo'),
+            sigla: wf.txt(t, 'TipoOS_Sigla').trim(),
+            descricao: wf.txt(t, 'TipoOS_Descricao').replace(/\s+/g, ' ').trim(),
+            classificacao: wf.txt(t, 'Classificacao_Descricao'),
+            ativo: wf.txt(t, 'TipoOS_Status') === 'true',
+            tipo_preco: empresa ? wf.txt(empresa, 'TipoPreco') : '',
+          }
+        })
+      return fsTiposLidos
+    }
+    const fsTipoDoAtendimento = () => fsTipos().filter((t) => t.codigo === tipoOs)[0] || null
+
+    /** Placa (ou chassi) do veículo do atendimento: o FastService filtra pela marca dele. */
+    let fsPlacaLida = null
+    const fsPlaca = () => {
+      if (fsPlacaLida !== null) return fsPlacaLida
+      fsPlacaLida = String(body.placa || '').trim()
+      if (!fsPlacaLida && inteiro(body.cliente_codigo) && inteiro(body.veiculo_codigo)) {
+        const r = lerCliente(inteiro(body.cliente_codigo))
+        const v = r.cliente
+          ? r.cliente.veiculos.filter((x) => x.codigo === inteiro(body.veiculo_codigo))[0]
+          : null
+        fsPlacaLida = v ? String(v.placa || v.chassi || '').trim() : ''
+      }
+      return fsPlacaLida
+    }
+
+    const fsLista = (valores) => ({
+      xml: valores.map((v) => wf.campos([['item', String(v)]])).join(''),
+    })
+
+    /**
+     * TMOs do FastService por referências (lista), código ou descrição. Com a sigla do Tipo de
+     * O.S. vêm tempo e valor da hora; sem ela, só o cadastro. Devolve { ok, erro, tmos }.
+     */
+    const fsTmos = (filtro) => {
+      const documento = fsLoja()
+      if (!documento) return { ok: false, erro: fsErro, tmos: [] }
+      const res = wf.chamar(
+        cfg,
+        'TMO',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fstmoin',
+              {
+                xml: wf.campos([
+                  ['Empresa_Documento', documento],
+                  ['TMO_Codigo', inteiro(filtro.codigo)],
+                  ['TMO_Referencia', fsLista(filtro.referencias || [])],
+                  ['TMO_Descricao', filtro.descricao || ''],
+                  ['TipoOS_Sigla', filtro.sigla || ''],
+                  ['Veiculo_PlacaChassi', filtro.placa || ''],
+                  ['TipoServico', ''],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (fsFalhou(res)) return { ok: false, erro: res.erro, tmos: [] }
+      const itens = wf.filhos(wf.achar(res.raiz, 'Sdt_fstmooutlista'), 'SDT_FSTMOOut')
+      return {
+        ok: true,
+        erro: '',
+        // Sem resultado, o FastService devolve um item vazio só com a mensagem.
+        tmos: itens
+          .filter((t) => wf.num(t, 'TMO_Codigo'))
+          .map((t) => ({
+            codigo: wf.num(t, 'TMO_Codigo'),
+            referencia: wf.txt(t, 'TMO_Referencia').trim(),
+            descricao: wf.txt(t, 'TMO_Descricao').trim(),
+            tempo: wf.num(t, 'Tempo'),
+            valor_hora: wf.num(t, 'Valor'),
+            cobrar: wf.txt(t, 'Cobrar') === 'true',
+            mensagem: wf.txt(t, 'Mensagem').trim(),
+          })),
+      }
+    }
+
+    /** Peças do FastService por referências (lista), código ou descrição: estoque e preços. */
+    const fsProdutos = (filtro) => {
+      const documento = fsLoja()
+      if (!documento) return { ok: false, erro: fsErro, produtos: [] }
+      const res = wf.chamar(
+        cfg,
+        'PRODUTO',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fsprodutoin',
+              {
+                xml: wf.campos([
+                  ['EmpresaDocumento', documento],
+                  ['ProdutoCodigo', inteiro(filtro.codigo)],
+                  ['ProdutoReferencia', fsLista(filtro.referencias || [])],
+                  ['ProdutoDescricao', filtro.descricao || ''],
+                  ['VeiculoPlacaChassi', filtro.placa || ''],
+                  ['MarcaSigla', ''],
+                  ['QTDE_REGISTROS', filtro.limite || 50],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (fsFalhou(res)) return { ok: false, erro: res.erro, produtos: [] }
+      return {
+        ok: true,
+        erro: '',
+        produtos: wf
+          .filhos(wf.achar(res.raiz, 'Sdt_fsprodutooutlista'), 'SDT_FSProdutoOut')
+          .filter((p) => wf.num(p, 'ProdutoCodigo'))
+          .map((p) => ({
+            codigo: wf.num(p, 'ProdutoCodigo'),
+            referencia: wf.txt(p, 'ProdutoReferencia').trim(),
+            descricao: wf.txt(p, 'ProdutoDescricao').trim(),
+            marca: wf.txt(p, 'ProdutoMarca_Sigla').trim(),
+            estoque: wf.num(p, 'QuantidadeDisponivel'),
+            publico: wf.num(p, 'PrecoPublico'),
+            sugerido: wf.num(p, 'PrecoSugerido'),
+            garantia: wf.num(p, 'PrecoGarantia'),
+            reposicao: wf.num(p, 'PrecoReposicao'),
+          })),
+      }
+    }
+
+    /**
+     * Preço da peça no Tipo de O.S., pelo "Tipo de preço" que o TIPOOS informa para a loja
+     * (conferido com o PRODUTOVALOR em HML: Público, Sugerido, Garantia e Custo + Impostos =
+     * reposição). Tipo de preço desconhecido devolve null (a ação usa o aws_oficina).
+     */
+    const fsPrecoDaPeca = (produto, tipoPreco) => {
+      const t = String(tipoPreco || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+      let valor = null
+      if (t.indexOf('publico') >= 0) valor = produto.publico
+      else if (t.indexOf('sugerido') >= 0) valor = produto.sugerido
+      else if (t.indexOf('garantia') >= 0) valor = produto.garantia
+      else if (t.indexOf('custo') >= 0 || t.indexOf('reposi') >= 0) valor = produto.reposicao
+      return valor === null ? null : Math.round(valor * 100) / 100
+    }
+
+    /**
+     * Kit do FastService com serviços e peças. O FastService não diz se o kit é de preço
+     * fechado: quando a soma dos itens não bate com o valor do kit, ele é tratado como fechado
+     * e a diferença vai para os serviços (como o OFICINAKIT faz). Devolve null se não achar.
+     */
+    const fsKit = (codigo) => {
+      const documento = fsLoja()
+      const tipo = fsTipoDoAtendimento()
+      if (!documento || !tipo) return null
+      const res = wf.chamar(
+        cfg,
+        'KIT',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fskitin',
+              {
+                xml: wf.campos([
+                  ['EmpresaDocumento', documento],
+                  ['Kit_Codigo', inteiro(codigo)],
+                  ['Kit_Descricao', ''],
+                  ['GrupoKit_Codigo', 0],
+                  ['TipoOS_Sigla', tipo.sigla],
+                  ['Veiculo_PlacaChassi', fsPlaca()],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (fsFalhou(res)) return null
+      const k = wf.filhos(wf.achar(res.raiz, 'Sdt_fskitout'), 'SDT_FSKitOut.Item')[0]
+      if (!k || !wf.num(k, 'Kit_Codigo')) return null
+      const tmos = wf.filhos(wf.filho(k, 'Servico'), 'ServicoItem').map((t) => ({
+        codigo: wf.num(t, 'KitTMO_TMOCod'),
+        referencia: wf.txt(t, 'KitTMO_TMOReferencia').trim(),
+        descricao: wf.txt(t, 'KitTMO_TMODes').trim(),
+        quantidade: 1,
+        tempo: wf.num(t, 'KitTMO_Tempo'),
+        valor: wf.num(t, 'KitTMO_Valor'),
+        preco_fechado: wf.txt(t, 'KitTMO_PrecoFechado') === 'true',
+        pecas: wf.filhos(wf.filho(t, 'Produto'), 'ProdutoItem').map((p) => ({
+          codigo: wf.num(p, 'KitTMOProduto_ProdutoCod'),
+          referencia: wf.txt(p, 'KitTMOProduto_ProdutoRef').trim(),
+          descricao: wf.txt(p, 'KitTMOProduto_ProdutoDes').trim(),
+          quantidade: wf.num(p, 'KitTMOProduto_Quantidade') || 1,
+          valor: wf.num(p, 'KitTMOProduto_Valor'),
+        })),
+      }))
+      const centavos = (v) => Math.round(v * 100) / 100
+      const valorKit = wf.num(k, 'Kit_Valor')
+      let somaPecas = 0
+      let somaServicos = 0
+      tmos.forEach((t) => {
+        somaServicos += t.valor
+        t.pecas.forEach((p) => (somaPecas += p.valor * p.quantidade))
+      })
+      const soma = centavos(somaServicos + somaPecas)
+      const fechado =
+        tmos.some((t) => t.preco_fechado) || (valorKit > 0 && Math.abs(soma - valorKit) > 0.01)
+      if (fechado && tmos.length) {
+        // Parte dos serviços = valor do kit menos as peças, dividida pelo peso de cada serviço.
+        const resto = Math.max(0, valorKit - somaPecas)
+        let distribuido = 0
+        tmos.forEach((t, i) => {
+          const parte =
+            i === tmos.length - 1
+              ? centavos(resto - distribuido)
+              : centavos(somaServicos ? (resto * t.valor) / somaServicos : resto / tmos.length)
+          distribuido += parte
+          t.valor = parte
+        })
+      }
+      tmos.forEach((t) => delete t.preco_fechado)
+      return {
+        codigo: wf.num(k, 'Kit_Codigo'),
+        descricao: wf.txt(k, 'Kit_Descricao').trim(),
+        valor: valorKit,
+        valor_somado: fechado ? valorKit : soma,
+        preco_fechado: fechado,
+        marca: wf.txt(k, 'Kit_MarcaDesc').trim(),
+        mensagem: wf.txt(k, 'Mensagem').trim(),
+        tmos: tmos,
+      }
+    }
+
     /**
      * Checklist do agendamento: a O.S. local mais recente ligada a ele (feita na Recepção).
      * Concluído = existe e nenhum item ficou "não verificado".
@@ -947,52 +1245,15 @@ routerAdd(
     // loja vem do EMPRESAGET (pelo "Código no DMS") e filtra o TIPOOS do FastService. Assim o
     // consultor escolhe pelo nome, mesmo sem os tipos cadastrados no De/Para. 1 dia em memória.
     if (acao === 'tipos_os') {
-      const emp = wf.chamar(
-        cfg,
-        'EMPRESAGET',
-        wf.credenciais(cfg) +
-          wf.campos([
-            ['Empresain', cfg.empresaWf],
-            ['Empresadocumentoin', ''],
-          ]),
-      )
-      const noDoc = emp.ok ? wf.achar(emp.raiz, 'Empresa_DocIdentificador') : null
-      const documento = noDoc ? noDoc.texto.trim() : ''
-      if (!documento) {
-        return e.json(200, {
-          success: false,
-          mensagem: emp.erro || 'Loja não encontrada no Dealernet (confira o "Código no DMS").',
-        })
+      const lidos = fsTipos()
+      if (!lidos.length) {
+        return e.json(200, { success: false, mensagem: fsErro || 'Nenhum Tipo de O.S. na loja.' })
       }
-      const res = wf.chamar(
-        cfg,
-        'TIPOOS',
-        wf.credenciais(cfg) +
-          wf.campos([
-            [
-              'Sdt_fstipoosin',
-              {
-                xml: wf.campos([
-                  ['Empresa_Documento', documento],
-                  ['Sigla', ''],
-                  ['Descricao', ''],
-                ]),
-              },
-            ],
-          ]),
-        'fastservice',
-      )
-      if (!res.ok) return e.json(200, { success: false, mensagem: res.erro })
       const ORDEM = { Cliente: 0, Garantia: 1, Departamento: 2 }
       const ordem = (c) => (c in ORDEM ? ORDEM[c] : 9)
-      const tipos = wf
-        .filhos(wf.achar(res.raiz, 'Sdt_fstipoosout'), 'SDT_FSTipoOSOut')
-        .filter((t) => wf.txt(t, 'TipoOS_Status') === 'true')
-        .map((t) => ({
-          codigo: wf.num(t, 'TipoOS_Codigo'),
-          descricao: wf.txt(t, 'TipoOS_Descricao').replace(/\s+/g, ' ').trim(),
-          classificacao: wf.txt(t, 'Classificacao_Descricao'),
-        }))
+      const tipos = lidos
+        .filter((t) => t.ativo)
+        .map((t) => ({ codigo: t.codigo, descricao: t.descricao, classificacao: t.classificacao }))
         .sort(
           (a, b) =>
             ordem(a.classificacao) - ordem(b.classificacao) ||
@@ -1022,6 +1283,69 @@ routerAdd(
         ]),
     })
 
+    /** Kit pelo OFICINAKIT do aws_oficina (quando o FastService não o encontra). */
+    const kitOficina = (codigo) => {
+      const res = wf.chamar(
+        cfg,
+        'OFICINAKIT',
+        wf.campos([
+          ['Sdt_oficina', oficinaContexto()],
+          ['Tipoos_codigo', tipoOs],
+          ['Kit_codigo', inteiro(codigo)],
+        ]),
+      )
+      if (!res.ok) return { erro: res.erro }
+      const k = wf.achar(res.raiz, 'Sdt_oficinakit')
+      const ret = wf.retorno(res.raiz)
+      if (!k || !wf.txt(k, 'Kit_Descricao')) {
+        return { erro: ret.mensagem || 'Kit não encontrado no Dealernet.' }
+      }
+      return {
+        mensagem: ret.mensagem,
+        kit: {
+          codigo: wf.num(k, 'Kit_Codigo'),
+          descricao: wf.txt(k, 'Kit_Descricao'),
+          valor: wf.num(k, 'Kit_Valor'),
+          valor_somado: wf.num(k, 'Kit_ValorSomado'),
+          preco_fechado: wf.bool(k, 'OficinaServico_KitPrecoFechado'),
+          tmos: wf.filhos(wf.filho(k, 'TMO'), 'TMOItem').map((t) => ({
+            codigo: wf.num(t, 'KitTMO_TMOCod'),
+            referencia: wf.txt(t, 'KitTMO_TMOReferencia'),
+            descricao: wf.txt(t, 'KitTMO_TMODes'),
+            quantidade: wf.num(t, 'KitTMO_Qtde') || 1,
+            tempo: wf.num(t, 'KitTMO_Tempo'),
+            valor: wf.num(t, 'KitTMO_Valor'),
+            pecas: wf.filhos(wf.filho(t, 'Produto'), 'ProdutoItem').map((p) => ({
+              codigo: wf.num(p, 'KitTMOProduto_ProdutoCod'),
+              referencia: wf.txt(p, 'KitTMOProduto_ProdutoRef'),
+              descricao: wf.txt(p, 'KitTMOProduto_ProdutoDes'),
+              quantidade: wf.num(p, 'KitTMOProduto_Qtde') || 1,
+              valor: wf.num(p, 'KitTMOProduto_Valor'),
+            })),
+          })),
+        },
+      }
+    }
+
+    /** Kit no Tipo de O.S. do atendimento: FastService e, sem ele, o aws_oficina. */
+    const lerKit = (codigo) => {
+      const doFs = fsKit(codigo)
+      if (doFs) {
+        const kit = {
+          codigo: doFs.codigo,
+          descricao: doFs.descricao,
+          valor: doFs.valor,
+          valor_somado: doFs.valor_somado,
+          preco_fechado: doFs.preco_fechado,
+          tmos: doFs.tmos,
+        }
+        return { mensagem: doFs.mensagem, kit: kit, fonte: 'fastservice' }
+      }
+      const r = kitOficina(codigo)
+      r.fonte = 'oficina'
+      return r
+    }
+
     // ------------------------------------------------------------------ kits_precos
     // Preço de vários kits no Tipo de O.S. do atendimento, para ordenar a vitrine de kits.
     // OFICINAKIT fica em memória por alguns minutos; cada pedido consulta no máximo ~12 s de
@@ -1034,28 +1358,19 @@ routerAdd(
       const precos = {}
       let pendentes = 0
       for (const codigo of codigos.slice(0, 60)) {
-        cfg.soCache = Date.now() - inicio > 12000
-        const res = wf.chamar(
-          cfg,
-          'OFICINAKIT',
-          wf.campos([
-            ['Sdt_oficina', oficinaContexto()],
-            ['Tipoos_codigo', tipoOs],
-            ['Kit_codigo', codigo],
-          ]),
-        )
+        // Passados 12 s, só o que já está em memória (o resto fica para a próxima consulta).
+        const soMemoria = Date.now() - inicio > 12000
+        cfg.soCache = soMemoria
+        const lido = lerKit(codigo)
         cfg.soCache = false
-        if (res.semCache) {
-          pendentes++
+        if (!lido.kit) {
+          if (soMemoria) pendentes++
           continue
         }
-        const k = res.ok ? wf.achar(res.raiz, 'Sdt_oficinakit') : null
-        if (!k || !wf.txt(k, 'Kit_Descricao')) continue
         // Kit de preço fechado vale o Kit_Valor; senão, a soma dos itens.
-        const valor = wf.bool(k, 'OficinaServico_KitPrecoFechado')
-          ? wf.num(k, 'Kit_Valor')
-          : wf.num(k, 'Kit_ValorSomado') || wf.num(k, 'Kit_Valor')
-        precos[codigo] = valor
+        precos[codigo] = lido.kit.preco_fechado
+          ? lido.kit.valor
+          : lido.kit.valor_somado || lido.kit.valor
       }
       return e.json(200, { success: true, precos: precos, pendentes: pendentes })
     }
@@ -1124,22 +1439,14 @@ routerAdd(
             pendentes++
             if (!tmos.length) continue
           } else {
-            const res = wf.chamar(
-              cfg,
-              'OFICINAKIT',
-              wf.campos([
-                ['Sdt_oficina', oficinaContexto()],
-                ['Tipoos_codigo', tipoOs],
-                ['Kit_codigo', inteiro(k.getString('codigo_dealernet'))],
-              ]),
-            )
-            const sdt = res.ok ? wf.achar(res.raiz, 'Sdt_oficinakit') : null
-            if (sdt && wf.txt(sdt, 'Kit_Descricao')) {
-              tmos = wf
-                .filhos(wf.filho(sdt, 'TMO'), 'TMOItem')
+            const lido = lerKit(k.getString('codigo_dealernet'))
+            if (lido.kit) {
+              tmos = lido.kit.tmos
                 .map((t) => ({
-                  referencia: wf.txt(t, 'KitTMO_TMOReferencia').trim().toUpperCase(),
-                  descricao: wf.txt(t, 'KitTMO_TMODes'),
+                  referencia: String(t.referencia || '')
+                    .trim()
+                    .toUpperCase(),
+                  descricao: t.descricao,
                 }))
                 .filter((t) => t.referencia)
               try {
@@ -1170,9 +1477,42 @@ routerAdd(
 
     // ------------------------------------------------------------------ kit
     // ------------------------------------------------------------------ buscar_peca
-    // Peças por descrição ou referência. O Dealernet não tem busca de produto por descrição:
-    // o serviço interno (visao) guarda o cadastro de produtos do gateway (CONSULTA_PRODUTO)
-    // e pesquisa nele. O catálogo é renovado quando passa de 24 h.
+    // Peças por descrição ou referência, direto no PRODUTO do FastService (com estoque). Sem
+    // resultado lá, o serviço interno (visao), que guarda o cadastro de produtos do gateway
+    // (CONSULTA_PRODUTO) e é renovado quando passa de 24 h.
+    if (acao === 'buscar_peca') {
+      const termo = String(body.termo || '').trim()
+      if (termo.length >= 2) {
+        const pareceReferencia = !/\s/.test(termo) && /\d/.test(termo)
+        const porReferencia = pareceReferencia
+          ? fsProdutos({ referencias: [termo], limite: 5 })
+          : { produtos: [] }
+        const porDescricao = fsProdutos({ descricao: termo, limite: 30 })
+        const vistos = {}
+        const pecas = porReferencia.produtos
+          .concat(porDescricao.produtos)
+          .filter((p) => {
+            if (vistos[p.codigo]) return false
+            vistos[p.codigo] = true
+            return true
+          })
+          .map((p) => ({
+            codigo: p.codigo,
+            referencia: p.referencia,
+            descricao: p.descricao,
+            marca: p.marca,
+            estoque: p.estoque,
+          }))
+        if (pecas.length) {
+          return e.json(200, {
+            success: true,
+            pecas: pecas,
+            fonte: 'fastservice',
+            catalogo: { total: pecas.length, atualizado_em: null, sincronizando: false, erro: '' },
+          })
+        }
+      }
+    }
     if (acao === 'buscar_peca' || acao === 'sincronizar_pecas') {
       const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
       const sincronizar = () => {
@@ -1240,11 +1580,41 @@ routerAdd(
     }
 
     // ------------------------------------------------------------------ buscar_tmo
-    // Busca de TMO por descrição ("ALINHAMENTO") ou por referência ("0010C"). O Dealernet
-    // pesquisa por semelhança nos dois campos.
+    // Busca de TMO por descrição ("ALINHAMENTO") ou por referência ("0010C"). No FastService a
+    // descrição é por trecho (sem acento) e a referência é exata; sem resultado lá, a busca
+    // por semelhança do aws_oficina (TMOCONSULTA).
     if (acao === 'buscar_tmo') {
       const termo = String(body.termo || '').trim()
       if (termo.length < 2) return e.json(200, { success: true, tmos: [] })
+      // Sem espaço e com número parece referência: pesquisa também por ela.
+      const pareceReferencia = !/\s/.test(termo) && /\d/.test(termo)
+      const termoMaiusculo = termo.toUpperCase()
+      const ordenar = (lista) => {
+        const vistos = {}
+        return (
+          lista
+            .filter((t) => {
+              if (!t.codigo || vistos[t.codigo]) return false
+              vistos[t.codigo] = true
+              return true
+            })
+            // Referência que começa com o termo primeiro; depois por descrição.
+            .sort((a, b) => {
+              const ra = a.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
+              const rb = b.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
+              return ra - rb || a.descricao.localeCompare(b.descricao)
+            })
+            .slice(0, 40)
+            .map((t) => ({ codigo: t.codigo, referencia: t.referencia, descricao: t.descricao }))
+        )
+      }
+      const porDescricao = fsTmos({ descricao: termo })
+      const porReferencia = pareceReferencia ? fsTmos({ referencias: [termo] }) : { tmos: [] }
+      const doFastService = porReferencia.tmos.concat(porDescricao.tmos)
+      if (doFastService.length) {
+        return e.json(200, { success: true, tmos: ordenar(doFastService), fonte: 'fastservice' })
+      }
+
       const consultar = (campo) => {
         const r = wf.chamar(
           cfg,
@@ -1257,32 +1627,17 @@ routerAdd(
         )
         return r.ok ? wf.filhos(wf.achar(r.raiz, 'Listatmo'), 'SDT_TMO') : []
       }
-      // Sem espaço e com número parece referência: pesquisa também por ela.
-      const pareceReferencia = !/\s/.test(termo) && /\d/.test(termo)
       const achados = (pareceReferencia ? consultar('TMO_Referencia') : []).concat(
         consultar('TMO_Descricao'),
       )
-      const vistos = {}
-      const termoMaiusculo = termo.toUpperCase()
-      const tmos = achados
-        .map((t) => ({
+      const tmos = ordenar(
+        achados.map((t) => ({
           codigo: wf.num(t, 'TMO_Codigo'),
           referencia: wf.txt(t, 'TMO_Referencia'),
           descricao: wf.txt(t, 'TMO_Descricao'),
-        }))
-        .filter((t) => {
-          if (!t.codigo || vistos[t.codigo]) return false
-          vistos[t.codigo] = true
-          return true
-        })
-        // Referência que começa com o termo primeiro; depois por descrição.
-        .sort((a, b) => {
-          const ra = a.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
-          const rb = b.referencia.toUpperCase().indexOf(termoMaiusculo) === 0 ? 0 : 1
-          return ra - rb || a.descricao.localeCompare(b.descricao)
-        })
-        .slice(0, 40)
-      return e.json(200, { success: true, tmos: tmos })
+        })),
+      )
+      return e.json(200, { success: true, tmos: tmos, fonte: 'oficina' })
     }
 
     if (acao === 'kit') {
@@ -1292,25 +1647,10 @@ routerAdd(
           mensagem: 'Informe o Tipo de O.S. para consultar o kit.',
         })
       }
-      const res = wf.chamar(
-        cfg,
-        'OFICINAKIT',
-        wf.campos([
-          ['Sdt_oficina', oficinaContexto()],
-          ['Tipoos_codigo', tipoOs],
-          ['Kit_codigo', inteiro(body.kit_codigo)],
-        ]),
-      )
-      if (!res.ok) return e.json(200, { success: false, mensagem: res.erro })
-
-      const k = wf.achar(res.raiz, 'Sdt_oficinakit')
-      const ret = wf.retorno(res.raiz)
-      if (!k || !wf.txt(k, 'Kit_Descricao')) {
-        return e.json(200, {
-          success: false,
-          mensagem: ret.mensagem || 'Kit não encontrado no Dealernet.',
-        })
-      }
+      const lido = lerKit(body.kit_codigo)
+      if (lido.erro) return e.json(200, { success: false, mensagem: lido.erro })
+      const kit = lido.kit
+      const avisoDms = lido.mensagem || ''
 
       // Kit de outra montadora: o De/Para diz a marca do kit; o Dealernet não diz, mas as
       // peças dele ficam sem preço na tabela da loja (ex.: kit Citroën numa loja FIAT).
@@ -1338,22 +1678,26 @@ routerAdd(
           .normalize('NFD')
           .replace(/[̀-ͯ]/g, '')
           .toUpperCase()
+      // No FastService a peça sem preço na tabela da loja vem com valor zero.
+      const pecaSemPreco =
+        lido.fonte === 'fastservice' && kit.tmos.some((t) => t.pecas.some((p) => !(p.valor > 0)))
 
       let motivo = ''
       if (marcaLoja && marcaKit && !mesmaMarca(marcaLoja, marcaKit)) {
         motivo =
           'O kit ' +
-          wf.txt(k, 'Kit_Codigo') +
+          kit.codigo +
           ' é da marca ' +
           marcaKit.toUpperCase() +
           ' e a loja é ' +
           marcaLoja.toUpperCase() +
           '.'
-      } else if (/n[ãa]o [ée] poss[íi]vel incluir o kit/i.test(ret.mensagem)) {
+      } else if (/n[ãa]o [ée] poss[íi]vel incluir o kit/i.test(avisoDms)) {
         motivo = 'O Dealernet não permite incluir este kit neste atendimento.'
       } else if (
+        pecaSemPreco ||
         /n[ãa]o foi encontrado pre[çc]o v[áa]lido|n[ãa]o foi poss[íi]vel determinar o pre[çc]o/i.test(
-          ret.mensagem,
+          avisoDms,
         )
       ) {
         motivo =
@@ -1366,38 +1710,62 @@ routerAdd(
         success: true,
         // O Dealernet devolve a composição mesmo quando não consegue precificar algum item;
         // nesse caso a mensagem explica o motivo e a tela mostra o aviso.
-        aviso: ret.mensagem,
+        aviso: avisoDms,
         // Kit de outra marca ou com peça sem preço na tabela da loja: a O.S. com ele seria
         // recusada pelo Dealernet, então nem entra no atendimento.
         incluivel: !motivo,
         motivo: motivo,
-        kit: {
-          codigo: wf.num(k, 'Kit_Codigo'),
-          descricao: wf.txt(k, 'Kit_Descricao'),
-          valor: wf.num(k, 'Kit_Valor'),
-          valor_somado: wf.num(k, 'Kit_ValorSomado'),
-          preco_fechado: wf.bool(k, 'OficinaServico_KitPrecoFechado'),
-          tmos: wf.filhos(wf.filho(k, 'TMO'), 'TMOItem').map((t) => ({
-            codigo: wf.num(t, 'KitTMO_TMOCod'),
-            referencia: wf.txt(t, 'KitTMO_TMOReferencia'),
-            descricao: wf.txt(t, 'KitTMO_TMODes'),
-            quantidade: wf.num(t, 'KitTMO_Qtde') || 1,
-            tempo: wf.num(t, 'KitTMO_Tempo'),
-            valor: wf.num(t, 'KitTMO_Valor'),
-            pecas: wf.filhos(wf.filho(t, 'Produto'), 'ProdutoItem').map((p) => ({
-              codigo: wf.num(p, 'KitTMOProduto_ProdutoCod'),
-              referencia: wf.txt(p, 'KitTMOProduto_ProdutoRef'),
-              descricao: wf.txt(p, 'KitTMOProduto_ProdutoDes'),
-              quantidade: wf.num(p, 'KitTMOProduto_Qtde') || 1,
-              valor: wf.num(p, 'KitTMOProduto_Valor'),
-            })),
-          })),
-        },
+        fonte: lido.fonte,
+        kit: kit,
       })
+    }
+
+    // TMOs já consultados no FastService nesta requisição (a ação precos busca todos de uma
+    // vez), pela referência em maiúsculas.
+    const fsTmoLidos = {}
+    const guardarTmosFs = (tmos) =>
+      tmos.forEach((t) => (fsTmoLidos[t.referencia.toUpperCase()] = t))
+
+    /** Preço do TMO pelo FastService; null quando não acha ou vem sem valor da hora. */
+    const precoTmoFs = (item) => {
+      const tipo = fsTipoDoAtendimento()
+      if (!tipo) return null
+      const referencia = String(item.referencia || '').trim()
+      const codigo = inteiro(item.codigo)
+      let t = referencia ? fsTmoLidos[referencia.toUpperCase()] : null
+      if (!t && (referencia || codigo)) {
+        const r = fsTmos({
+          referencias: referencia ? [referencia] : [],
+          codigo: referencia ? 0 : codigo,
+          sigla: tipo.sigla,
+          placa: fsPlaca(),
+        })
+        guardarTmosFs(r.tmos)
+        t = r.tmos.filter((x) =>
+          referencia
+            ? x.referencia.toUpperCase() === referencia.toUpperCase()
+            : x.codigo === codigo,
+        )[0]
+      }
+      if (!t || !(t.valor_hora > 0)) return null
+      // Como no TMOVALOR: o FastService devolve o valor da hora; o preço é tempo x hora (TMO
+      // sem tempo usa o valor como preço fechado).
+      return {
+        referencia: referencia || t.referencia,
+        codigo: t.codigo,
+        descricao: t.descricao,
+        tempo: t.tempo,
+        valor_hora: t.valor_hora,
+        valor: t.tempo ? Math.round(t.tempo * t.valor_hora * 100) / 100 : t.valor_hora,
+        encontrado: true,
+        erro: '',
+      }
     }
 
     /** Código, tempo e preço de um TMO no Dealernet para o Tipo de O.S. do atendimento. */
     const precoTmo = (item) => {
+      const doFs = precoTmoFs(item)
+      if (doFs) return doFs
       const referencia = String(item.referencia || '').trim()
       const out = {
         referencia: referencia,
@@ -1503,33 +1871,30 @@ routerAdd(
 
       const servicos = []
       const entradaTmos = body.tmos || []
+      const entradaPecas = body.pecas || []
+      // FastService: todos os TMOs numa chamada e todas as peças em outra.
+      const tipoFs = fsTipoDoAtendimento()
+      const referenciasDe = (lista) =>
+        lista.map((x) => String(x.referencia || '').trim()).filter((r) => r)
+      if (tipoFs && referenciasDe(entradaTmos).length) {
+        guardarTmosFs(
+          fsTmos({ referencias: referenciasDe(entradaTmos), sigla: tipoFs.sigla, placa: fsPlaca() })
+            .tmos,
+        )
+      }
+      const produtosFs =
+        tipoFs && referenciasDe(entradaPecas).length
+          ? fsProdutos({
+              referencias: referenciasDe(entradaPecas),
+              limite: entradaPecas.length + 10,
+            }).produtos
+          : []
       for (let i = 0; i < entradaTmos.length; i++) {
         servicos.push(precoTmo(entradaTmos[i]))
       }
 
-      const pecas = []
-      const entradaPecas = body.pecas || []
-      const hoje = new Date().toISOString().slice(0, 10)
-      for (let i = 0; i < entradaPecas.length; i++) {
-        const item = entradaPecas[i]
-        const out = {
-          referencia: String(item.referencia || '').trim(),
-          codigo: inteiro(item.codigo),
-          valor: 0,
-          estoque: null,
-          encontrado: false,
-          erro: '',
-        }
-        pecas.push(out)
-
-        // O webservice de oficina só precifica peça pelo código interno do produto. Peça de
-        // kit já chega com o código; peça avulsa só por referência é precificada na abertura.
-        if (!out.codigo) {
-          out.erro =
-            'Preço indisponível na consulta: o Dealernet precifica esta peça pela referência ao abrir a O.S.'
-          continue
-        }
-
+      /** Preço da peça pelo PRODUTOVALOR do aws_oficina. Devolve { ok, valor, erro }. */
+      const produtoValorOficina = (codigo, quantidade) => {
         const valor = wf.chamar(
           cfg,
           'PRODUTOVALOR',
@@ -1550,8 +1915,8 @@ routerAdd(
                     ['Pessoa_Codigo', inteiro(body.cliente_codigo)],
                     ['CondicaoPagamento_Codigo', 0],
                     ['Usuario_Vendedor', 0],
-                    ['Produto_Codigo', out.codigo],
-                    ['Quantidade', item.quantidade || 1],
+                    ['Produto_Codigo', codigo],
+                    ['Quantidade', quantidade],
                     ['Data', hoje],
                     ['NFOrigem', ''],
                     ['OS_Codigo', 0],
@@ -1562,16 +1927,86 @@ routerAdd(
               ],
             ]),
         )
+        if (!valor.ok) return { ok: false, valor: 0, erro: valor.erro }
+        const resp = wf.achar(valor.raiz, 'WS_Oficina.PRODUTOVALORResponse')
+        const v = wf.num(resp, 'Valorpreco')
+        return {
+          ok: true,
+          valor: v,
+          erro:
+            v > 0
+              ? ''
+              : wf.retorno(valor.raiz).mensagem || 'Dealernet não devolveu preço para a peça.',
+        }
+      }
+      // O PRODUTO do FastService não confere se o Tipo de O.S. vale para a marca da loja: o
+      // PRODUTOVALOR da primeira peça confere (null = ainda não conferido).
+      let recusaDoTipo = null
+
+      const pecas = []
+      const hoje = new Date().toISOString().slice(0, 10)
+      for (let i = 0; i < entradaPecas.length; i++) {
+        const item = entradaPecas[i]
+        const out = {
+          referencia: String(item.referencia || '').trim(),
+          codigo: inteiro(item.codigo),
+          valor: 0,
+          estoque: null,
+          encontrado: false,
+          erro: '',
+        }
+        pecas.push(out)
+
+        // FastService: preço do "Tipo de preço" do Tipo de O.S. e estoque, também para a peça
+        // que chega só com a referência.
+        if (tipoFs) {
+          let produto = produtosFs.filter(
+            (p) =>
+              (out.referencia && p.referencia.toUpperCase() === out.referencia.toUpperCase()) ||
+              (out.codigo && p.codigo === out.codigo),
+          )[0]
+          if (!produto && out.codigo && !out.referencia) {
+            produto = fsProdutos({ codigo: out.codigo, limite: 1 }).produtos[0]
+          }
+          if (produto) {
+            out.codigo = out.codigo || produto.codigo
+            const valor = fsPrecoDaPeca(produto, tipoFs.tipo_preco)
+            if (valor > 0 && recusaDoTipo === null) {
+              const conferido = produtoValorOficina(out.codigo, 1)
+              recusaDoTipo =
+                conferido.ok && !(conferido.valor > 0) && /tipo de os/i.test(conferido.erro)
+                  ? conferido.erro
+                  : ''
+            }
+            if (recusaDoTipo) {
+              out.erro = recusaDoTipo
+              continue
+            }
+            if (valor > 0) {
+              out.valor = valor
+              out.estoque = produto.estoque
+              out.encontrado = true
+              continue
+            }
+          }
+        }
+
+        // O webservice de oficina só precifica peça pelo código interno do produto. Peça de
+        // kit já chega com o código; peça avulsa só por referência é precificada na abertura.
+        if (!out.codigo) {
+          out.erro =
+            'Preço indisponível na consulta: o Dealernet precifica esta peça pela referência ao abrir a O.S.'
+          continue
+        }
+
+        const valor = produtoValorOficina(out.codigo, item.quantidade || 1)
         if (!valor.ok) {
           out.erro = valor.erro
           continue
         }
-        const resp = wf.achar(valor.raiz, 'WS_Oficina.PRODUTOVALORResponse')
-        out.valor = wf.num(resp, 'Valorpreco')
+        out.valor = valor.valor
         out.encontrado = out.valor > 0
-        if (!out.encontrado) {
-          out.erro = wf.retorno(valor.raiz).mensagem || 'Dealernet não devolveu preço para a peça.'
-        }
+        if (!out.encontrado) out.erro = valor.erro
 
         const est = wf.chamar(
           cfg,

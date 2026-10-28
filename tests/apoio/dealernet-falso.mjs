@@ -49,6 +49,20 @@ const cliente = (codigo) => {
   )
 }
 
+/** Cadastro do FastService: TMOs (tempo e valor da hora) e peças (estoque e 4 preços). */
+const TMOS_FS = [
+  { codigo: 501, ref: 'REV10', desc: 'REVISAO 10 MIL', tempo: 1.5, hora: 200 },
+  { codigo: 502, ref: 'ALIN01', desc: 'ALINHAMENTO', tempo: 0.5, hora: 200 },
+]
+const PRODUTOS_FS = [
+  { codigo: 700, ref: 'FO-100', desc: 'FILTRO DE OLEO', estoque: 7, publico: 50, sugerido: 45, garantia: 40.1234, reposicao: 30 },
+]
+const campo = (corpo, nome) => new RegExp(`<deal:${nome}>([^<]*)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
+const itensDe = (corpo, nome) => {
+  const bloco = new RegExp(`<deal:${nome}>(.*?)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
+  return [...bloco.matchAll(/<deal:item>([^<]*)<\/deal:item>/g)].map((m) => m[1])
+}
+
 const agendamento = (codigo, status, clienteCodigo, placa) =>
   `<SDT_Agendamento><Agendamento_Codigo>${codigo}</Agendamento_Codigo><Agendamento_Data>2026-10-28T08:00:00</Agendamento_Data>` +
   `<Agendamento_Placa>${placa}</Agendamento_Placa><Agendamento_Status>${status}</Agendamento_Status>` +
@@ -79,18 +93,79 @@ const PADRAO = {
         )
       : envelope('EMPRESAGET', retorno(0, 'Empresa não encontrada')),
   TIPOOS: (corpo) => {
-    const tipo = (codigo, descricao, classe, ativo = true) =>
+    const tipo = (codigo, descricao, classe, preco, ativo = true) =>
       `<SDT_FSTipoOSOut xmlns="DealerNet"><TipoOS_Codigo>${codigo}</TipoOS_Codigo>` +
+      `<TipoOS_Sigla>${descricao.split(' ')[0]}</TipoOS_Sigla>` +
       `<TipoOS_Descricao>${descricao}</TipoOS_Descricao><TipoOS_Status>${ativo}</TipoOS_Status>` +
-      `<Classificacao_Descricao>${classe}</Classificacao_Descricao></SDT_FSTipoOSOut>`
+      `<Classificacao_Descricao>${classe}</Classificacao_Descricao>` +
+      `<Empresas><Empresa><Empresa_Nome>LOJA A</Empresa_Nome><TipoPreco>${preco}</TipoPreco></Empresa></Empresas>` +
+      '</SDT_FSTipoOSOut>'
     // Só a loja do CNPJ pedido (11222333000181); outro CNPJ não tem tipos.
     const itens = /11222333000181/.test(corpo)
-      ? tipo(16, 'E1 - CORTESIA VEICULOS NOVOS', 'Departamento') +
-        tipo(2, 'AC - ACESSORIOS CLIENTE', 'Cliente') +
-        tipo(5, 'GA - GARANTIA FABRICA', 'Garantia') +
-        tipo(99, 'ZZ - DESATIVADO', 'Cliente', false)
+      ? tipo(16, 'E1 - CORTESIA VEICULOS NOVOS', 'Departamento', 'Preço de Custo + Impostos') +
+        tipo(2, 'AC - ACESSORIOS CLIENTE', 'Cliente', 'Preço Público') +
+        tipo(5, 'GA - GARANTIA FABRICA', 'Garantia', 'Preço Garantia') +
+        tipo(99, 'ZZ - DESATIVADO', 'Cliente', 'Preço Público', false)
       : ''
     return envelope('TIPOOS', `<Sdt_fstipoosout>${itens}</Sdt_fstipoosout>`, 'WS_FastServiceApi')
+  },
+  // FastService: TMO, PRODUTO e KIT (consultas). Referências chegam em lista (<item>).
+  TMO: (corpo) => {
+    const refs = itensDe(corpo, 'TMO_Referencia')
+    const desc = campo(corpo, 'TMO_Descricao').toUpperCase()
+    const sigla = campo(corpo, 'TipoOS_Sigla')
+    const achados = TMOS_FS.filter(
+      (t) => refs.includes(t.ref) || (desc && t.desc.includes(desc)),
+    )
+    const item = (t) =>
+      `<SDT_FSTMOOut xmlns="DealerNet"><TMO_Codigo>${t.codigo}</TMO_Codigo><TMO_Referencia>${t.ref}</TMO_Referencia>` +
+      `<TMO_Descricao>${t.desc}</TMO_Descricao><Tempo>${t.tempo}</Tempo>` +
+      // Sem o Tipo de O.S., o valor vem zerado (como no Dealernet).
+      `<Valor>${sigla ? t.hora : 0}</Valor><Cobrar>true</Cobrar>` +
+      `<Mensagem>${sigla ? '' : 'É preciso informar o Tipo de OS'}</Mensagem></SDT_FSTMOOut>`
+    const vazio =
+      '<SDT_FSTMOOut xmlns="DealerNet"><TMO_Codigo>0</TMO_Codigo><Mensagem>Pesquisa não retornou dados</Mensagem></SDT_FSTMOOut>'
+    return envelope(
+      'TMO',
+      `<Sdt_fstmooutlista>${achados.length ? achados.map(item).join('') : vazio}</Sdt_fstmooutlista>`,
+      'WS_FastServiceApi',
+    )
+  },
+  PRODUTO: (corpo) => {
+    const refs = itensDe(corpo, 'ProdutoReferencia')
+    const codigo = Number(campo(corpo, 'ProdutoCodigo') || 0)
+    const desc = campo(corpo, 'ProdutoDescricao').toUpperCase()
+    const achados = PRODUTOS_FS.filter(
+      (p) => refs.includes(p.ref) || p.codigo === codigo || (desc && p.desc.includes(desc)),
+    )
+    const item = (p) =>
+      `<SDT_FSProdutoOut xmlns="DealerNet"><ProdutoCodigo>${p.codigo}</ProdutoCodigo><ProdutoReferencia>${p.ref}</ProdutoReferencia>` +
+      `<ProdutoDescricao>${p.desc}</ProdutoDescricao><ProdutoMarca_Sigla>CHEVROLET</ProdutoMarca_Sigla>` +
+      `<QuantidadeDisponivel>${p.estoque}</QuantidadeDisponivel><PrecoPublico>${p.publico}</PrecoPublico>` +
+      `<PrecoSugerido>${p.sugerido}</PrecoSugerido><PrecoGarantia>${p.garantia}</PrecoGarantia>` +
+      `<PrecoReposicao>${p.reposicao}</PrecoReposicao><Mensagem /></SDT_FSProdutoOut>`
+    return envelope(
+      'PRODUTO',
+      `<Sdt_fsprodutooutlista>${achados.map(item).join('')}</Sdt_fsprodutooutlista>`,
+      'WS_FastServiceApi',
+    )
+  },
+  KIT: (corpo) => {
+    const codigo = Number(campo(corpo, 'Kit_Codigo') || 0)
+    // Kit 246: soma dos itens (66,40 + 8,90) diferente do valor do kit (85): preço fechado.
+    const kit =
+      codigo === 246
+        ? '<SDT_FSKitOut.Item xmlns="DealerNet"><Kit_Codigo>246</Kit_Codigo><Kit_Descricao>LIMPEZA SISTEMA FREIOS</Kit_Descricao>' +
+          '<Kit_Valor>85.00</Kit_Valor><Kit_MarcaDesc>CHEVROLET</Kit_MarcaDesc><Mensagem />' +
+          '<Servico><ServicoItem><KitTMO_TMOCod>142210</KitTMO_TMOCod><KitTMO_TMODes>LIMPEZA DO FREIO</KitTMO_TMODes>' +
+          '<KitTMO_TMOReferencia>MU511S</KitTMO_TMOReferencia><KitTMO_Tempo>1.00</KitTMO_Tempo><KitTMO_Cobrar>true</KitTMO_Cobrar>' +
+          '<KitTMO_PrecoFechado>false</KitTMO_PrecoFechado><KitTMO_Valor>66.40</KitTMO_Valor><Mensagem />' +
+          '<Produto><ProdutoItem><KitTMOProduto_ProdutoCod>417156</KitTMOProduto_ProdutoCod>' +
+          '<KitTMOProduto_ProdutoDes>LIMPA FREIO</KitTMOProduto_ProdutoDes><KitTMOProduto_ProdutoRef>MU511</KitTMOProduto_ProdutoRef>' +
+          '<KitTMOProduto_Quantidade>1.00</KitTMOProduto_Quantidade><KitTMOProduto_Valor>8.90</KitTMOProduto_Valor>' +
+          '</ProdutoItem></Produto></ServicoItem></Servico></SDT_FSKitOut.Item>'
+        : '<SDT_FSKitOut.Item xmlns="DealerNet"><Kit_Codigo>0</Kit_Codigo><Mensagem>Pesquisa não retornou dados</Mensagem></SDT_FSKitOut.Item>'
+    return envelope('KIT', `<Sdt_fskitout>${kit}</Sdt_fskitout>`, 'WS_FastServiceApi')
   },
   USUARIOGET: () =>
     envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),

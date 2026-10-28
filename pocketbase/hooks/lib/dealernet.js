@@ -208,6 +208,10 @@ const VALIDADE_CACHE = {
   // Cadastro de lojas e tipos de O.S. mudam raramente.
   EMPRESAGET: 86400,
   TIPOOS: 86400,
+  // FastService: TMO e kit com preço do Tipo de O.S.; peça com estoque.
+  TMO: 600,
+  KIT: 300,
+  PRODUTO: 120,
 }
 const CACHE_MAXIMO = 1500
 
