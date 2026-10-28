@@ -3,7 +3,7 @@
  * (a conexão cai no meio). Reenviar não pode duplicar; foto ainda no aparelho não vira O.S.
  */
 import { beforeAll, describe, expect, inject, it } from 'vitest'
-import { chamar, entrar } from '../apoio/cliente'
+import { chamar, dealernet, entrar } from '../apoio/cliente'
 
 let lojaA = ''
 let token = ''
@@ -57,6 +57,37 @@ describe('POST /backend/v1/app/checklist', () => {
     })
     expect(r.status).toBe(400)
     expect(r.dados.mensagem).toMatch(/fotos/i)
+  })
+
+  it('checklist revisto do mesmo agendamento atualiza a O.S., não abre outra', async () => {
+    const agenda = await dealernet(token, 'agendamentos', { empresa_id: lojaA, data: '2026-10-28' })
+    const agendamentoId = agenda.dados.agendamentos[0].local_id as string
+    const extra = { agendamento_id: agendamentoId, placa: 'REV1A23' }
+    const r1 = await chamar('/backend/v1/app/checklist', { token, corpo: checklist('rev-1', extra) })
+    const novosItens = [{ categoria: 'Externas', item: 'Capô', status: 'ok', fotos: [] }]
+    const r2 = await chamar('/backend/v1/app/checklist', {
+      token,
+      corpo: checklist('rev-2', { ...extra, itens_checklist: novosItens }),
+    })
+    expect(r2.dados).toMatchObject({ success: true, os_id: r1.dados.os_id, revisto: true })
+
+    const sup = inject('superToken')
+    const lista = await chamar(
+      `/api/collections/ordens_servico/records?filter=${encodeURIComponent(`agendamento_id="${agendamentoId}"`)}`,
+      { token: sup },
+    )
+    expect(lista.dados.totalItems).toBe(1)
+    expect(lista.dados.items[0].itens_checklist).toEqual(novosItens)
+
+    // Orçamento já enviado: a revisão pelo app é recusada e a O.S. fica como está.
+    await chamar(`/api/collections/ordens_servico/records/${r1.dados.os_id}`, {
+      token: sup,
+      metodo: 'PATCH',
+      corpo: { status: 'aguardando_aprovacao' },
+    })
+    const r3 = await chamar('/backend/v1/app/checklist', { token, corpo: checklist('rev-3', extra) })
+    expect(r3.status).toBe(409)
+    expect(r3.dados.success).toBe(false)
   })
 
   it('recusa sem placa, nome ou telefone', async () => {

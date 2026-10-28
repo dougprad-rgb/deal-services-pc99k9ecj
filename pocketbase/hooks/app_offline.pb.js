@@ -7,7 +7,9 @@
  *      data_entrada, itens_checklist, fotos_veiculo }
  *  Cria (ou acha) cliente e veículo e abre a O.S. do checklist numa transação só; marca o
  *  agendamento como atendido. As fotos já chegam enviadas (refs pbfile:). Idempotente pelo
- *  id_local: o mesmo envio repetido devolve a O.S. já criada.
+ *  id_local: o mesmo envio repetido devolve a O.S. já criada. Checklist revisto (outro id_local,
+ *  mesmo agendamento) atualiza a O.S. do agendamento em vez de abrir outra; depois que o
+ *  orçamento saiu de rascunho/em andamento, a revisão é recusada.
  */
 routerAdd(
   'POST',
@@ -60,6 +62,7 @@ routerAdd(
     }
 
     let osId = ''
+    let revisto = false
     try {
       $app.runInTransaction((tx) => {
         let cliente = null
@@ -109,20 +112,39 @@ routerAdd(
           } catch (_) {}
         }
 
-        const os = new Record(tx.findCollectionByNameOrId('ordens_servico'))
-        os.set('id_local', idLocal)
-        os.set('status', b.status === 'em_andamento' ? 'em_andamento' : 'rascunho')
-        os.set('empresa_id', empresaId)
+        // Um agendamento, uma O.S.: o checklist revisto atualiza a que já existe.
+        let os = null
+        if (agendamento) {
+          try {
+            os = tx.findFirstRecordByFilter(
+              'ordens_servico',
+              'empresa_id = {:e} && agendamento_id = {:a}',
+              { e: empresaId, a: agendamento.id },
+            )
+          } catch (_) {}
+        }
+        if (os) {
+          const st = os.getString('status')
+          if (st !== 'rascunho' && st !== 'em_andamento') {
+            throw new Error('REVISAO_RECUSADA')
+          }
+        } else {
+          os = new Record(tx.findCollectionByNameOrId('ordens_servico'))
+          os.set('id_local', idLocal)
+          os.set('status', b.status === 'em_andamento' ? 'em_andamento' : 'rascunho')
+          os.set('empresa_id', empresaId)
+          os.set('data_entrada', b.data_entrada || new Date().toISOString())
+          os.set('valor_total', 0)
+          os.set('token_aprovacao', $security.randomString(32))
+          os.set('status_envio_whatsapp', 'pendente')
+          if (agendamento) os.set('agendamento_id', agendamento.id)
+        }
         os.set('cliente_id', cliente.id)
         os.set('veiculo_id', veiculo.id)
-        os.set('data_entrada', b.data_entrada || new Date().toISOString())
         os.set('itens_checklist', itens)
         os.set('fotos_veiculo', Array.isArray(b.fotos_veiculo) ? b.fotos_veiculo : [])
-        os.set('valor_total', 0)
-        os.set('token_aprovacao', $security.randomString(32))
-        os.set('status_envio_whatsapp', 'pendente')
         if (b.consultor_nome) os.set('consultor_nome', String(b.consultor_nome))
-        if (agendamento) os.set('agendamento_id', agendamento.id)
+        revisto = !os.isNew()
         tx.save(os)
         osId = os.id
 
@@ -132,12 +154,19 @@ routerAdd(
         }
       })
     } catch (err) {
+      if (String(err).indexOf('REVISAO_RECUSADA') >= 0) {
+        return e.json(409, {
+          success: false,
+          mensagem:
+            'O orçamento deste agendamento já foi enviado: o checklist não pode mais ser alterado pelo app.',
+        })
+      }
       return e.json(500, {
         success: false,
         mensagem: 'Não foi possível gravar o checklist: ' + err,
       })
     }
-    return e.json(200, { success: true, os_id: osId })
+    return e.json(200, { success: true, os_id: osId, revisto: revisto })
   },
   $apis.requireAuth(),
 )
