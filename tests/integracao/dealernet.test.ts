@@ -135,3 +135,101 @@ it('tipos de O.S. ficam 1 dia em memória: a segunda consulta não vai ao Dealer
   await dealernet(token, 'tipos_os', { empresa_id: lojaA })
   expect((await falso.chamadas()).filter((c) => c.operacao === 'TIPOOS')).toHaveLength(0)
 })
+
+describe('TMO, peças e kits pelo FastService', () => {
+  const ctx = () => ({ empresa_id: lojaA, tipo_os: 2, cliente_codigo: 100, veiculo_codigo: 1000 })
+  const operacoes = async () => (await falso.chamadas()).map((c) => c.operacao)
+
+  it('preço do TMO: tempo x valor da hora, todos numa chamada, sem o aws_oficina', async () => {
+    const r = await dealernet(token, 'precos', {
+      ...ctx(),
+      forcar: true,
+      tmos: [{ referencia: 'REV10' }, { referencia: 'ALIN01' }],
+      pecas: [],
+    })
+    expect(r.dados.servicos).toMatchObject([
+      { referencia: 'REV10', codigo: 501, tempo: 1.5, valor_hora: 200, valor: 300, encontrado: true },
+      { referencia: 'ALIN01', tempo: 0.5, valor: 100 },
+    ])
+    const ops = await operacoes()
+    expect(ops.filter((o) => o === 'TMO')).toHaveLength(1)
+    expect(ops).not.toContain('TMOVALOR')
+    expect(ops).not.toContain('TMOCONSULTA')
+    // A placa do veículo vai junto (o FastService filtra pela marca dele).
+    const tmo = (await falso.chamadas()).find((c) => c.operacao === 'TMO')
+    expect(tmo?.corpo).toContain('<deal:Veiculo_PlacaChassi>ABC1D10</deal:Veiculo_PlacaChassi>')
+    expect(tmo?.corpo).toContain('<deal:TipoOS_Sigla>AC</deal:TipoOS_Sigla>')
+  })
+
+  it('TMO fora do FastService volta ao aws_oficina (TMOCONSULTA)', async () => {
+    await dealernet(token, 'precos', { ...ctx(), forcar: true, tmos: [{ referencia: 'XYZ9' }], pecas: [] })
+    expect(await operacoes()).toContain('TMOCONSULTA')
+  })
+
+  it('peça só com a referência ganha preço do "Tipo de preço" do Tipo de O.S. e estoque', async () => {
+    const cliente = await dealernet(token, 'precos', {
+      ...ctx(),
+      forcar: true,
+      tmos: [],
+      pecas: [{ referencia: 'FO-100' }],
+    })
+    expect(cliente.dados.pecas[0]).toMatchObject({ codigo: 700, valor: 50, estoque: 7, encontrado: true })
+    const garantia = await dealernet(token, 'precos', {
+      ...ctx(),
+      tipo_os: 5,
+      forcar: true,
+      tmos: [],
+      pecas: [{ referencia: 'FO-100' }],
+    })
+    expect(garantia.dados.pecas[0].valor).toBe(40.12)
+    const departamento = await dealernet(token, 'precos', {
+      ...ctx(),
+      tipo_os: 16,
+      forcar: true,
+      tmos: [],
+      pecas: [{ referencia: 'FO-100' }],
+    })
+    expect(departamento.dados.pecas[0].valor).toBe(30)
+  })
+
+  it('Tipo de O.S. não associado à marca: a peça mostra a recusa do Dealernet', async () => {
+    await falso.resposta(
+      'PRODUTOVALOR',
+      '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_Oficina.PRODUTOVALORResponse xmlns="DealerNet"><Valorpreco>0</Valorpreco><Sdt_oficina_retorno><Status>0</Status>' +
+        '<Mensagem>Tipo de OS não Associado à Marca da Empresa Informada</Mensagem></Sdt_oficina_retorno>' +
+        '</WS_Oficina.PRODUTOVALORResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const r = await dealernet(token, 'precos', { ...ctx(), forcar: true, tmos: [], pecas: [{ referencia: 'FO-100' }] })
+    expect(r.dados.pecas[0]).toMatchObject({ valor: 0, encontrado: false })
+    expect(r.dados.pecas[0].erro).toMatch(/não Associado/)
+  })
+
+  it('kit sem preço fechado declarado, mas com soma diferente: a diferença vai para o serviço', async () => {
+    const r = await dealernet(token, 'kit', { ...ctx(), kit_codigo: 246 })
+    expect(r.dados).toMatchObject({ success: true, fonte: 'fastservice', incluivel: true })
+    expect(r.dados.kit).toMatchObject({ codigo: 246, valor: 85, valor_somado: 85, preco_fechado: true })
+    expect(r.dados.kit.tmos[0]).toMatchObject({ referencia: 'MU511S', valor: 76.1 })
+    expect(r.dados.kit.tmos[0].pecas[0]).toMatchObject({ referencia: 'MU511', quantidade: 1, valor: 8.9 })
+    const preco = await dealernet(token, 'kits_precos', { ...ctx(), codigos: [246] })
+    expect(preco.dados.precos).toEqual({ 246: 85 })
+  })
+
+  it('busca de TMO e de peça pelo FastService', async () => {
+    const tmos = await dealernet(token, 'buscar_tmo', { empresa_id: lojaA, termo: 'revisao' })
+    expect(tmos.dados).toMatchObject({ fonte: 'fastservice', tmos: [{ codigo: 501, referencia: 'REV10' }] })
+    const pecas = await dealernet(token, 'buscar_peca', { empresa_id: lojaA, termo: 'filtro' })
+    expect(pecas.dados).toMatchObject({ fonte: 'fastservice', pecas: [{ codigo: 700, estoque: 7 }] })
+  })
+
+  it('consultas de TMO, peça e kit não gravam nada no Dealernet', async () => {
+    await dealernet(token, 'precos', {
+      ...ctx(),
+      forcar: true,
+      tmos: [{ referencia: 'REV10' }],
+      pecas: [{ referencia: 'FO-100' }],
+    })
+    await dealernet(token, 'kit', { ...ctx(), kit_codigo: 246 })
+    expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+})
