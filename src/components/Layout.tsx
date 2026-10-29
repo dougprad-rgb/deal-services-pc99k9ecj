@@ -16,6 +16,7 @@ import {
   X,
   Building2,
   Network,
+  FolderOpen,
   Mail,
   MessageSquare,
   MessageCircle,
@@ -41,6 +42,55 @@ import {
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { toast } from 'sonner'
+
+// Operação é o que se usa com o carro na porta. Cadastro é o que se mexe de vez
+// em quando, sentado — por isso Clientes saiu daqui.
+const navItems = [
+  { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+  { label: 'Agendamentos', path: '/agendamentos', icon: CalendarClock },
+  { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
+  { label: 'Oficina', path: '/oficina', icon: Wrench },
+  { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
+  { label: 'Relatório de Vendas', path: '/relatorio-vendas', icon: BarChart3 },
+  { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
+]
+
+const cadastroNavItems = [
+  { label: 'Clientes', path: '/clientes', icon: Users },
+  { label: 'Empresas', path: '/empresas', icon: Building2 },
+  { label: 'Códigos Dealernet (De/Para)', path: '/de-para', icon: ArrowLeftRight },
+  { label: 'Checklist por marca', path: '/checklist-marca', icon: ListChecks },
+]
+
+// Integração: Dealernet e os canais de envio ao cliente (e-mail, SMS e WhatsApp).
+const integracaoNavItems = [
+  { label: 'Dealernet', path: '/integracao', icon: ArrowLeftRight },
+  { label: 'E-mail (SMTP)', path: '/integracao/email', icon: Mail },
+  { label: 'SMS', path: '/integracao/sms', icon: MessageSquare },
+  { label: 'WhatsApp', path: '/integracao/whatsapp', icon: MessageCircle },
+]
+
+type GrupoMenu = 'operacao' | 'cadastro' | 'empresa' | 'integracao'
+const CHAVE_GRUPOS = 'dealsys:menu-grupos'
+
+/** Grupos que contêm a tela (Integração fica dentro de Empresa). */
+function gruposDaRota(caminho: string): GrupoMenu[] {
+  if (integracaoNavItems.some((i) => i.path === caminho)) return ['empresa', 'integracao']
+  if (cadastroNavItems.some((i) => i.path === caminho)) return ['cadastro']
+  if (navItems.some((i) => i.path === caminho)) return ['operacao']
+  return []
+}
+
+/** Sem nada guardado, só Operação começa aberto. */
+function lerGruposSalvos(): Record<GrupoMenu, boolean> {
+  const padrao = { operacao: true, cadastro: false, empresa: false, integracao: false }
+  try {
+    const salvo = JSON.parse(localStorage.getItem(CHAVE_GRUPOS) || 'null')
+    return salvo && typeof salvo === 'object' ? { ...padrao, ...salvo } : padrao
+  } catch {
+    return padrao
+  }
+}
 
 export default function Layout() {
   const { user, empresaAtiva, empresas, logout, selecionarEmpresa, carregando, perfil, pode } =
@@ -102,13 +152,29 @@ export default function Layout() {
     }
   }
 
-  // Submenu Integração: abre sozinho nas telas dele; o usuário pode abrir e fechar.
-  const [integracaoAberta, setIntegracaoAberta] = useState(() =>
-    location.pathname.startsWith('/integracao'),
-  )
+  // Menus que abrem e fecham: o da tela atual abre sozinho; o que o usuário abriu ou fechou
+  // fica guardado neste navegador.
+  const [abertos, setAbertos] = useState<Record<GrupoMenu, boolean>>(() => {
+    const salvo = lerGruposSalvos()
+    for (const g of gruposDaRota(location.pathname)) salvo[g] = true
+    return salvo
+  })
   useEffect(() => {
-    if (location.pathname.startsWith('/integracao')) setIntegracaoAberta(true)
+    const grupos = gruposDaRota(location.pathname)
+    setAbertos((a) =>
+      grupos.every((g) => a[g]) ? a : { ...a, ...Object.fromEntries(grupos.map((g) => [g, true])) },
+    )
   }, [location.pathname])
+  const alternarGrupo = (g: GrupoMenu) =>
+    setAbertos((a) => {
+      const novo = { ...a, [g]: !a[g] }
+      try {
+        localStorage.setItem(CHAVE_GRUPOS, JSON.stringify(novo))
+      } catch {
+        // Sem armazenamento (janela anônima): só não lembra na próxima visita.
+      }
+      return novo
+    })
 
   // Redirect to login if unauthenticated
   useEffect(() => {
@@ -132,39 +198,11 @@ export default function Layout() {
     return null
   }
 
-  // Operação é o que se usa com o carro na porta. Cadastro é o que se mexe de vez
-  // em quando, sentado — por isso Clientes saiu daqui.
-  const navItems = [
-    { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-    { label: 'Agendamentos', path: '/agendamentos', icon: CalendarClock },
-    { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
-    { label: 'Oficina', path: '/oficina', icon: Wrench },
-    { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
-    { label: 'Relatório de Vendas', path: '/relatorio-vendas', icon: BarChart3 },
-    { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
-  ]
-
-  const cadastroNavItems = [
-    { label: 'Clientes', path: '/clientes', icon: Users },
-    { label: 'Empresas', path: '/empresas', icon: Building2 },
-    { label: 'Códigos Dealernet (De/Para)', path: '/de-para', icon: ArrowLeftRight },
-    { label: 'Checklist por marca', path: '/checklist-marca', icon: ListChecks },
-  ]
-
-  // Integração: Dealernet e os canais de envio ao cliente (e-mail, SMS e WhatsApp).
-  const integracaoNavItems = [
-    { label: 'Dealernet', path: '/integracao', icon: ArrowLeftRight },
-    { label: 'E-mail (SMTP)', path: '/integracao/email', icon: Mail },
-    { label: 'SMS', path: '/integracao/sms', icon: MessageSquare },
-    { label: 'WhatsApp', path: '/integracao/whatsapp', icon: MessageCircle },
-  ]
-
   // Menu conforme o perfil na loja ativa: some o que o perfil não pode abrir.
   const permitido = (path: string) => pode(PERMISSAO_DA_ROTA[path] ?? 'operacao')
   const operacaoVisivel = navItems.filter((i) => permitido(i.path))
   const cadastroVisivel = cadastroNavItems.filter((i) => permitido(i.path))
   const integracaoVisivel = integracaoNavItems.filter((i) => permitido(i.path))
-  const naIntegracao = location.pathname.startsWith('/integracao')
   const permissaoDaTela: Permissao | undefined = PERMISSAO_DA_ROTA[location.pathname]
   const telaBloqueada = !!empresaAtiva && !!permissaoDaTela && !pode(permissaoDaTela)
 
@@ -187,6 +225,42 @@ export default function Layout() {
       </NavLink>
     )
   }
+  /** Cabeçalho de um menu que abre e fecha (Operação, Cadastro, Empresa, Integração). */
+  const renderGrupo = (
+    g: GrupoMenu,
+    rotulo: string,
+    Icone: typeof Users,
+    conteudo: React.ReactNode,
+    nivel: 1 | 2 = 1,
+  ) => {
+    const aberto = !!abertos[g]
+    const ativo = gruposDaRota(location.pathname).includes(g)
+    return (
+      <div key={g}>
+        <button
+          type="button"
+          onClick={() => alternarGrupo(g)}
+          aria-expanded={aberto}
+          aria-controls={`menu-${g}`}
+          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 ${
+            nivel === 1 ? 'font-bold' : 'font-medium'
+          } ${ativo ? 'text-white' : 'text-slate-300 hover:bg-[#253243] hover:text-white'}`}
+        >
+          <Icone className={`w-4 h-4 ${ativo ? 'text-[#60A5FA]' : 'text-slate-400'}`} />
+          <span className="flex-1 text-left">{rotulo}</span>
+          <ChevronDown
+            className={`w-4 h-4 text-slate-400 transition-transform ${aberto ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {aberto && (
+          <div id={`menu-${g}`} className="ml-4 mt-1 pl-2 border-l border-slate-700 space-y-1">
+            {conteudo}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-screen w-full bg-[#F5F7FA] overflow-hidden">
       {/* Mobile Drawer Backdrop */}
@@ -199,13 +273,13 @@ export default function Layout() {
 
       {/* Sidebar - Desktop & Mobile Drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#1B2430] text-slate-100 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#1B2430] text-slate-100 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         } ${modoApp ? 'hidden' : ''}`}
       >
-        {/* Top Branding */}
-        <div>
-          <div className="h-16 flex items-center justify-between px-5 border-b border-slate-800">
+        {/* Top Branding + menus: só a lista de menus rola (o rodapé fica sempre visível). */}
+        <div className="flex-1 min-h-0 flex flex-col">
+          <div className="h-16 shrink-0 flex items-center justify-between px-5 border-b border-slate-800">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-[#2563EB] flex items-center justify-center text-white shadow-md shadow-blue-500/30">
                 <Wrench className="w-5 h-5 stroke-[2.2]" />
@@ -229,58 +303,32 @@ export default function Layout() {
           </div>
 
           {/* Nav links */}
-          <nav className="p-3 space-y-1.5 mt-2">
-            <div className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Operação
-            </div>
-            {operacaoVisivel.map(renderLink)}
-
-            {cadastroVisivel.length > 0 && (
-              <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Cadastro
-              </div>
-            )}
-            {cadastroVisivel.map(renderLink)}
-
-            {integracaoVisivel.length > 0 && (
-              <>
-                <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  Empresa
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIntegracaoAberta((v) => !v)}
-                  aria-expanded={integracaoAberta}
-                  aria-controls="submenu-integracao"
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
-                    naIntegracao
-                      ? 'text-white'
-                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
-                  }`}
-                >
-                  <Network
-                    className={`w-4 h-4 ${naIntegracao ? 'text-white' : 'text-slate-400'}`}
-                  />
-                  <span className="flex-1 text-left">Integração</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-400 transition-transform ${integracaoAberta ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {integracaoAberta && (
-                  <div
-                    id="submenu-integracao"
-                    className="ml-4 pl-2 border-l border-slate-700 space-y-1"
-                  >
-                    {integracaoVisivel.map(renderLink)}
-                  </div>
-                )}
-              </>
-            )}
+          <nav
+            aria-label="Menu principal"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5"
+          >
+            {operacaoVisivel.length > 0 &&
+              renderGrupo('operacao', 'Operação', LayoutDashboard, operacaoVisivel.map(renderLink))}
+            {cadastroVisivel.length > 0 &&
+              renderGrupo('cadastro', 'Cadastro', FolderOpen, cadastroVisivel.map(renderLink))}
+            {integracaoVisivel.length > 0 &&
+              renderGrupo(
+                'empresa',
+                'Empresa',
+                Building2,
+                renderGrupo(
+                  'integracao',
+                  'Integração',
+                  Network,
+                  integracaoVisivel.map(renderLink),
+                  2,
+                ),
+              )}
           </nav>
         </div>
 
         {/* Footer Area: Empresa / Config / User */}
-        <div className="p-3 border-t border-slate-800 space-y-2">
+        <div className="shrink-0 p-3 border-t border-slate-800 space-y-2">
           {/* Active Empresa Badge */}
           <div className="bg-[#131B24] p-2.5 rounded-xl border border-slate-800 flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#243142] flex items-center justify-center text-slate-300 shrink-0">
