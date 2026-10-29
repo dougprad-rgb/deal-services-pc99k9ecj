@@ -17,6 +17,7 @@ import DePara from './pages/DePara'
 import ChecklistMarca from './pages/ChecklistMarca'
 import Catalogo from './pages/Catalogo'
 import Integracao from './pages/Integracao'
+import IntegracaoCanal from './pages/IntegracaoCanal'
 import AprovacaoPublica from './pages/AprovacaoPublica'
 import AssinarDocumento from './pages/AssinarDocumento'
 import NotFound from './pages/NotFound'
@@ -73,6 +74,9 @@ const App = () => (
             <Route path="/de-para" element={<DePara />} />
             <Route path="/checklist-marca" element={<ChecklistMarca />} />
             <Route path="/integracao" element={<Integracao />} />
+            <Route path="/integracao/email" element={<IntegracaoCanal canal="email" />} />
+            <Route path="/integracao/sms" element={<IntegracaoCanal canal="sms" />} />
+            <Route path="/integracao/whatsapp" element={<IntegracaoCanal canal="whatsapp" />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />

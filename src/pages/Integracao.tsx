@@ -367,8 +367,11 @@ export default function Integracao() {
               <Network className="w-5 h-5" />
             </div>
             <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Integração
+              </p>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                Integração Dealernet Workflow
+                Dealernet Workflow
               </h1>
               <p className="text-sm text-slate-600">
                 Conectividade bidirecional, mensageria assíncrona com retentativas e monitoramento

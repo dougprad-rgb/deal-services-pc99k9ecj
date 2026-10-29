@@ -2856,7 +2856,7 @@ routerAdd(
     // ------------------------------------------------------------------ orcamento
     // Orçamento no Dealernet (operação ORCAMENTO, mesma estrutura da O.S.) com os serviços,
     // peças e kits escolhidos. O Dealernet precifica e guarda o orçamento com o modelo dele;
-    // o envio ao cliente sai pelo próprio Dealernet (OFICINAEMAIL), com o layout da loja.
+    // o envio ao cliente sai pelo sistema (veja "envio do orçamento").
     const lerAgendamentoLocal = (codigo) => {
       try {
         return $app.findFirstRecordByFilter(
@@ -2885,15 +2885,11 @@ routerAdd(
     }
 
     // ------------------------------------------------------------------ envio do orçamento
-    // Canais: e-mail, SMS e WhatsApp. O Dealernet é sempre tentado primeiro (e-mail e SMS
-    // saem com o modelo da loja); se falhar, o sistema usa o canal próprio, quando
-    // configurado: SMTP do PocketBase (e-mail), provedor de SMS (SMS_API_URL/SMS_API_TOKEN)
-    // e API oficial do WhatsApp (WHATSAPP_API_TOKEN/WHATSAPP_PHONE_NUMBER_ID). Sem API de
-    // WhatsApp, devolve o link wa.me com a mensagem pronta para o consultor enviar.
-
-    const segredo = (nome) => {
-      return $os.getenv(nome) || ''
-    }
+    // Canais: e-mail, SMS e WhatsApp, todos pelo próprio sistema (o Dealernet não envia nada
+    // ao cliente): SMTP do PocketBase (e-mail), provedor de SMS (SMS_API_URL/SMS_API_TOKEN) e
+    // API oficial do WhatsApp (WHATSAPP_API_TOKEN/WHATSAPP_PHONE_NUMBER_ID). Sem API de
+    // WhatsApp, devolve o link wa.me com a mensagem pronta para o consultor enviar. Os dados
+    // (itens, total e validade) vêm do orçamento gravado no Dealernet.
 
     /** Totais e dados do orçamento gravado no Dealernet, para montar as mensagens. */
     const resumoOrcamento = (orcamentoCodigo) => {
@@ -2957,184 +2953,120 @@ routerAdd(
       )
     }
 
-    /** Cabeçalho do Sdt_oficina que identifica o orçamento (e-mail e SMS do Dealernet). */
-    const sdtDoOrcamento = (orcamentoCodigo, clienteCodigo, extras) =>
-      wf.credenciais(cfg) +
-      wf.campos([
-        ['Chave', inteiro(orcamentoCodigo)],
-        ['Empresa', cfg.empresaWf],
-        ['Cliente', inteiro(clienteCodigo) || null],
-        ['ClienteTelefone', (extras && extras.telefone) || null],
-        ['OficinaTipo', 'ORC'],
-      ])
-
-    /** E-mail: pelo Dealernet; se ele falhar, pelo SMTP do sistema (com o HTML da prévia). */
-    const enviarOrcamentoPorEmail = (orcamentoCodigo, clienteCodigo, email, agLocal, html) => {
+    /** E-mail pelo SMTP da empresa: o HTML da prévia (web) ou um resumo do orçamento. */
+    const enviarOrcamentoPorEmail = (orcamentoCodigo, email, agLocal, html) => {
       const resultado = { success: false, mensagem: '', via: '' }
       if (!email || email.indexOf('@') < 0) {
         resultado.mensagem = 'Cliente sem e-mail no cadastro do Dealernet.'
         return resultado
       }
-      const res = wf.chamar(
-        cfg,
-        'OFICINAEMAIL',
-        wf.campos([
-          ['Sdt_oficina', { xml: sdtDoOrcamento(orcamentoCodigo, clienteCodigo) }],
-          [
-            'Sdt_oficinaemail',
-            {
-              xml: wf.campos([
-                ['Empresa_Codigo', cfg.empresaWf],
-                ['OficinaOrcamento_Codigo', inteiro(orcamentoCodigo)],
-                ['Pessoa_Codigo', inteiro(clienteCodigo) || null],
-                ['Pessoa_Email', email],
-              ]),
-            },
-          ],
-        ]),
-      )
-      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro }
-      if (res.ok && ret.status === '1') {
-        resultado.success = true
-        resultado.via = 'dealernet'
-        resultado.mensagem =
-          'Orçamento ' + orcamentoCodigo + ' enviado pelo Dealernet para ' + email + '.'
-      } else {
-        const erroDealernet = (ret.mensagem || 'sem resposta').trim()
-        let smtp = false
-        try {
-          smtp = !!$app.settings().smtp.enabled
-        } catch (_) {}
-        if (smtp && html) {
-          try {
-            const meta = $app.settings().meta
-            const loja = nomeLoja()
-            $app.newMailClient().send(
-              new MailerMessage({
-                from: { address: meta.senderAddress, name: loja || meta.senderName },
-                to: [{ address: email }],
-                subject: 'Orçamento ' + orcamentoCodigo + (loja ? ' — ' + loja : ''),
-                html: String(html),
-              }),
-            )
-            resultado.success = true
-            resultado.via = 'sistema'
-            resultado.mensagem =
-              'Orçamento ' +
-              orcamentoCodigo +
-              ' enviado para ' +
-              email +
-              ' pelo e-mail do sistema (o Dealernet respondeu: ' +
-              erroDealernet +
-              ').'
-          } catch (err) {
-            resultado.mensagem =
-              'Falha no envio: Dealernet (' + erroDealernet + ') e e-mail do sistema (' + err + ').'
-          }
-        } else {
-          resultado.mensagem =
-            'O Dealernet não enviou o e-mail (' +
-            erroDealernet +
-            '). Configure o e-mail do sistema (PocketBase > Settings > Mail) para envio alternativo, ou use WhatsApp/impressão.'
+      let corpo = html ? String(html) : ''
+      if (!corpo) {
+        const r = resumoOrcamento(orcamentoCodigo)
+        if (r.erro) {
+          resultado.mensagem = r.erro
+          return resultado
         }
+        corpo = htmlDoOrcamento(orcamentoCodigo, r)
       }
+      const loja = nomeLoja()
+      const env = require(`${__hooks}/lib/canais.js`).enviarEmail(empresaId, {
+        para: email,
+        assunto: 'Orçamento ' + orcamentoCodigo + (loja ? ' — ' + loja : ''),
+        html: corpo,
+        nomeLoja: loja,
+      })
+      resultado.success = env.ok
+      resultado.via = env.origem
+      resultado.mensagem = env.ok
+        ? 'Orçamento ' + orcamentoCodigo + ' enviado para ' + email + '.'
+        : env.erro
       registrarEnvio(
         agLocal,
         orcamentoCodigo,
         'email',
         resultado,
-        { operacao: 'OFICINAEMAIL', orcamento: inteiro(orcamentoCodigo), email: email },
-        ret,
+        {
+          operacao: 'EMAIL',
+          via: resultado.via,
+          orcamento: inteiro(orcamentoCodigo),
+          email: email,
+        },
+        {},
       )
       return resultado
     }
 
-    /** SMS: pelo Dealernet (OFICINASMS); se falhar, pelo provedor configurado. */
-    const enviarOrcamentoPorSms = (orcamentoCodigo, clienteCodigo, telefone, agLocal) => {
+    /** SMS pelo provedor da empresa (ou o do servidor, SMS_API_URL/SMS_API_TOKEN). */
+    const enviarOrcamentoPorSms = (orcamentoCodigo, telefone, agLocal) => {
       const resultado = { success: false, mensagem: '', via: '' }
       const fone = telefoneE164(telefone)
       if (fone.length < 12) {
         resultado.mensagem = 'Informe o celular do cliente com DDD.'
         return resultado
       }
-      const res = wf.chamar(
-        cfg,
-        'OFICINASMS',
-        wf.campos([
-          [
-            'Sdt_oficina',
-            { xml: sdtDoOrcamento(orcamentoCodigo, clienteCodigo, { telefone: fone.slice(2) }) },
-          ],
-          [
-            'Sdt_oficinaemail',
-            {
-              xml: wf.campos([
-                ['Empresa_Codigo', cfg.empresaWf],
-                ['OficinaOrcamento_Codigo', inteiro(orcamentoCodigo)],
-                ['Pessoa_Codigo', inteiro(clienteCodigo) || null],
-              ]),
-            },
-          ],
-        ]),
-      )
-      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro }
-      if (res.ok && ret.status === '1') {
-        resultado.success = true
-        resultado.via = 'dealernet'
-        resultado.mensagem = 'SMS do orçamento ' + orcamentoCodigo + ' enviado pelo Dealernet.'
-      } else {
-        const erroDealernet = (ret.mensagem || 'sem resposta').trim()
-        const url = segredo('SMS_API_URL')
-        if (url) {
-          const r = resumoOrcamento(orcamentoCodigo)
-          const texto = r.erro
-            ? 'Seu orçamento ' + orcamentoCodigo + ' está pronto. ' + nomeLoja()
-            : (nomeLoja() ? nomeLoja() + ': ' : '') +
-              'orçamento ' +
-              orcamentoCodigo +
-              ' p/ ' +
-              (r.cab.placa || 'seu veículo') +
-              ', total ' +
-              reais(r.total) +
-              ', válido até ' +
-              dataBr(r.cab.validade) +
-              '.' +
-              (telefoneLoja() ? ' Dúvidas: ' + telefoneLoja() : '')
-          try {
-            const resp = $http.send({
-              url: url,
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: segredo('SMS_API_TOKEN') ? 'Bearer ' + segredo('SMS_API_TOKEN') : '',
-              },
-              body: JSON.stringify({ to: fone, message: texto.slice(0, 300) }),
-              timeout: 20,
-            })
-            resultado.success = resp.statusCode >= 200 && resp.statusCode < 300
-            resultado.via = 'sistema'
-            resultado.mensagem = resultado.success
-              ? 'SMS do orçamento ' + orcamentoCodigo + ' enviado pelo provedor do sistema.'
-              : 'Provedor de SMS respondeu HTTP ' + resp.statusCode + '.'
-          } catch (err) {
-            resultado.mensagem = 'Falha no provedor de SMS: ' + err
-          }
-        } else {
-          resultado.mensagem =
-            'O Dealernet não enviou o SMS (' +
-            erroDealernet +
-            '). Para envio alternativo, configure SMS_API_URL e SMS_API_TOKEN no servidor.'
-        }
-      }
+      const r = resumoOrcamento(orcamentoCodigo)
+      const texto = r.erro
+        ? 'Seu orçamento ' + orcamentoCodigo + ' está pronto. ' + nomeLoja()
+        : (nomeLoja() ? nomeLoja() + ': ' : '') +
+          'orçamento ' +
+          orcamentoCodigo +
+          ' p/ ' +
+          (r.cab.placa || 'seu veículo') +
+          ', total ' +
+          reais(r.total) +
+          ', válido até ' +
+          dataBr(r.cab.validade) +
+          '.' +
+          (telefoneLoja() ? ' Dúvidas: ' + telefoneLoja() : '')
+      const env = require(`${__hooks}/lib/canais.js`).enviarSms(empresaId, fone, texto)
+      resultado.success = env.ok
+      resultado.via = env.origem
+      resultado.mensagem = env.ok ? 'SMS do orçamento ' + orcamentoCodigo + ' enviado.' : env.erro
       registrarEnvio(
         agLocal,
         orcamentoCodigo,
         'sms',
         resultado,
-        { operacao: 'OFICINASMS', orcamento: inteiro(orcamentoCodigo), telefone: fone },
-        ret,
+        {
+          operacao: 'SMS',
+          via: resultado.via,
+          orcamento: inteiro(orcamentoCodigo),
+          telefone: fone,
+        },
+        {},
       )
       return resultado
+    }
+
+    /** HTML simples do orçamento, para o e-mail enviado pelo app (o web manda a prévia). */
+    const htmlDoOrcamento = (orcamentoCodigo, r) => {
+      const esc = (t) =>
+        String(t || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+      const loja = nomeLoja()
+      return (
+        '<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">' +
+        '<p>Olá, ' +
+        esc((r.cab.cliente_nome || '').split(' ')[0]) +
+        '!</p><p>Seu orçamento <b>' +
+        esc(orcamentoCodigo) +
+        '</b>' +
+        (loja ? ' na <b>' + esc(loja) + '</b>' : '') +
+        ' para o veículo <b>' +
+        esc([r.cab.modelo, r.cab.placa].filter((x) => x).join(' – ')) +
+        '</b> está pronto.</p><ul>' +
+        r.itens.map((i) => '<li>' + esc(i) + '</li>').join('') +
+        '</ul><p><b>Total:</b> ' +
+        esc(reais(r.total)) +
+        '<br>Válido até ' +
+        esc(dataBr(r.cab.validade)) +
+        '</p>' +
+        (telefoneLoja() ? '<p>Dúvidas: ' + esc(telefoneLoja()) + '</p>' : '') +
+        '</div>'
+      )
     }
 
     /** WhatsApp: API oficial (Meta) se configurada; senão, link wa.me com a mensagem pronta. */
@@ -3173,37 +3105,16 @@ routerAdd(
         dataBr(r.cab.validade) +
         '\n\nResponda esta mensagem para autorizar ou tirar dúvidas.'
 
-      const token = segredo('WHATSAPP_API_TOKEN')
-      const phoneId = segredo('WHATSAPP_PHONE_NUMBER_ID')
+      const canais = require(`${__hooks}/lib/canais.js`)
+      const cred = canais.whatsapp(empresaId)
       resultado.link = 'https://wa.me/' + fone + '?text=' + encodeURIComponent(texto)
-      if (token && phoneId) {
-        try {
-          const resp = $http.send({
-            url: 'https://graph.facebook.com/v19.0/' + phoneId + '/messages',
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              recipient_type: 'individual',
-              to: fone,
-              type: 'text',
-              text: { preview_url: false, body: texto },
-            }),
-            timeout: 20,
-          })
-          resultado.success = resp.statusCode >= 200 && resp.statusCode < 300
-          resultado.via = 'api'
-          resultado.mensagem = resultado.success
-            ? 'WhatsApp do orçamento ' + orcamentoCodigo + ' enviado.'
-            : 'A API do WhatsApp respondeu HTTP ' +
-              resp.statusCode +
-              (resp.json && resp.json.error && resp.json.error.message
-                ? ' (' + resp.json.error.message + ')'
-                : '') +
-              '. Use o link para enviar.'
-        } catch (err) {
-          resultado.mensagem = 'Falha na API do WhatsApp: ' + err + '. Use o link para enviar.'
-        }
+      if (cred) {
+        const env = canais.enviarWhatsapp(cred, fone, texto, false)
+        resultado.success = env.ok
+        resultado.via = 'api'
+        resultado.mensagem = env.ok
+          ? 'WhatsApp do orçamento ' + orcamentoCodigo + ' enviado.'
+          : env.erro + '. Use o link para enviar.'
       } else {
         // Sem API: o consultor envia pelo WhatsApp dele, com a mensagem já escrita.
         resultado.success = true
@@ -3391,9 +3302,7 @@ routerAdd(
       )
 
       const envio =
-        sucesso && body.enviar_email
-          ? enviarOrcamentoPorEmail(ret.chave, body.cliente_codigo, email, agLocal)
-          : null
+        sucesso && body.enviar_email ? enviarOrcamentoPorEmail(ret.chave, email, agLocal) : null
 
       return e.json(200, {
         success: sucesso,
@@ -3442,12 +3351,12 @@ routerAdd(
         }
       }
       if (canal === 'sms') {
-        r = enviarOrcamentoPorSms(orcamento, body.cliente_codigo, body.telefone, agLocal)
+        r = enviarOrcamentoPorSms(orcamento, body.telefone, agLocal)
       } else if (canal === 'whatsapp') {
         r = enviarOrcamentoPorWhatsapp(orcamento, body.telefone, agLocal)
       } else {
         const email = emailDoCliente(body.cliente_codigo, body.email)
-        r = enviarOrcamentoPorEmail(orcamento, body.cliente_codigo, email, agLocal, body.html)
+        r = enviarOrcamentoPorEmail(orcamento, email, agLocal, body.html)
       }
       return e.json(
         200,

@@ -58,6 +58,9 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   '/de-para': 'cadastros',
   '/checklist-marca': 'cadastros',
   '/integracao': 'integracao',
+  '/integracao/email': 'integracao',
+  '/integracao/sms': 'integracao',
+  '/integracao/whatsapp': 'integracao',
 }
 
 export const rotuloDoPerfil = (p: Perfil | null) => PERFIS.find((x) => x.valor === p)?.rotulo ?? ''

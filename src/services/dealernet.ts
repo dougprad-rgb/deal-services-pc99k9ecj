@@ -472,7 +472,7 @@ export const dealernetService = {
     >('telefone_cliente', { empresa_id: empresaId, cliente_codigo: clienteCodigo })
   },
 
-  /** Reenvia por e-mail (pelo Dealernet) o orçamento já gerado para o agendamento. */
+  /** Envia ao cliente (e-mail, SMS ou WhatsApp, pelo Dealsys) o orçamento já gerado. */
   enviarOrcamento(
     empresaId: string,
     agendamentoCodigo: number,

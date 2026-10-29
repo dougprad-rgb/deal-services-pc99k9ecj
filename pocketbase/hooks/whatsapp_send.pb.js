@@ -90,46 +90,24 @@ routerAdd(
 
     const waMeLink = 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(mensagemTexto)
 
-    // API oficial (Meta Cloud): variáveis de ambiente do PocketBase. Sem elas, link wa.me.
-    const metaToken = $os.getenv('WHATSAPP_API_TOKEN') || ''
-    const phoneId = $os.getenv('WHATSAPP_PHONE_NUMBER_ID') || ''
+    // API oficial (Meta Cloud): número da empresa (Integração > WhatsApp) ou o do servidor.
+    // Sem nenhum dos dois, link wa.me.
+    const canais = require(`${__hooks}/lib/canais.js`)
+    const cred = canais.whatsapp(ordem.getString('empresa_id'))
 
     let metaEnviado = false
     let responseData = {}
     let metaErro = ''
 
-    if (metaToken && phoneId && cleanPhone) {
-      try {
-        const res = $http.send({
-          url: 'https://graph.facebook.com/v19.0/' + phoneId + '/messages',
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer ' + metaToken,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: cleanPhone,
-            type: 'text',
-            text: { preview_url: true, body: mensagemTexto },
-          }),
-          timeout: 15,
-        })
-
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          metaEnviado = true
-          responseData = res.json
-          ordem.set('status_envio_whatsapp', 'enviado')
-        } else {
-          ordem.set('status_envio_whatsapp', 'falha')
-          const erro = (res.json && res.json.error) || {}
-          metaErro =
-            'Meta respondeu HTTP ' + res.statusCode + (erro.message ? ': ' + erro.message : '')
-        }
-      } catch (httpErr) {
+    if (cred && cleanPhone) {
+      const env = canais.enviarWhatsapp(cred, cleanPhone, mensagemTexto, true)
+      if (env.ok) {
+        metaEnviado = true
+        responseData = env.resposta
+        ordem.set('status_envio_whatsapp', 'enviado')
+      } else {
         ordem.set('status_envio_whatsapp', 'falha')
-        metaErro = 'Falha ao falar com a Meta: ' + httpErr
+        metaErro = env.erro
       }
     } else {
       // Modo fallback direto para wa.me

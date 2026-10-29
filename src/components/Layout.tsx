@@ -16,6 +16,9 @@ import {
   X,
   Building2,
   Network,
+  Mail,
+  MessageSquare,
+  MessageCircle,
   Wifi,
   WifiOff,
   RefreshCw,
@@ -99,6 +102,14 @@ export default function Layout() {
     }
   }
 
+  // Submenu Integração: abre sozinho nas telas dele; o usuário pode abrir e fechar.
+  const [integracaoAberta, setIntegracaoAberta] = useState(() =>
+    location.pathname.startsWith('/integracao'),
+  )
+  useEffect(() => {
+    if (location.pathname.startsWith('/integracao')) setIntegracaoAberta(true)
+  }, [location.pathname])
+
   // Redirect to login if unauthenticated
   useEffect(() => {
     if (!carregando && !user) {
@@ -140,13 +151,20 @@ export default function Layout() {
     { label: 'Checklist por marca', path: '/checklist-marca', icon: ListChecks },
   ]
 
-  const empresaNavItems = [{ label: 'Integração Dealernet', path: '/integracao', icon: Network }]
+  // Integração: Dealernet e os canais de envio ao cliente (e-mail, SMS e WhatsApp).
+  const integracaoNavItems = [
+    { label: 'Dealernet', path: '/integracao', icon: ArrowLeftRight },
+    { label: 'E-mail (SMTP)', path: '/integracao/email', icon: Mail },
+    { label: 'SMS', path: '/integracao/sms', icon: MessageSquare },
+    { label: 'WhatsApp', path: '/integracao/whatsapp', icon: MessageCircle },
+  ]
 
   // Menu conforme o perfil na loja ativa: some o que o perfil não pode abrir.
   const permitido = (path: string) => pode(PERMISSAO_DA_ROTA[path] ?? 'operacao')
   const operacaoVisivel = navItems.filter((i) => permitido(i.path))
   const cadastroVisivel = cadastroNavItems.filter((i) => permitido(i.path))
-  const empresaVisivel = empresaNavItems.filter((i) => permitido(i.path))
+  const integracaoVisivel = integracaoNavItems.filter((i) => permitido(i.path))
+  const naIntegracao = location.pathname.startsWith('/integracao')
   const permissaoDaTela: Permissao | undefined = PERMISSAO_DA_ROTA[location.pathname]
   const telaBloqueada = !!empresaAtiva && !!permissaoDaTela && !pode(permissaoDaTela)
 
@@ -224,12 +242,40 @@ export default function Layout() {
             )}
             {cadastroVisivel.map(renderLink)}
 
-            {empresaVisivel.length > 0 && (
-              <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Empresa
-              </div>
+            {integracaoVisivel.length > 0 && (
+              <>
+                <div className="px-3 pt-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                  Empresa
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIntegracaoAberta((v) => !v)}
+                  aria-expanded={integracaoAberta}
+                  aria-controls="submenu-integracao"
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
+                    naIntegracao
+                      ? 'text-white'
+                      : 'text-slate-300 hover:bg-[#253243] hover:text-white'
+                  }`}
+                >
+                  <Network
+                    className={`w-4 h-4 ${naIntegracao ? 'text-white' : 'text-slate-400'}`}
+                  />
+                  <span className="flex-1 text-left">Integração</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform ${integracaoAberta ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {integracaoAberta && (
+                  <div
+                    id="submenu-integracao"
+                    className="ml-4 pl-2 border-l border-slate-700 space-y-1"
+                  >
+                    {integracaoVisivel.map(renderLink)}
+                  </div>
+                )}
+              </>
             )}
-            {empresaVisivel.map(renderLink)}
           </nav>
         </div>
 
