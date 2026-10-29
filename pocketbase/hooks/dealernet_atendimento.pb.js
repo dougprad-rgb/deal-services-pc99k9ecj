@@ -396,7 +396,11 @@ routerAdd(
       )
       if (fsFalhou(res)) return null
       const k = wf.filhos(wf.achar(res.raiz, 'Sdt_fskitout'), 'SDT_FSKitOut.Item')[0]
-      if (!k || !wf.num(k, 'Kit_Codigo')) return null
+      return k && wf.num(k, 'Kit_Codigo') ? fsMontarKit(k) : null
+    }
+
+    /** Kit do FastService (SDT_FSKitOut.Item) com serviços, peças e a regra do preço fechado. */
+    const fsMontarKit = (k) => {
       const tmos = wf.filhos(wf.filho(k, 'Servico'), 'ServicoItem').map((t) => ({
         codigo: wf.num(t, 'KitTMO_TMOCod'),
         referencia: wf.txt(t, 'KitTMO_TMOReferencia').trim(),
@@ -445,6 +449,7 @@ routerAdd(
         valor_somado: fechado ? valorKit : soma,
         preco_fechado: fechado,
         marca: wf.txt(k, 'Kit_MarcaDesc').trim(),
+        grupo: wf.txt(k, 'GrupoKit_Descricao').trim(),
         mensagem: wf.txt(k, 'Mensagem').trim(),
         tmos: tmos,
       }
@@ -1638,6 +1643,63 @@ routerAdd(
         })),
       )
       return e.json(200, { success: true, tmos: tmos, fonte: 'oficina' })
+    }
+
+    // ------------------------------------------------------------------ kits_loja
+    // Kits cadastrados no Dealernet (ERP) para a loja, já com serviços, peças e preços no Tipo
+    // de O.S. do atendimento: uma chamada ao KIT do FastService, pela descrição (ao menos 4
+    // letras; sem termo, "%%%%"). O FastService devolve no máximo 110 kits por busca
+    // (conferido em HML): "limitado" avisa a tela para refinar o termo.
+    const LIMITE_KITS_FS = 110
+    if (acao === 'kits_loja') {
+      if (!tipoOs) {
+        return e.json(200, { success: false, mensagem: 'Informe o Tipo de O.S.', kits: [] })
+      }
+      const documento = fsLoja()
+      const tipo = fsTipoDoAtendimento()
+      if (!documento || !tipo) {
+        return e.json(200, {
+          success: false,
+          mensagem: fsErro || 'Tipo de O.S. não encontrado no Dealernet para esta loja.',
+          kits: [],
+        })
+      }
+      const termo = String(body.termo || '').trim()
+      if (termo && termo.length < 4) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Digite ao menos 4 letras da descrição do kit.',
+          kits: [],
+        })
+      }
+      const res = wf.chamar(
+        cfg,
+        'KIT',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_fskitin',
+              {
+                xml: wf.campos([
+                  ['EmpresaDocumento', documento],
+                  ['Kit_Codigo', 0],
+                  ['Kit_Descricao', termo || '%%%%'],
+                  ['GrupoKit_Codigo', 0],
+                  ['TipoOS_Sigla', tipo.sigla],
+                  ['Veiculo_PlacaChassi', fsPlaca()],
+                ]),
+              },
+            ],
+          ]),
+        'fastservice',
+      )
+      if (fsFalhou(res)) return e.json(200, { success: false, mensagem: res.erro, kits: [] })
+      const kits = wf
+        .filhos(wf.achar(res.raiz, 'Sdt_fskitout'), 'SDT_FSKitOut.Item')
+        .filter((k) => wf.num(k, 'Kit_Codigo'))
+        .map(fsMontarKit)
+        .sort((a, b) => a.descricao.localeCompare(b.descricao))
+      return e.json(200, { success: true, kits: kits, limitado: kits.length >= LIMITE_KITS_FS })
     }
 
     if (acao === 'kit') {

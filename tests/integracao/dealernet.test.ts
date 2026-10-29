@@ -215,6 +215,33 @@ describe('TMO, peças e kits pelo FastService', () => {
     expect(preco.dados.precos).toEqual({ 246: 85 })
   })
 
+  it('kits da loja (ERP): todos de uma vez, com serviços e preço, em ordem alfabética', async () => {
+    const r = await dealernet(token, 'kits_loja', { ...ctx() })
+    expect(r.dados).toMatchObject({ success: true, limitado: false })
+    expect(r.dados.kits.map((k: { codigo: number }) => k.codigo)).toEqual([301, 300])
+    expect(r.dados.kits[1]).toMatchObject({
+      descricao: 'REVISAO 10.000 KM ONIX',
+      valor: 300,
+      grupo: 'REVISÃO',
+      tmos: [{ referencia: 'REV10', tempo: 1.5, valor: 300 }],
+    })
+    const kit = (await falso.chamadas()).find((c) => c.operacao === 'KIT')
+    expect(kit?.corpo).toContain('<deal:Kit_Descricao>%%%%</deal:Kit_Descricao>')
+    expect(kit?.corpo).toContain('<deal:TipoOS_Sigla>AC</deal:TipoOS_Sigla>')
+  })
+
+  it('kits da loja com termo: só os que o contêm', async () => {
+    const r = await dealernet(token, 'kits_loja', { ...ctx(), termo: 'LIMPEZA' })
+    expect(r.dados.kits.map((k: { codigo: number }) => k.codigo)).toEqual([301])
+  })
+
+  it('kits da loja com termo curto: pede ao menos 4 letras, sem consultar o Dealernet', async () => {
+    const r = await dealernet(token, 'kits_loja', { ...ctx(), termo: 'kit' })
+    expect(r.dados).toMatchObject({ success: false, kits: [] })
+    expect(r.dados.mensagem).toMatch(/4 letras/)
+    expect((await falso.chamadas()).map((c) => c.operacao)).not.toContain('KIT')
+  })
+
   it('busca de TMO e de peça pelo FastService', async () => {
     const tmos = await dealernet(token, 'buscar_tmo', { empresa_id: lojaA, termo: 'revisao' })
     expect(tmos.dados).toMatchObject({ fonte: 'fastservice', tmos: [{ codigo: 501, referencia: 'REV10' }] })
