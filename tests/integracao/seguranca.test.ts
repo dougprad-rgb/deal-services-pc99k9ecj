@@ -202,11 +202,16 @@ describe('PDF do orçamento: link de uso único', () => {
 describe('webhook do Dealernet', () => {
   it('chave errada é recusada e não grava nada no banco', async () => {
     const sup = inject('superToken')
-    const antes = (await chamar('/api/collections/integracoes_logs/records?perPage=1', { token: sup })).dados.totalItems
+    // Só os registros desta chamada: os outros arquivos de teste gravam logs em paralelo.
+    const filtro = encodeURIComponent("direcao = 'recebimento' && entidade = 'lixo'")
+    const contar = async () =>
+      (await chamar(`/api/collections/integracoes_logs/records?perPage=1&filter=${filtro}`, { token: sup })).dados
+        .totalItems
+    const antes = await contar()
     const r = await chamar('/backend/v1/integracao/receber', {
       corpo: { empresa_id: inject('lojaA'), entidade: 'lixo', dados: { x: 'y'.repeat(1000) } },
     })
-    const depois = (await chamar('/api/collections/integracoes_logs/records?perPage=1', { token: sup })).dados.totalItems
+    const depois = await contar()
     expect(r.status).toBeGreaterThanOrEqual(401)
     expect(depois).toBe(antes)
   })
