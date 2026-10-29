@@ -152,6 +152,25 @@ const PADRAO = {
   },
   KIT: (corpo) => {
     const codigo = Number(campo(corpo, 'Kit_Codigo') || 0)
+    const descricao = campo(corpo, 'Kit_Descricao').toUpperCase()
+    // Lista: "%%%%" traz todos; outro texto, os que o contêm (como no FastService).
+    if (!codigo && descricao) {
+      const kitSimples = (cod, nome, valor) =>
+        `<SDT_FSKitOut.Item xmlns="DealerNet"><Kit_Codigo>${cod}</Kit_Codigo><Kit_Descricao>${nome}</Kit_Descricao>` +
+        `<Kit_Valor>${valor}</Kit_Valor><GrupoKit_Descricao>REVISÃO</GrupoKit_Descricao><Mensagem />` +
+        '<Servico><ServicoItem><KitTMO_TMOCod>501</KitTMO_TMOCod><KitTMO_TMODes>REVISAO 10 MIL</KitTMO_TMODes>' +
+        `<KitTMO_TMOReferencia>REV10</KitTMO_TMOReferencia><KitTMO_Tempo>1.50</KitTMO_Tempo><KitTMO_Valor>${valor}</KitTMO_Valor>` +
+        '<KitTMO_PrecoFechado>false</KitTMO_PrecoFechado></ServicoItem></Servico></SDT_FSKitOut.Item>'
+      const todos = [
+        [300, 'REVISAO 10.000 KM ONIX', '300.00'],
+        [301, 'LIMPEZA DE BICOS', '120.00'],
+      ].filter(([, nome]) => descricao === '%%%%' || nome.includes(descricao))
+      return envelope(
+        'KIT',
+        `<Sdt_fskitout>${todos.map(([c, n, v]) => kitSimples(c, n, v)).join('')}</Sdt_fskitout>`,
+        'WS_FastServiceApi',
+      )
+    }
     // Kit 246: soma dos itens (66,40 + 8,90) diferente do valor do kit (85): preço fechado.
     const kit =
       codigo === 246

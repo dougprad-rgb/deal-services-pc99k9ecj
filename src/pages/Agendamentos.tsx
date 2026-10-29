@@ -22,6 +22,8 @@ import {
 import { deParaService, filtrarKits, normalizar, tipoDoKit } from '@/services/dePara'
 import type { DePara } from '@/types'
 import { formatCurrency } from '@/lib/formatters'
+import { termoDoModelo } from '@/lib/kits'
+import { KitsDoDealernet } from '@/components/KitsDoDealernet'
 import {
   Select,
   SelectContent,
@@ -1846,6 +1848,16 @@ export default function Agendamentos() {
                   </div>
                 )}
               </div>
+
+              <KitsDoDealernet
+                ctx={contexto(selecionado).tipo_os ? contexto(selecionado) : null}
+                termoInicial={termoDoModelo(
+                  veiculoCadastrado?.modelo || selecionado.veiculo_descricao,
+                )}
+                incluidos={new Set(servicos.map((s) => String(s.kit_codigo || '')).filter(Boolean))}
+                ocupado={buscandoKit}
+                onIncluir={(codigo) => void adicionarKit(String(codigo))}
+              />
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-end gap-2">

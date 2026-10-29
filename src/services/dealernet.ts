@@ -385,6 +385,18 @@ export const dealernetService = {
     })
   },
 
+  /**
+   * Kits cadastrados no Dealernet (ERP), com serviços, peças e preço no Tipo de O.S. Busca pela
+   * descrição (ao menos 4 letras; sem termo, a lista padrão); `limitado` = o Dealernet cortou
+   * em 110 kits (refinar o termo).
+   */
+  kitsDaLoja(ctx: ContextoAtendimento, termo: string) {
+    return chamar<Resposta & { kits: Array<KitWF & { grupo?: string }>; limitado?: boolean }>(
+      'kits_loja',
+      { ...ctx, termo },
+    )
+  },
+
   consultarKit(ctx: ContextoAtendimento, kitCodigo: number) {
     return chamar<
       Resposta & {
