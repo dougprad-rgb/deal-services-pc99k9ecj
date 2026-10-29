@@ -1,6 +1,6 @@
 /**
- * Prévia do orçamento gerado no Dealernet, com envio por e-mail (pelo próprio Dealernet,
- * no modelo de orçamento da loja) e impressão.
+ * Prévia do orçamento gerado no Dealernet, com envio ao cliente por e-mail, SMS ou WhatsApp
+ * (pelo próprio Dealsys; o e-mail leva esta prévia) e impressão.
  *
  * Os dados vêm do orçamento gravado no Dealernet (não da tela): o que se vê aqui é o que
  * o cliente recebe.
@@ -407,8 +407,8 @@ export default function PreviaOrcamento({
             {cab?.complementar ? ' (complementar)' : ''}
           </DialogTitle>
           <DialogDescription>
-            Prévia do orçamento gravado no Dealernet. Envie ao cliente por e-mail, SMS ou WhatsApp,
-            ou imprima.
+            Prévia do orçamento gravado no Dealernet. O envio ao cliente por e-mail, SMS ou WhatsApp
+            sai pelo Dealsys; ou imprima.
           </DialogDescription>
         </DialogHeader>
 

@@ -233,3 +233,36 @@ describe('TMO, peças e kits pelo FastService', () => {
     expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
   })
 })
+
+describe('envio do orçamento ao cliente sai pelo sistema, não pelo Dealernet', () => {
+  it('e-mail: não chama o OFICINAEMAIL (sem SMTP, avisa para configurar)', async () => {
+    const r = await dealernet(token, 'enviar_orcamento', {
+      empresa_id: lojaA,
+      agendamento_codigo: 9001,
+      orcamento_codigo: '555',
+      cliente_codigo: 100,
+      canal: 'email',
+      email: 'cliente100@teste.dev',
+      html: '<p>Prévia do orçamento</p>',
+    })
+    expect(r.dados.success).toBe(false)
+    expect(r.dados.mensagem).toMatch(/e-mail da empresa não está configurado/i)
+    expect((await falso.chamadas()).map((c) => c.operacao)).not.toContain('OFICINAEMAIL')
+  })
+
+  it('SMS: não chama o OFICINASMS (sem provedor, avisa para configurar)', async () => {
+    const r = await dealernet(token, 'enviar_orcamento', {
+      empresa_id: lojaA,
+      agendamento_codigo: 9001,
+      orcamento_codigo: '555',
+      cliente_codigo: 100,
+      canal: 'sms',
+    })
+    expect(r.dados.success).toBe(false)
+    expect(r.dados.mensagem).toMatch(/SMS da empresa não está configurado/i)
+    const ops = (await falso.chamadas()).map((c) => c.operacao)
+    expect(ops).not.toContain('OFICINASMS')
+    // O celular continua conferido no cadastro atual do Dealernet (só leitura).
+    expect(ops).toContain('GETDADOSCLIENTE')
+  })
+})

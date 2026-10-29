@@ -18,6 +18,9 @@ const TELAS: [string, RegExp][] = [
   ['/de-para', /tipos de o\.s\.|de\/para|códigos/i],
   ['/checklist-marca', /checklist/i],
   ['/integracao', /integra/i],
+  ['/integracao/email', /e-mail \(smtp\)/i],
+  ['/integracao/sms', /provedor de sms/i],
+  ['/integracao/whatsapp', /api oficial do whatsapp/i],
 ]
 
 async function entrar(page: Page, usuario: string) {

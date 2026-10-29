@@ -22,6 +22,9 @@ const TELAS = [
   '/de-para',
   '/checklist-marca',
   '/integracao',
+  '/integracao/email',
+  '/integracao/sms',
+  '/integracao/whatsapp',
 ]
 
 
