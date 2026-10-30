@@ -1,3 +1,4 @@
+import { itemNoPadrao, respostaPositiva } from '@/lib/checklistPadrao'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
@@ -56,77 +57,77 @@ import type { AvariaMarcada, ResolucaoModelo } from '@/types'
 // Itens pré-definidos do Checklist inteligente por categorias
 const CHECKLIST_DEFAULT: ChecklistItem[] = [
   // Externas
-  { categoria: 'Externas', item: 'Para-choque dianteiro', status: 'nao_verificado', fotos: [] },
-  { categoria: 'Externas', item: 'Capô e grade frontal', status: 'nao_verificado', fotos: [] },
+  { categoria: 'Externas', item: 'Para-choque dianteiro', status: 'ok', fotos: [] },
+  { categoria: 'Externas', item: 'Capô e grade frontal', status: 'ok', fotos: [] },
   {
     categoria: 'Externas',
     item: 'Porta-malas e tampa traseira',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Externas',
     item: 'Laterais, portas e retrovisores',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Externas',
     item: 'Vidros, para-brisa e palhetas',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   // Internas
   {
     categoria: 'Internas',
     item: 'Banco do motorista e estofamentos',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Internas',
     item: 'Painel de instrumentos e hodômetro',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Internas',
     item: 'Ar-condicionado e ventilação',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Internas',
     item: 'Cintos de segurança e buzina',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   // Mecânicas
   {
     categoria: 'Mecânicas',
     item: 'Pneus e estepe (desgaste/calibragem)',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Mecânicas',
     item: 'Nível e aspecto do Óleo do motor',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Mecânicas',
     item: 'Fluido de freio e pastilhas',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
   {
     categoria: 'Mecânicas',
     item: 'Líquido de arrefecimento / radiador',
-    status: 'nao_verificado',
+    status: 'ok',
     fotos: [],
   },
-  { categoria: 'Mecânicas', item: 'Bateria e luzes externas', status: 'nao_verificado', fotos: [] },
+  { categoria: 'Mecânicas', item: 'Bateria e luzes externas', status: 'ok', fotos: [] },
 ]
 
 export const Recepcao: React.FC = () => {
@@ -311,7 +312,7 @@ export const Recepcao: React.FC = () => {
             itens.map((i) => ({
               categoria: i.categoria,
               item: i.item,
-              status: 'nao_verificado' as const,
+              status: 'ok' as const,
               fotos: [],
               marcacoes: [],
             })),
@@ -363,18 +364,15 @@ export const Recepcao: React.FC = () => {
                 codigo_dealernet: it.codigo,
                 critico: it.critico,
                 opcoes: g.opcoes,
-                status: 'nao_verificado' as const,
+                // Já respondido como "sim": o consultor só muda o que não está bom.
+                status: 'ok' as const,
+                resposta: respostaPositiva(g.opcoes),
                 fotos: [],
                 marcacoes: [],
               })),
           )
         setChecklist((atual) => {
-          const intocado = atual.every(
-            (i) =>
-              i.status === 'nao_verificado' &&
-              !(i.marcacoes || []).length &&
-              !(i.fotos || []).length,
-          )
+          const intocado = atual.every(itemNoPadrao)
           return intocado ? itens : atual
         })
         setWalkaroundDealernet(true)
@@ -471,15 +469,7 @@ export const Recepcao: React.FC = () => {
   const chaveRascunho = empresaAtiva
     ? `rascunho-checklist:${empresaAtiva.id}:${agendamentoDaAgenda || 'avulso'}`
     : ''
-  const temTrabalho =
-    fotosVeiculo.length > 0 ||
-    checklist.some(
-      (i) =>
-        i.status !== 'nao_verificado' ||
-        (i.marcacoes || []).length > 0 ||
-        (i.fotos || []).length > 0 ||
-        (i.videos || []).length > 0,
-    )
+  const temTrabalho = fotosVeiculo.length > 0 || checklist.some((i) => !itemNoPadrao(i))
   const [rascunhoPendente, setRascunhoPendente] = useState<{ em: string } | null>(null)
   const rascunhoDecidido = useRef(false)
 
@@ -1378,8 +1368,16 @@ export const Recepcao: React.FC = () => {
                             : 'border-slate-200 bg-white'
                       }`}
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <span className="min-w-0">
+                      {/* Com as opções do Dealernet (até 4 + Limpar + Foto) não cabe tudo numa
+                          linha: nome em cima e respostas embaixo, quebrando quando precisar. */}
+                      <div
+                        className={
+                          item.opcoes?.length
+                            ? 'flex flex-wrap items-center gap-2'
+                            : 'flex flex-col sm:flex-row sm:items-center justify-between gap-3'
+                        }
+                      >
+                        <span className={item.opcoes?.length ? 'basis-full min-w-0' : 'min-w-0'}>
                           <span className="font-semibold text-sm text-slate-900">{item.item}</span>
                           {item.grupo && (
                             <span className="block text-xs text-slate-600">
@@ -1392,7 +1390,7 @@ export const Recepcao: React.FC = () => {
                         {/* Botões de Ação OK / Avaria / Não verificado */}
                         {item.opcoes && item.opcoes.length > 0 ? (
                           // Walkaround do Dealernet: as opções do próprio grupo (SIM, NÃO TEM, AVARIADO...).
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                             {item.opcoes.map((op) => {
                               const marcada = item.resposta === op.codigo
                               return (
