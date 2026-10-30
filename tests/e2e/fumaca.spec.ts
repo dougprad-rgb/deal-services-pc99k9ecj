@@ -11,6 +11,7 @@ const TELAS: [string, RegExp][] = [
   ['/recepcao', /recep|checklist/i],
   ['/oficina', /oficina|andamento/i],
   ['/orcamentos', /orçamento/i],
+  ['/os-dealernet', /o\.s\. do dealernet/i],
   ['/relatorio-vendas', /vendas|conversão/i],
   ['/catalogo', /catálogo|serviços/i],
   ['/clientes', /clientes/i],

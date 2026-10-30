@@ -1,0 +1,155 @@
+/**
+ * O.S. do Dealernet no Dealsys (fases 1 a 3): painel (consultas), apontamento do mecânico e
+ * encerramento com nota. Tudo contra o Dealernet simulado: consultas não gravam nada, e
+ * encerrar/emitir nota é só da gestão.
+ */
+import { beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
+import { chamar, entrar, falso } from '../apoio/cliente'
+
+const GRAVACOES = ['OFICINAMARCACAO', 'OFICINAENCERRA', 'NFOFICINA', 'ORDEMSERVICO', 'ORCAMENTO']
+
+let lojaA = ''
+const tokens: Record<string, string> = {}
+const os = (quem: string, acao: string, dados: Record<string, unknown> = {}) =>
+  chamar('/backend/v1/dealernet/os', {
+    token: tokens[quem],
+    corpo: { acao, empresa_id: lojaA, ...dados },
+  })
+const operacoes = async () => (await falso.chamadas()).map((c) => c.operacao)
+
+beforeAll(async () => {
+  lojaA = inject('lojaA')
+  for (const u of ['admin.a', 'consultor.a', 'tecnico.a', 'consultor.b']) tokens[u] = await entrar(u)
+})
+beforeEach(async () => {
+  await falso.reiniciar()
+})
+
+describe('painel das O.S. (consultas)', () => {
+  it('lista as O.S. da loja com serviços, peças, situação e total, sem gravar nada', async () => {
+    const r = await os('consultor.a', 'listar')
+    expect(r.dados.success).toBe(true)
+    expect(r.dados.ordens[0]).toMatchObject({
+      chave: 557076,
+      numero: 105338,
+      placa: 'UDX1B20',
+      cliente_nome: 'CAMILA DESTRO',
+      total: 392.89,
+      tipos: [{ sigla: 'V1', situacao: 'Em Andamento', condicao_pagamento: 5 }],
+      servicos: [{ chave: 2425325, referencia: '0010C21', autorizacao: 'Autorizada', andamento: 'Aberto' }],
+    })
+    const consulta = (await falso.chamadas()).find((c) => c.operacao === 'ORDEMSERVICOCONSULTA')
+    expect(consulta?.corpo).toContain('<deal:NroDocumento>11222333000181</deal:NroDocumento>')
+    expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+
+  it('período maior que 31 dias é recusado antes de consultar', async () => {
+    const r = await os('consultor.a', 'listar', { de: '2026-01-01', ate: '2026-03-01' })
+    expect(r.dados).toMatchObject({ success: false })
+    expect(await operacoes()).not.toContain('ORDEMSERVICOCONSULTA')
+  })
+
+  it('detalhe traz as notas da O.S.', async () => {
+    const r = await os('consultor.a', 'detalhe', { chave: 557076 })
+    expect(r.dados.os.numero).toBe(105338)
+    expect(r.dados.notas[0]).toMatchObject({ numero: '9001', serie: '1', situacao: 'Autorizada' })
+  })
+
+  it('apoio: mecânicos, motivos de parada; condições de pagamento só para a gestão', async () => {
+    const consultor = await os('consultor.a', 'apoio')
+    expect(consultor.dados.produtivos).toEqual([
+      expect.objectContaining({ codigo: 77, nome: 'MECANICO TESTE' }),
+    ])
+    expect(consultor.dados.motivos.map((m: { tipo: string }) => m.tipo)).toEqual(['FIM', 'TMP', 'PAR'])
+    expect(consultor.dados.condicoes).toEqual([])
+    const admin = await os('admin.a', 'apoio')
+    expect(admin.dados.condicoes).toEqual([{ codigo: 5, descricao: 'A VISTA', gera_titulo: false }])
+  })
+
+  it('usuário de outra loja não vê as O.S.', async () => {
+    expect((await os('consultor.b', 'listar')).status).toBe(403)
+  })
+})
+
+describe('apontamento do mecânico', () => {
+  it('inicia no Dealsys e, ao finalizar, o período completo vai ao Dealernet', async () => {
+    const servico = {
+      os_chave: 557076,
+      os_numero: 105338,
+      servico_chave: 2425325,
+      servico_descricao: '1A REVISAO',
+      produtivo_codigo: 77,
+      produtivo_nome: 'MECANICO TESTE',
+      produtivo_identificador: 'mecanico',
+    }
+    const ini = await os('tecnico.a', 'iniciar', servico)
+    expect(ini.dados.success).toBe(true)
+    const aberto = ini.dados.apontamentos.find((a: { situacao: string }) => a.situacao === 'em_andamento')
+    expect(await operacoes()).not.toContain('OFICINAMARCACAO')
+
+    // O mesmo mecânico não pega dois serviços ao mesmo tempo.
+    const outro = await os('tecnico.a', 'iniciar', { ...servico, servico_chave: 999 })
+    expect(outro.dados.success).toBe(false)
+
+    const fim = await os('tecnico.a', 'parar', {
+      apontamento_id: aberto.id,
+      motivo_codigo: 2,
+      motivo_descricao: 'SERVIÇO FINALIZADO',
+      motivo_tipo: 'FIM',
+    })
+    expect(fim.dados.success).toBe(true)
+    expect(fim.dados.apontamentos[0]).toMatchObject({ situacao: 'enviado', motivo_tipo: 'FIM' })
+    const marcacao = (await falso.chamadas()).find((c) => c.operacao === 'OFICINAMARCACAO')
+    expect(marcacao?.corpo).toContain('<deal:OficinaServico_Codigo>2425325</deal:OficinaServico_Codigo>')
+    expect(marcacao?.corpo).toContain('<deal:Usuario_Codigo>77</deal:Usuario_Codigo>')
+    expect(marcacao?.corpo).toContain('<deal:OficinaMarcacao_MotParadaCod>2</deal:OficinaMarcacao_MotParadaCod>')
+    expect(marcacao?.corpo).toContain('<deal:Chave>557076</deal:Chave>')
+  })
+
+  it('parar sem motivo é recusado', async () => {
+    const ini = await os('tecnico.a', 'iniciar', {
+      os_chave: 557076,
+      servico_chave: 2425325,
+      produtivo_codigo: 78,
+    })
+    const aberto = ini.dados.apontamentos.find((a: { situacao: string }) => a.situacao === 'em_andamento')
+    const r = await os('tecnico.a', 'parar', { apontamento_id: aberto.id })
+    expect(r.status).toBe(400)
+    // Fecha o apontamento para não atrapalhar os outros testes.
+    await os('tecnico.a', 'parar', { apontamento_id: aberto.id, motivo_codigo: 1, motivo_tipo: 'TMP' })
+  })
+})
+
+describe('encerramento e nota (gestão)', () => {
+  const dados = { os_chave: 557076, os_numero: 105338, tipo_os: 70, condicao_pagamento: 5 }
+
+  it('consultor e técnico não encerram nem emitem nota', async () => {
+    expect((await os('consultor.a', 'encerrar', dados)).status).toBe(403)
+    expect((await os('tecnico.a', 'emitir_nota', dados)).status).toBe(403)
+    expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+
+  it('encerra a O.S. no Tipo de O.S. com a condição de pagamento', async () => {
+    const r = await os('admin.a', 'encerrar', dados)
+    expect(r.dados).toMatchObject({ success: true })
+    const enc = (await falso.chamadas()).find((c) => c.operacao === 'OFICINAENCERRA')
+    expect(enc?.corpo).toContain('<deal:Tipoos_codigo>70</deal:Tipoos_codigo>')
+    expect(enc?.corpo).toContain('<deal:Condicaopagamento_codigo>5</deal:Condicaopagamento_codigo>')
+  })
+
+  it('emite a nota: valores, pendências do Dealernet e a nota gerada', async () => {
+    const r = await os('admin.a', 'emitir_nota', dados)
+    expect(r.dados).toMatchObject({
+      success: true,
+      valores: { total: 392.89, impostos: 40.1 },
+      pendencias: ['Recebimento no caixa pendente.'],
+    })
+    expect(r.dados.notas[0]).toMatchObject({ numero: '9001' })
+  })
+
+  it('faltando o Tipo de O.S. ou a condição, nada é enviado', async () => {
+    const r = await os('admin.a', 'emitir_nota', { os_chave: 557076 })
+    expect(r.status).toBe(400)
+    expect(await operacoes()).not.toContain('NFOFICINA')
+  })
+})

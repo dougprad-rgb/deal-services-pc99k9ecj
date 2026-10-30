@@ -1,0 +1,307 @@
+/**
+ * O.S. do Dealernet no Dealsys: POST /backend/v1/dealernet/os, com `acao`:
+ *
+ *   listar       O.S. da loja (período de até 31 dias, placa ou número) — consulta
+ *   detalhe      uma O.S. (pela chave) com notas e apontamentos — consulta
+ *   apoio        mecânicos (PRD), motivos de parada e condições de pagamento — consulta
+ *   iniciar      começa o apontamento de um serviço (só no Dealsys)
+ *   parar        pausa ou finaliza: o período completo vai ao Dealernet (OFICINAMARCACAO)
+ *   reenviar     tenta de novo um apontamento que deu erro
+ *   encerrar     encerra a O.S. num Tipo de O.S. (OFICINAENCERRA) — gestão
+ *   emitir_nota  nota fiscal da O.S. (NFOFICINA) — gestão
+ *
+ * Consultas e apontamento: todos os perfis; encerrar e emitir nota: administrador e gerente.
+ * Toda gravação no Dealernet fica em integracoes_logs (entidade "os").
+ */
+routerAdd(
+  'POST',
+  '/backend/v1/dealernet/os',
+  (e) => {
+    const wf = require(`${__hooks}/lib/dealernet.js`)
+    const fs = require(`${__hooks}/lib/fastservice.js`)
+    const acesso = require(`${__hooks}/lib/acesso.js`)
+    const body = e.requestInfo().body || {}
+    const acao = String(body.acao || '')
+    const empresaId = String(body.empresa_id || '')
+
+    if (!acesso.temAcesso(e.auth, empresaId)) {
+      return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
+    }
+    const PERMISSAO = { encerrar: 'vendas', emitir_nota: 'vendas' }
+    const permissao = PERMISSAO[acao] || 'operacao'
+    if (!acesso.pode(e.auth, empresaId, permissao)) return acesso.semPermissao(e, permissao)
+
+    let cfg
+    try {
+      cfg = wf.carregarConfig(empresaId)
+    } catch (err) {
+      return e.json(200, { success: false, mensagem: err.message || String(err) })
+    }
+    cfg.forcar = !!body.forcar
+    const inteiro = (v) => parseInt(v, 10) || 0
+
+    const loja = fs.documentoDaLoja(cfg)
+    if (!loja.documento) return e.json(200, { success: false, mensagem: loja.erro })
+
+    const log = (sucesso, registro, mensagem, enviado, recebido) => {
+      try {
+        const l = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+        l.set('empresa_id', empresaId)
+        l.set('direcao', 'envio')
+        l.set('entidade', 'os')
+        l.set('registro_id', String(registro))
+        l.set('status', sucesso ? 'sucesso' : 'erro')
+        l.set('mensagem', String(mensagem || '').slice(0, 1000))
+        l.set('payload_enviado', enviado)
+        l.set('payload_recebido', recebido)
+        $app.save(l)
+      } catch (_) {}
+    }
+
+    const apontamentosDa = (osChave) => {
+      let lista = []
+      try {
+        lista = $app.findRecordsByFilter(
+          'os_apontamentos',
+          'empresa_id = {:e} && os_chave = {:o}',
+          '-inicio',
+          200,
+          0,
+          { e: empresaId, o: inteiro(osChave) },
+        )
+      } catch (_) {}
+      return lista.map((a) => ({
+        id: a.id,
+        servico_chave: a.getInt('servico_chave'),
+        produtivo_codigo: a.getInt('produtivo_codigo'),
+        produtivo_nome: a.getString('produtivo_nome'),
+        inicio: a.getString('inicio'),
+        fim: a.getString('fim'),
+        motivo_descricao: a.getString('motivo_descricao'),
+        motivo_tipo: a.getString('motivo_tipo'),
+        situacao: a.getString('situacao'),
+        mensagem: a.getString('mensagem'),
+      }))
+    }
+
+    // ------------------------------------------------------------------ consultas
+    if (acao === 'listar') {
+      const hoje = new Date().toISOString().slice(0, 10)
+      const filtro = {
+        numero: inteiro(body.numero) || 0,
+        placa: String(body.placa || '')
+          .replace(/[^A-Za-z0-9]/g, '')
+          .toUpperCase(),
+        de: String(body.de || ''),
+        ate: String(body.ate || hoje),
+      }
+      if (!filtro.numero && !filtro.placa) {
+        if (!filtro.de) {
+          filtro.de = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)
+        }
+        const dias = (new Date(filtro.ate) - new Date(filtro.de)) / 86400000
+        if (!(dias >= 0) || dias > 31) {
+          return e.json(200, { success: false, mensagem: 'Escolha um período de até 31 dias.' })
+        }
+      }
+      const r = fs.consultarOS(cfg, loja.documento, filtro)
+      if (!r.ok) return e.json(200, { success: false, mensagem: r.erro, ordens: [] })
+      // Apontamentos em andamento no Dealsys aparecem junto da O.S.
+      const ordens = r.lista
+        .map((o) => {
+          const abertos = apontamentosDa(o.chave).filter((a) => a.situacao === 'em_andamento')
+          return Object.assign(o, { em_andamento: abertos.length })
+        })
+        .sort((a, b) => (b.data || '').localeCompare(a.data || ''))
+      return e.json(200, { success: true, ordens: ordens, aviso: ordens.length ? '' : r.erro })
+    }
+
+    if (acao === 'detalhe') {
+      const r = fs.consultarOS(cfg, loja.documento, { chave: inteiro(body.chave) })
+      const os = r.ok ? r.lista[0] : null
+      if (!os) {
+        return e.json(200, {
+          success: false,
+          mensagem: r.erro || 'O.S. não encontrada no Dealernet.',
+        })
+      }
+      const notas = fs.notasDaOS(cfg, loja.documento, os)
+      return e.json(200, {
+        success: true,
+        os: os,
+        notas: notas.notas,
+        apontamentos: apontamentosDa(os.chave),
+      })
+    }
+
+    if (acao === 'apoio') {
+      const p = fs.produtivos(cfg)
+      const m = fs.motivosParada(cfg)
+      const pode = acesso.pode(e.auth, empresaId, 'vendas')
+      const c = pode ? fs.condicoesPagamento(cfg, loja.documento) : { lista: [] }
+      return e.json(200, {
+        success: true,
+        produtivos: p.lista,
+        motivos: m.lista,
+        condicoes: c.lista,
+        aviso: p.erro || m.erro || '',
+      })
+    }
+
+    // ------------------------------------------------------------------ apontamento
+    if (acao === 'iniciar') {
+      const osChave = inteiro(body.os_chave)
+      const servico = inteiro(body.servico_chave)
+      const produtivo = inteiro(body.produtivo_codigo)
+      if (!osChave || !servico || !produtivo) {
+        return e.json(400, {
+          success: false,
+          mensagem: 'Informe a O.S., o serviço e o mecânico.',
+        })
+      }
+      let aberto = null
+      try {
+        aberto = $app.findFirstRecordByFilter(
+          'os_apontamentos',
+          "empresa_id = {:e} && produtivo_codigo = {:p} && situacao = 'em_andamento'",
+          { e: empresaId, p: produtivo },
+        )
+      } catch (_) {}
+      if (aberto) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'Este mecânico já está com um serviço em andamento (O.S. ' +
+            aberto.getInt('os_numero') +
+            ' — ' +
+            aberto.getString('servico_descricao') +
+            '). Pause ou finalize antes.',
+        })
+      }
+      const a = new Record($app.findCollectionByNameOrId('os_apontamentos'))
+      a.set('empresa_id', empresaId)
+      a.set('os_chave', osChave)
+      a.set('os_numero', inteiro(body.os_numero))
+      a.set('servico_chave', servico)
+      a.set('servico_descricao', String(body.servico_descricao || '').slice(0, 300))
+      a.set('produtivo_codigo', produtivo)
+      a.set('produtivo_nome', String(body.produtivo_nome || '').slice(0, 200))
+      a.set('produtivo_identificador', String(body.produtivo_identificador || '').slice(0, 100))
+      if (e.auth && e.auth.collection().name === 'users') a.set('usuario_id', e.auth.id)
+      a.set('inicio', new Date().toISOString())
+      a.set('situacao', 'em_andamento')
+      $app.save(a)
+      return e.json(200, { success: true, apontamentos: apontamentosDa(osChave) })
+    }
+
+    /** Envia o período ao Dealernet e guarda o resultado no apontamento. */
+    const enviarApontamento = (a) => {
+      const dados = {
+        os_chave: a.getInt('os_chave'),
+        servico_chave: a.getInt('servico_chave'),
+        inicio: a.getString('inicio'),
+        fim: a.getString('fim'),
+        motivo: a.getInt('motivo_codigo'),
+        produtivo_codigo: a.getInt('produtivo_codigo'),
+        produtivo_identificador: a.getString('produtivo_identificador'),
+      }
+      const r = fs.apontar(cfg, dados)
+      a.set('situacao', r.ok ? 'enviado' : 'erro')
+      a.set('mensagem', String(r.ok ? r.mensagem || '' : r.erro).slice(0, 1000))
+      $app.save(a)
+      log(
+        r.ok,
+        a.getInt('os_numero') || a.getInt('os_chave'),
+        r.ok ? 'Apontamento enviado' : r.erro,
+        {
+          operacao: 'OFICINAMARCACAO',
+          apontamento: a.id,
+          servico: dados.servico_chave,
+          produtivo: dados.produtivo_codigo,
+          inicio: dados.inicio,
+          fim: dados.fim,
+          motivo: dados.motivo,
+        },
+        { mensagem: r.mensagem || r.erro },
+      )
+      return r
+    }
+
+    if (acao === 'parar' || acao === 'reenviar') {
+      let a
+      try {
+        a = $app.findRecordById('os_apontamentos', String(body.apontamento_id || ''))
+      } catch (_) {
+        return e.json(404, { success: false, mensagem: 'Apontamento não encontrado.' })
+      }
+      if (a.getString('empresa_id') !== empresaId) {
+        return e.json(404, { success: false, mensagem: 'Apontamento não encontrado.' })
+      }
+      if (acao === 'parar') {
+        if (a.getString('situacao') !== 'em_andamento') {
+          return e.json(200, { success: false, mensagem: 'Este apontamento já foi encerrado.' })
+        }
+        if (!inteiro(body.motivo_codigo)) {
+          return e.json(400, { success: false, mensagem: 'Escolha o motivo (pausa ou fim).' })
+        }
+        a.set('fim', new Date().toISOString())
+        a.set('motivo_codigo', inteiro(body.motivo_codigo))
+        a.set('motivo_descricao', String(body.motivo_descricao || '').slice(0, 200))
+        a.set(
+          'motivo_tipo',
+          ['FIM', 'TMP', 'PAR'].indexOf(body.motivo_tipo) >= 0 ? body.motivo_tipo : '',
+        )
+      } else if (a.getString('situacao') !== 'erro') {
+        return e.json(200, { success: false, mensagem: 'Só apontamentos com erro são reenviados.' })
+      }
+      const r = enviarApontamento(a)
+      return e.json(200, {
+        success: r.ok,
+        mensagem: r.ok ? 'Apontamento registrado no Dealernet.' : r.erro,
+        apontamentos: apontamentosDa(a.getInt('os_chave')),
+      })
+    }
+
+    // ------------------------------------------------------------------ encerramento e nota
+    if (acao === 'encerrar' || acao === 'emitir_nota') {
+      const osChave = inteiro(body.os_chave)
+      const tipo = inteiro(body.tipo_os)
+      const condicao = inteiro(body.condicao_pagamento)
+      if (!osChave || !tipo || !condicao) {
+        return e.json(400, {
+          success: false,
+          mensagem: 'Informe a O.S., o Tipo de O.S. e a condição de pagamento.',
+        })
+      }
+      const enviado = {
+        operacao: acao === 'encerrar' ? 'OFICINAENCERRA' : 'NFOFICINA',
+        os: osChave,
+        tipo_os: tipo,
+        condicao_pagamento: condicao,
+      }
+      const r =
+        acao === 'encerrar'
+          ? fs.encerrar(cfg, osChave, tipo, condicao)
+          : fs.emitirNota(cfg, osChave, tipo, condicao)
+      log(r.ok, inteiro(body.os_numero) || osChave, r.ok ? r.mensagem || 'OK' : r.erro, enviado, r)
+      const resposta = {
+        success: r.ok,
+        mensagem: r.ok
+          ? r.mensagem || (acao === 'encerrar' ? 'O.S. encerrada.' : 'Nota emitida.')
+          : r.erro,
+        valores: r.valores || null,
+        pendencias: r.pendencias || [],
+      }
+      if (acao === 'emitir_nota') {
+        resposta.notas = fs.notasDaOS(Object.assign({}, cfg, { forcar: true }), loja.documento, {
+          chave: osChave,
+          numero: inteiro(body.os_numero),
+        }).notas
+      }
+      return e.json(200, resposta)
+    }
+
+    return e.json(400, { success: false, mensagem: 'Ação inválida.' })
+  },
+  $apis.requireAuth(),
+)
