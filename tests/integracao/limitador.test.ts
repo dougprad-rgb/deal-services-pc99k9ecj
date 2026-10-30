@@ -28,9 +28,22 @@ describe('limite de requisições', () => {
     expect(regras).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: '*:auth', audience: '@guest', maxRequests: 10 }),
+        expect.objectContaining({ label: '*:requestPasswordReset', audience: '@guest', maxRequests: 3 }),
         expect.objectContaining({ label: '/api/', audience: '@auth', maxRequests: 1000 }),
       ]),
     )
+  })
+
+  it('esqueci a senha: mais de 3 pedidos por minuto do mesmo IP são barrados', async () => {
+    const status: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const r = await chamar('/api/collections/users/request-password-reset', {
+        corpo: { email: `limite${i}@teste.dev` },
+      })
+      status.push(r.status)
+    }
+    expect(status.slice(0, 3)).toEqual([204, 204, 204])
+    expect(status[3]).toBe(429)
   })
 
   it('equipe logada: 200 requisições seguidas passam', async () => {

@@ -8,8 +8,11 @@ import { appendFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { SENHA } from '../apoio/ambiente'
 
+// Telas abertas sem login (as demais entram como administrador antes).
+const PUBLICAS = ['/login', '/redefinir-senha/link-de-teste']
+
 const TELAS = [
-  '/login',
+  ...PUBLICAS,
   '/',
   '/agendamentos',
   '/recepcao',
@@ -39,7 +42,7 @@ async function entrar(page: Page) {
 
 for (const tela of TELAS) {
   test(`acessibilidade ${tela}`, async ({ page }, info) => {
-    if (tela !== '/login') await entrar(page)
+    if (!PUBLICAS.includes(tela)) await entrar(page)
     await page.goto(tela)
     await page.waitForLoadState('networkidle').catch(() => undefined)
     await page.waitForTimeout(1500)
