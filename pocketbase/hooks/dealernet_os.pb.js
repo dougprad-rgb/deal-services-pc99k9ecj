@@ -110,7 +110,12 @@ routerAdd(
       const ordens = r.lista
         .map((o) => {
           const abertos = apontamentosDa(o.chave).filter((a) => a.situacao === 'em_andamento')
-          return Object.assign(o, { em_andamento: abertos.length })
+          return Object.assign(o, {
+            em_andamento: abertos.length,
+            mecanicos: abertos
+              .map((a) => a.produtivo_nome)
+              .filter((n, i, l) => n && l.indexOf(n) === i),
+          })
         })
         .sort((a, b) => (b.data || '').localeCompare(a.data || ''))
       return e.json(200, { success: true, ordens: ordens, aviso: ordens.length ? '' : r.erro })

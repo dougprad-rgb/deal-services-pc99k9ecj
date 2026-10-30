@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { formatCurrency } from '@/lib/formatters'
 import { dealernetOsService, type OSDealernet } from '@/services/dealernetOs'
 import { DetalheOS } from '@/components/osDealernet/DetalheOS'
+import { Placa } from '@/components/Placa'
 
 const PERIODOS = [
   { dias: 7, rotulo: '7 dias' },
@@ -176,9 +177,7 @@ export default function OsDealernet() {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-mono text-sm font-bold text-[#2563EB]">
-                    {o.placa || 'Sem placa'}
-                  </p>
+                  <Placa placa={o.placa} />
                   <p className="text-xs text-slate-600">
                     O.S. {o.numero} · {dataCurta(o.data)}
                   </p>
@@ -202,7 +201,11 @@ export default function OsDealernet() {
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-slate-600">{o.servicos.length} serviço(s)</p>
+              <p className="text-xs text-slate-600">
+                {o.servicos.length} serviço(s)
+                {o.tipos[0]?.consultor ? ` · Consultor: ${o.tipos[0].consultor}` : ''}
+                {o.mecanicos?.length ? ` · Mecânico: ${o.mecanicos.join(', ')}` : ''}
+              </p>
             </button>
           ))}
         </div>

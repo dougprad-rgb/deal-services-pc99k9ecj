@@ -60,8 +60,9 @@ export interface OSDealernet {
   tipos: TipoDaOS[]
   servicos: ServicoOS[]
   total: number
-  /** Apontamentos em andamento no Dealsys (só na lista). */
+  /** Apontamentos em andamento no Dealsys e quem está executando (só na lista). */
   em_andamento?: number
+  mecanicos?: string[]
 }
 
 export interface NotaDaOS {

@@ -1,3 +1,4 @@
+import { Placa } from '@/components/Placa'
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
@@ -546,9 +547,13 @@ export const Oficina: React.FC = () => {
                         className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all cursor-pointer group active:cursor-grabbing"
                       >
                         <div className="flex items-start justify-between">
-                          <span className="font-mono text-xs font-bold text-[#2563EB]">
-                            {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
-                          </span>
+                          {veiculo ? (
+                            <Placa placa={veiculo.placa} />
+                          ) : (
+                            <span className="font-mono text-xs font-bold text-[#2563EB]">
+                              {'O.S. #' + os.id.slice(0, 6)}
+                            </span>
+                          )}
                           <span className="text-xs font-bold text-slate-600">
                             #{os.id.slice(0, 4)}
                           </span>
