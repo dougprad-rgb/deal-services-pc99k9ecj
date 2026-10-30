@@ -18,6 +18,7 @@ const TELAS = [
   '/recepcao',
   '/oficina',
   '/orcamentos',
+  '/os-dealernet',
   '/relatorio-vendas',
   '/catalogo',
   '/clientes',

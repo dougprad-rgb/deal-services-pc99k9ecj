@@ -212,6 +212,10 @@ const VALIDADE_CACHE = {
   TMO: 600,
   KIT: 300,
   PRODUTO: 120,
+  // O.S. do Dealernet: tabelas de apoio mudam pouco; a O.S. em si é sempre lida de novo.
+  USUARIOS: 86400,
+  MOTIVOPARADA: 86400,
+  CONDICAOPAGAMENTO: 86400,
 }
 const CACHE_MAXIMO = 1500
 

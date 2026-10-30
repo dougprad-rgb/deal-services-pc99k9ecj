@@ -18,6 +18,7 @@ import DePara from './pages/DePara'
 import ChecklistMarca from './pages/ChecklistMarca'
 import Catalogo from './pages/Catalogo'
 import Integracao from './pages/Integracao'
+import OsDealernet from './pages/OsDealernet'
 import IntegracaoCanal from './pages/IntegracaoCanal'
 import AprovacaoPublica from './pages/AprovacaoPublica'
 import AssinarDocumento from './pages/AssinarDocumento'
@@ -70,6 +71,7 @@ const App = () => (
                 </Suspense>
               }
             />
+            <Route path="/os-dealernet" element={<OsDealernet />} />
             <Route path="/catalogo" element={<Catalogo />} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/empresas" element={<Empresas />} />

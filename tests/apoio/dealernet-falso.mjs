@@ -57,6 +57,23 @@ const TMOS_FS = [
 const PRODUTOS_FS = [
   { codigo: 700, ref: 'FO-100', desc: 'FILTRO DE OLEO', estoque: 7, publico: 50, sugerido: 45, garantia: 40.1234, reposicao: 30 },
 ]
+/** O.S. do cenário (como a consulta real de HML devolve). */
+const OS_FS = [{ chave: 557076, numero: 105338, placa: 'UDX1B20', cliente: 'CAMILA DESTRO' }]
+const osXml = (o) =>
+  `<SDT_FSOrdemServicoOut xmlns="DealerNet"><Chave>${o.chave}</Chave><NumeroOS>${o.numero}</NumeroOS>` +
+  `<VeiculoPlaca>${o.placa}</VeiculoPlaca><ModeloVeiculo>PULSE DRIVE</ModeloVeiculo><ClienteNome>${o.cliente}</ClienteNome>` +
+  '<ClienteDocumento>27715276855</ClienteDocumento><Data>2026-10-21T16:42:00</Data><Mensagem />' +
+  '<Servicos><Servico><Chave>2425325</Chave><TipoOSSigla>V1</TipoOSSigla><TMOReferencia>0010C21</TMOReferencia>' +
+  '<Descricao>1A REVISAO</Descricao><Tempo>0.85</Tempo><ValorUnitario>420.00</ValorUnitario><Quantidade>1.00</Quantidade>' +
+  '<Desconto>63.00</Desconto><StatusAutorizacao>Autorizada</StatusAutorizacao><StatusAndamento>Aberto</StatusAndamento>' +
+  '<StatusExecucao>Autorizada</StatusExecucao><Cobrar>true</Cobrar>' +
+  '<Produtos><Produto><Chave>1</Chave><ProdutoReferencia>MU505</ProdutoReferencia><Descricao>ARREFECEDOR</Descricao>' +
+  '<Quantidade>1.00</Quantidade><ValorUnitario>35.89</ValorUnitario><Desconto>0</Desconto></Produto></Produtos>' +
+  '<Marcacoes /></Servico></Servicos>' +
+  '<TipoOS><TipoOSItem><TipoOS>70</TipoOS><TipoOSSigla>V1</TipoOSSigla><TipoOSClassificacao>Cliente</TipoOSClassificacao>' +
+  '<Consultor>CONSULTOR TESTE</Consultor><StatusAndamento>Em Andamento</StatusAndamento><CondicaoPagamento>5</CondicaoPagamento>' +
+  '</TipoOSItem></TipoOS></SDT_FSOrdemServicoOut>'
+
 const campo = (corpo, nome) => new RegExp(`<deal:${nome}>([^<]*)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
 const itensDe = (corpo, nome) => {
   const bloco = new RegExp(`<deal:${nome}>(.*?)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
@@ -186,6 +203,75 @@ const PADRAO = {
         : '<SDT_FSKitOut.Item xmlns="DealerNet"><Kit_Codigo>0</Kit_Codigo><Mensagem>Pesquisa não retornou dados</Mensagem></SDT_FSKitOut.Item>'
     return envelope('KIT', `<Sdt_fskitout>${kit}</Sdt_fskitout>`, 'WS_FastServiceApi')
   },
+  // O.S. do Dealernet (fase 1 a 3): consultas pelo FastService; gravações pelo aws_oficina.
+  ORDEMSERVICOCONSULTA: (corpo) => {
+    const chave = Number(campo(corpo, 'Chave') || 0)
+    const numero = Number(campo(corpo, 'NumeroOS') || 0)
+    const docs = itensDe(corpo, 'Documentos').length || /<deal:NroDocumento>/.test(corpo)
+    if (!docs) {
+      return envelope(
+        'ORDEMSERVICOCONSULTA',
+        '<Sdt_fsordemservicooutlista><SDT_FSOrdemServicoOut xmlns="DealerNet"><NumeroOS>0</NumeroOS>' +
+          '<Mensagem>Obrigatório informar os Documentos das Empresas a serem consultadas</Mensagem>' +
+          '</SDT_FSOrdemServicoOut></Sdt_fsordemservicooutlista>',
+        'WS_FastServiceApi',
+      )
+    }
+    const lista = OS_FS.filter((o) => (!chave || o.chave === chave) && (!numero || o.numero === numero))
+    return envelope(
+      'ORDEMSERVICOCONSULTA',
+      `<Sdt_fsordemservicooutlista>${lista.map(osXml).join('')}</Sdt_fsordemservicooutlista>`,
+      'WS_FastServiceApi',
+    )
+  },
+  NOTAFISCALOS: () =>
+    envelope(
+      'NOTAFISCALOS',
+      '<Sdt_fsnotafiscalosout><SDT_FSNotaFiscalOSOut xmlns="DealerNet"><OS><OS_Codigo>557076</OS_Codigo><TipoOS>' +
+        '<TipoOSItem><TipoOS>V1</TipoOS><Mensagem /><NotaFiscal><Item><Movimento>S</Movimento><Natureza>SERVICO</Natureza>' +
+        '<NumeroNF>9001</NumeroNF><SerieNF>1</SerieNF><DataEmissao>2026-10-30T10:00:00</DataEmissao>' +
+        '<ValorServico>357.00</ValorServico><ValorProduto>35.89</ValorProduto><ValorDesconto>0</ValorDesconto>' +
+        '<StatusNF>Autorizada</StatusNF></Item></NotaFiscal></TipoOSItem></TipoOS></OS></SDT_FSNotaFiscalOSOut></Sdt_fsnotafiscalosout>',
+      'WS_FastServiceApi',
+    ),
+  USUARIOS: () =>
+    envelope(
+      'USUARIOS',
+      '<Sdt_fsusuariosout><SDT_FSUsuariosOut xmlns="DealerNet"><Usuario_Codigo>77</Usuario_Codigo>' +
+        '<Usuario_Nome>MECANICO TESTE</Usuario_Nome><Usuario_Identificador>mecanico</Usuario_Identificador>' +
+        '<Usuario_DocIdentificador>11122233344</Usuario_DocIdentificador></SDT_FSUsuariosOut></Sdt_fsusuariosout>',
+      'WS_FastServiceApi',
+    ),
+  MOTIVOPARADA: (corpo) => {
+    const tipo = campo(corpo, 'Tipo')
+    const m = { FIM: [2, 'SERVIÇO FINALIZADO'], TMP: [1, 'PARADA TEMPORÁRIA'], PAR: [3, 'FALTA DE PEÇAS'] }[tipo]
+    return envelope(
+      'MOTIVOPARADA',
+      `<Sdt_fsmotivoparadaout><SDT_FSMotivoParadaOut xmlns="DealerNet"><Codigo>${m[0]}</Codigo>` +
+        `<Descricao>${m[1]}</Descricao><Ativo>true</Ativo><Tipo>${tipo}</Tipo></SDT_FSMotivoParadaOut></Sdt_fsmotivoparadaout>`,
+      'WS_FastServiceApi',
+    )
+  },
+  CONDICAOPAGAMENTO: () =>
+    envelope(
+      'CONDICAOPAGAMENTO',
+      '<Sdt_fscondicaopagamentoout><SDT_FSCondicaoPagamentoOut xmlns="DealerNet"><CondicaoPagamento_Codigo>5</CondicaoPagamento_Codigo>' +
+        '<CondicaoPagamento_Descricao>A VISTA</CondicaoPagamento_Descricao><CondicaoPagamento_GeraTitulo>false</CondicaoPagamento_GeraTitulo>' +
+        '</SDT_FSCondicaoPagamentoOut></Sdt_fscondicaopagamentoout>',
+      'WS_FastServiceApi',
+    ),
+  OFICINAMARCACAO: () => envelope('OFICINAMARCACAO', retorno(1, 'Marcação gravada')),
+  OFICINAENCERRA: () => envelope('OFICINAENCERRA', retorno(1, 'O.S. encerrada')),
+  NFOFICINA: () =>
+    envelope(
+      'NFOFICINA',
+      '<Sdt_nfoficina><OutPut><Erro>false</Erro><IsDescontoPendente>false</IsDescontoPendente>' +
+        '<isAutorizacaoFinanceiraPendente>false</isAutorizacaoFinanceiraPendente><MSG_Retorno>Nota gerada</MSG_Retorno>' +
+        '<Valores><NotaFiscal_ValorTotalImpostos>40.10</NotaFiscal_ValorTotalImpostos><NotaFiscal_ValorTotalNotas>392.89</NotaFiscal_ValorTotalNotas>' +
+        '<Cliente_Valor>392.89</Cliente_Valor><Seguradora_Valor>0</Seguradora_Valor><TotalGeral>392.89</TotalGeral></Valores>' +
+        '<isPendenteRecebimentoCaixa>true</isPendenteRecebimentoCaixa></OutPut></Sdt_nfoficina>' +
+        retorno(1, ''),
+    ),
   USUARIOGET: () =>
     envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),
 }

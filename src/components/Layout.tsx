@@ -5,6 +5,7 @@ import { offlineSync } from '@/services/offlineSync'
 import {
   Wrench,
   ClipboardCheck,
+  ClipboardList,
   LayoutDashboard,
   FileSpreadsheet,
   BarChart3,
@@ -51,6 +52,7 @@ const navItems = [
   { label: 'Recepção', path: '/recepcao', icon: ClipboardCheck },
   { label: 'Oficina', path: '/oficina', icon: Wrench },
   { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet },
+  { label: 'O.S. Dealernet', path: '/os-dealernet', icon: ClipboardList },
   { label: 'Relatório de Vendas', path: '/relatorio-vendas', icon: BarChart3 },
   { label: 'Catálogo', path: '/catalogo', icon: BookOpen },
 ]
