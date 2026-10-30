@@ -6,6 +6,9 @@ import { defineConfig } from 'vitest/config'
  */
 export default defineConfig({
   test: {
+    // Também aqui: só dentro do projeto a opção não segurava os arquivos de integração em
+    // sequência (testes que dividem o Dealernet simulado falhavam de vez em quando).
+    fileParallelism: false,
     projects: [
       {
         test: {
