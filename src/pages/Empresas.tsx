@@ -42,6 +42,7 @@ interface FormularioEmpresa {
   dominio: string
   codigo_dms: string
   marca: string
+  parcelas_sem_juros: string
 }
 
 const VAZIO: FormularioEmpresa = {
@@ -51,6 +52,7 @@ const VAZIO: FormularioEmpresa = {
   dominio: '',
   codigo_dms: '',
   marca: '',
+  parcelas_sem_juros: '',
 }
 
 /** Slug entra na URL pública de aprovação: sem acento, sem espaço, sem surpresa. */
@@ -125,6 +127,7 @@ export default function Empresas() {
       dominio: e.dominio ?? '',
       codigo_dms: e.codigo_dms ?? '',
       marca: e.marca ?? '',
+      parcelas_sem_juros: e.parcelas_sem_juros ? String(e.parcelas_sem_juros) : '',
     })
 
   const salvar = async () => {
@@ -153,6 +156,7 @@ export default function Empresas() {
         dominio: form.dominio.trim(),
         codigo_dms: form.codigo_dms.trim(),
         marca: form.marca.trim().toUpperCase(),
+        parcelas_sem_juros: Math.min(24, parseInt(form.parcelas_sem_juros, 10) || 0),
       }
 
       if (form.id) {
@@ -404,6 +408,23 @@ export default function Empresas() {
                 <p className="text-xs text-slate-600">
                   montadora da loja: o checklist, os modelos e o croqui partem dela quando o veículo
                   não traz a marca
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="parcelas">Parcelas sem juros</Label>
+                <Input
+                  id="parcelas"
+                  inputMode="numeric"
+                  value={form.parcelas_sem_juros}
+                  onChange={(e) =>
+                    setForm({ ...form, parcelas_sem_juros: e.target.value.replace(/\D/g, '') })
+                  }
+                  placeholder="Ex.: 6 (em branco: não mostra)"
+                  className="w-48"
+                />
+                <p className="text-xs text-slate-600">
+                  No orçamento mostrado ao cliente pelo app: “ou 6x de R$ …” sem juros.
                 </p>
               </div>
 

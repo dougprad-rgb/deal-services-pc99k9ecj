@@ -23,6 +23,7 @@ import { deParaService, filtrarKits, normalizar, tipoDoKit } from '@/services/de
 import type { DePara } from '@/types'
 import { formatCurrency } from '@/lib/formatters'
 import { termoDoModelo } from '@/lib/kits'
+import { Placa } from '@/components/Placa'
 import { KitsDoDealernet } from '@/components/KitsDoDealernet'
 import {
   Select,
@@ -57,6 +58,8 @@ import {
   RefreshCw,
   Trash2,
   Wrench,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AutorizacaoOrcamento from '@/components/AutorizacaoOrcamento'
@@ -103,6 +106,13 @@ interface ServicoItem {
 }
 
 const novoId = () => Math.random().toString(36).slice(2)
+
+/** Outro dia a partir de AAAA-MM-DD (meio-dia: sem virar o dia pelo fuso). */
+const somarDias = (iso: string, n: number) => {
+  const d = new Date(`${iso}T12:00:00`)
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 const hojeLocal = () => {
   const d = new Date()
@@ -1442,13 +1452,33 @@ export default function Agendamentos() {
             <Label htmlFor="data-agenda" className="text-xs font-bold text-slate-700">
               Data
             </Label>
-            <Input
-              id="data-agenda"
-              type="date"
-              value={data}
-              onChange={(e) => e.target.value && setData(e.target.value)}
-              className="w-40"
-            />
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Dia anterior"
+                onClick={() => setData(somarDias(data, -1))}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              <Input
+                id="data-agenda"
+                type="date"
+                value={data}
+                onChange={(e) => e.target.value && setData(e.target.value)}
+                className="w-40"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Próximo dia"
+                onClick={() => setData(somarDias(data, 1))}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
           </div>
           <div className="space-y-1">
             <Label htmlFor="tipo-os" className="text-xs font-bold text-slate-700">
@@ -1516,6 +1546,11 @@ export default function Agendamentos() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         {/* Lista do dia */}
         <div className="space-y-3">
+          {!carregando && !erroLista && agendamentos.length > 0 && (
+            <p className="text-sm font-bold text-slate-700" aria-live="polite">
+              {agendamentos.length} agendado(s) em {data.split('-').reverse().join('/')}
+            </p>
+          )}
           {carregando ? (
             <p className="text-sm text-slate-600">Consultando a agenda no Dealernet...</p>
           ) : erroLista ? (
@@ -1558,9 +1593,7 @@ export default function Agendamentos() {
                         {situacaoDoAgendamento(a)}
                       </span>
                     </span>
-                    <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 rounded px-2 py-0.5">
-                      {a.placa || 'sem placa'}
-                    </span>
+                    <Placa placa={a.placa} />
                   </div>
                   <p className="text-sm font-bold text-slate-800 truncate">
                     {a.cliente_nome ||

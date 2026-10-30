@@ -130,6 +130,8 @@ const CHECKLIST_DEFAULT: ChecklistItem[] = [
   { categoria: 'Mecânicas', item: 'Bateria e luzes externas', status: 'ok', fotos: [] },
 ]
 
+const ETAPAS = ['Externas', 'Internas', 'Mecânicas'] as const
+
 export const Recepcao: React.FC = () => {
   const navigate = useNavigate()
   // Vindo do menu Agendamentos: ?agendamento=<id local>&volta=<rota> e os dados no state.
@@ -1321,8 +1323,25 @@ export const Recepcao: React.FC = () => {
                 )
               )}
 
+              {/* Etapas: uma categoria por vez, na ordem; as abas continuam livres. */}
+              <div id="etapas-checklist" className="space-y-1.5 scroll-mt-4">
+                <p className="text-sm font-bold text-[#2563EB]">
+                  Etapa {ETAPAS.indexOf(activeTabCat) + 1} de {ETAPAS.length} · {activeTabCat}
+                </p>
+                <div className="flex gap-1.5" aria-hidden>
+                  {ETAPAS.map((c, k) => (
+                    <span
+                      key={c}
+                      className={`h-1.5 flex-1 rounded-full ${
+                        k <= ETAPAS.indexOf(activeTabCat) ? 'bg-[#2563EB]' : 'bg-slate-200'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
               <div className="flex border-b border-slate-200">
-                {(['Externas', 'Internas', 'Mecânicas'] as const).map((cat) => {
+                {ETAPAS.map((cat) => {
                   const isActive = activeTabCat === cat
                   const countInCat = checklist.filter((i) => i.categoria === cat).length
                   const avariasInCat = checklist.filter(
@@ -1544,11 +1563,33 @@ export const Recepcao: React.FC = () => {
                   )
                 })}
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  const k = ETAPAS.indexOf(activeTabCat)
+                  if (k < ETAPAS.length - 1) {
+                    setActiveTabCat(ETAPAS[k + 1])
+                    document
+                      .getElementById('etapas-checklist')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  } else {
+                    document
+                      .getElementById('acoes-checklist')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                }}
+              >
+                {ETAPAS.indexOf(activeTabCat) < ETAPAS.length - 1
+                  ? `Próxima etapa: ${ETAPAS[ETAPAS.indexOf(activeTabCat) + 1]} →`
+                  : 'Ir para a conclusão ↓'}
+              </Button>
             </CardContent>
           </Card>
 
           {/* Botões de Ação Final */}
-          <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+          <div id="acoes-checklist" className="flex flex-col sm:flex-row items-center gap-3 pt-2">
             <Button
               type="button"
               variant="outline"

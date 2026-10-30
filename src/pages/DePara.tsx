@@ -54,6 +54,7 @@ interface Formulario {
   padrao: boolean
   /** Kit: '' (automático pela km), 'obrigatorio' ou 'opcional'. */
   kit_tipo: '' | 'obrigatorio' | 'opcional'
+  midia_url: string
   ativo: boolean
 }
 
@@ -68,6 +69,7 @@ const VAZIO: Formulario = {
   km: '',
   padrao: false,
   kit_tipo: '',
+  midia_url: '',
   ativo: true,
 }
 
@@ -147,6 +149,7 @@ export default function DeParaPage() {
       km: d.km ? String(d.km) : '',
       padrao: !!d.padrao,
       kit_tipo: d.kit_tipo || '',
+      midia_url: d.midia_url || '',
       ativo: d.ativo,
     })
 
@@ -169,6 +172,11 @@ export default function DeParaPage() {
       return
     }
 
+    if (form.midia_url.trim() && !/^https:\/\//i.test(form.midia_url.trim())) {
+      toast.error('O link do vídeo ou foto precisa começar com https://')
+      return
+    }
+
     setSalvando(true)
     try {
       const kit = tipo === 'kit'
@@ -186,6 +194,7 @@ export default function DeParaPage() {
         km: kit ? parseInt(form.km, 10) || 0 : 0,
         padrao: tipo === 'tipo_os' && form.padrao,
         kit_tipo: kit ? form.kit_tipo : '',
+        midia_url: kit || tipo === 'servico' ? form.midia_url.trim() : '',
         ativo: form.ativo,
       })
 
@@ -398,6 +407,22 @@ export default function DeParaPage() {
                   />
                 </div>
               </div>
+
+              {(tipo === 'servico' || tipo === 'kit') && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="dp-midia">Vídeo ou foto para o cliente (link)</Label>
+                  <Input
+                    id="dp-midia"
+                    type="url"
+                    value={form.midia_url}
+                    onChange={(e) => setForm({ ...form, midia_url: e.target.value })}
+                    placeholder="Ex.: https://youtu.be/... ou link de uma imagem"
+                  />
+                  <p className="text-xs text-slate-600">
+                    Aparece com um ▶ no orçamento do app (modo cliente), para mostrar o serviço.
+                  </p>
+                </div>
+              )}
 
               {tipo !== 'tipo_os' && (
                 <div className="space-y-1.5">

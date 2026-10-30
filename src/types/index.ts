@@ -10,6 +10,8 @@ export interface Empresa extends RecordModel {
   codigo_dms?: string
   /** Marca (montadora) da loja, ex.: FIAT. Padrão do checklist quando o veículo não traz. */
   marca?: string
+  /** Em quantas vezes sem juros a loja divide (modo cliente do orçamento); 0 = não mostra. */
+  parcelas_sem_juros?: number
   /**
    * ParametroEmpresaOfc_ModeloChecklist, cru como vem do DMS.
    * Na base da Milazzo assume NULL, '007', 'FCA' e 'JEP' — já é por montadora.
@@ -339,6 +341,8 @@ export interface DePara extends RecordModel {
   padrao?: boolean
   /** Kit: 'obrigatorio' (revisão programada) ou 'opcional'; vazio = pela km. */
   kit_tipo?: 'obrigatorio' | 'opcional' | ''
+  /** Serviço e kit: vídeo ou foto mostrado ao cliente no orçamento (modo cliente do app). */
+  midia_url?: string
   ativo: boolean
 }
 
