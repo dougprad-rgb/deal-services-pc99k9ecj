@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/contexts/AuthContext'
 import Index from './pages/Index'
 import Login from './pages/Login'
+import RedefinirSenha from './pages/RedefinirSenha'
 import Recepcao from './pages/Recepcao'
 import Agendamentos from './pages/Agendamentos'
 import Oficina from './pages/Oficina'
@@ -44,6 +45,7 @@ const App = () => (
         <Routes>
           {/* Rota pública de login */}
           <Route path="/login" element={<Login />} />
+          <Route path="/redefinir-senha/:token" element={<RedefinirSenha />} />
 
           {/* Rota pública de aprovação de orçamento (sem autenticação) */}
           <Route path="/o/:id" element={<AprovacaoPublica />} />

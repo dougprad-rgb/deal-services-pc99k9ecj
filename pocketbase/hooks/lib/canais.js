@@ -135,6 +135,22 @@ function enviarEmail(empresaId, msg) {
   }
 }
 
+/**
+ * Cliente de e-mail e remetente da loja, para mensagens do próprio PocketBase (ex.: redefinição
+ * de senha) quando o servidor não tem SMTP. null sem e-mail ativo na loja.
+ */
+function mailerDaEmpresa(empresaId) {
+  const rec = ler(empresaId)
+  if (!rec || !rec.getBool('email_ativo') || !rec.getString('smtp_host')) return null
+  return {
+    mailer: clienteSmtpDaLoja(rec),
+    remetente: {
+      address: rec.getString('remetente_email') || rec.getString('smtp_usuario'),
+      name: rec.getString('remetente_nome') || 'Dealsys Services',
+    },
+  }
+}
+
 /** SMS ao cliente (fone com DDI 55). → { ok, erro, origem }. */
 function enviarSms(empresaId, fone, texto) {
   const rec = ler(empresaId)
@@ -224,6 +240,8 @@ module.exports = {
   ler: ler,
   publico: publico,
   enviarEmail: enviarEmail,
+  mailerDaEmpresa: mailerDaEmpresa,
+  smtpDoServidor: smtpDoServidor,
   enviarSms: enviarSms,
   whatsapp: whatsapp,
   enviarWhatsapp: enviarWhatsapp,
