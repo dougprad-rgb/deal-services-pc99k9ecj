@@ -2950,9 +2950,11 @@ routerAdd(
             '.' +
             (ret.mensagem ? ' ' + ret.mensagem : '')
           : corrigirKm
-            ? 'O Dealernet não aceitou o KM ' +
-              km.toLocaleString('pt-BR') +
-              ' para este veículo. Confira o KM no painel e informe o valor correto (ele não pode ser menor que o último registrado no Dealernet).'
+            ? // Milhar com ponto (o toLocaleString do JSVM não aceita 'pt-BR').
+              'O Dealernet não aceitou o KM ' +
+              String(km).replace(/\B(?=(\d{3})+(?!\d))/g, '.') +
+              ' para este veículo. Confira o KM no painel (não pode ser menor que o último registrado) e o cadastro do veículo no Dealernet. Resposta do Dealernet: ' +
+              (ret.mensagem || '').replace(/^ERRO:\s*/i, '')
             : ret.mensagem || 'Dealernet não devolveu o número da O.S.',
       })
     }

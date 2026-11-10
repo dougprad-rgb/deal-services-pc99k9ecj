@@ -66,13 +66,37 @@ describe('painel das O.S. (consultas)', () => {
 
   it('apoio: mecânicos, motivos de parada; condições de pagamento só para a gestão', async () => {
     const consultor = await os('consultor.a', 'apoio')
-    expect(consultor.dados.produtivos).toEqual([
+    expect(consultor.dados.produtivos).toContainEqual(
       expect.objectContaining({ codigo: 77, nome: 'MECANICO TESTE' }),
-    ])
+    )
     expect(consultor.dados.motivos.map((m: { tipo: string }) => m.tipo)).toEqual(['FIM', 'TMP', 'PAR'])
     expect(consultor.dados.condicoes).toEqual([])
     const admin = await os('admin.a', 'apoio')
     expect(admin.dados.condicoes).toEqual([{ codigo: 5, descricao: 'A VISTA', gera_titulo: false }])
+  })
+
+  it('mecânicos: só os produtivos liberados para agendamento na loja', async () => {
+    const r = await os('consultor.a', 'apoio')
+    expect(r.dados.produtivos.map((p: { codigo: number }) => p.codigo)).toEqual([77])
+    expect(r.dados.produtivos[0]).toMatchObject({ identificador: 'mecanico' })
+    expect(r.dados.aviso).toBe('')
+    const ocupacao = (await falso.chamadas()).find(
+      (c) => c.operacao === 'AGENDAMENTOOCUPACAOPRODUTIVO',
+    )
+    // Cache de 10 min: só confere o CNPJ quando a consulta foi feita neste teste.
+    if (ocupacao) expect(ocupacao.corpo).toContain('<deal:EmpresaDocumento>')
+  })
+
+  it('sem a lista da loja no Dealernet, mostra todos com aviso', async () => {
+    await falso.resposta(
+      'AGENDAMENTOOCUPACAOPRODUTIVO',
+      '<?xml version="1.0" encoding="utf-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_FastServiceApi.AGENDAMENTOOCUPACAOPRODUTIVOResponse xmlns="DealerNet"><Sdt_fsagendamentoocupacaooutlista/>' +
+        '</WS_FastServiceApi.AGENDAMENTOOCUPACAOPRODUTIVOResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const r = await os('admin.a', 'apoio', { forcar: true })
+    expect(r.dados.produtivos.map((p: { codigo: number }) => p.codigo).sort()).toEqual([77, 88])
+    expect(r.dados.aviso).toContain('todas as lojas')
   })
 
   it('usuário de outra loja não vê as O.S.', async () => {
@@ -81,7 +105,7 @@ describe('painel das O.S. (consultas)', () => {
 })
 
 describe('apontamento do mecânico', () => {
-  it('inicia no Dealsys e, ao finalizar, o período completo vai ao Dealernet', async () => {
+  it('o início abre a marcação no Dealernet e, ao finalizar, vai o período completo', async () => {
     const servico = {
       os_chave: 557076,
       os_numero: 105338,
@@ -94,7 +118,11 @@ describe('apontamento do mecânico', () => {
     const ini = await os('tecnico.a', 'iniciar', servico)
     expect(ini.dados.success).toBe(true)
     const aberto = ini.dados.apontamentos.find((a: { situacao: string }) => a.situacao === 'em_andamento')
-    expect(await operacoes()).not.toContain('OFICINAMARCACAO')
+    const inicio = (await falso.chamadas()).filter((c) => c.operacao === 'OFICINAMARCACAO')
+    expect(inicio).toHaveLength(1)
+    expect(inicio[0].corpo).toContain('<deal:OficinaMarcacao_DataInicial>')
+    expect(inicio[0].corpo).not.toContain('OficinaMarcacao_DataFinal')
+    expect(inicio[0].corpo).toContain('<deal:OficinaMarcacao_MotParadaCod>0</deal:OficinaMarcacao_MotParadaCod>')
 
     // O mesmo mecânico não pega dois serviços ao mesmo tempo.
     const outro = await os('tecnico.a', 'iniciar', { ...servico, servico_chave: 999 })
@@ -108,7 +136,8 @@ describe('apontamento do mecânico', () => {
     })
     expect(fim.dados.success).toBe(true)
     expect(fim.dados.apontamentos[0]).toMatchObject({ situacao: 'enviado', motivo_tipo: 'FIM' })
-    const marcacao = (await falso.chamadas()).find((c) => c.operacao === 'OFICINAMARCACAO')
+    const marcacao = (await falso.chamadas()).filter((c) => c.operacao === 'OFICINAMARCACAO').at(-1)
+    expect(marcacao?.corpo).toContain('<deal:OficinaMarcacao_DataFinal>')
     expect(marcacao?.corpo).toContain('<deal:OficinaServico_Codigo>2425325</deal:OficinaServico_Codigo>')
     expect(marcacao?.corpo).toContain('<deal:Usuario_Codigo>77</deal:Usuario_Codigo>')
     expect(marcacao?.corpo).toContain('<deal:OficinaMarcacao_MotParadaCod>2</deal:OficinaMarcacao_MotParadaCod>')
@@ -126,6 +155,58 @@ describe('apontamento do mecânico', () => {
     expect(r.status).toBe(400)
     // Fecha o apontamento para não atrapalhar os outros testes.
     await os('tecnico.a', 'parar', { apontamento_id: aberto.id, motivo_codigo: 1, motivo_tipo: 'TMP' })
+  })
+
+  it('mecânico recusado pelo Dealernet não começa, e o motivo volta na hora', async () => {
+    await falso.resposta(
+      'OFICINAMARCACAO',
+      '<?xml version="1.0" encoding="utf-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_Oficina.OFICINAMARCACAOResponse xmlns="DealerNet"><Sdt_oficina_retorno><Status>0</Status>' +
+        '<Mensagem>Identificador do Produtivo FULANO não Encontrado.</Mensagem><Chave>0</Chave></Sdt_oficina_retorno>' +
+        '</WS_Oficina.OFICINAMARCACAOResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const r = await os('tecnico.a', 'iniciar', {
+      os_chave: 557076,
+      servico_chave: 2425325,
+      produtivo_codigo: 79,
+      produtivo_nome: 'FULANO',
+    })
+    expect(r.dados.success).toBe(false)
+    expect(r.dados.mensagem).toContain('FULANO')
+    expect(r.dados.mensagem).toContain('não Encontrado')
+    expect(
+      r.dados.apontamentos.filter((a: { produtivo_codigo: number }) => a.produtivo_codigo === 79),
+    ).toEqual([])
+  })
+
+  it('apontamento com erro pode ser descartado; os outros não', async () => {
+    const ini = await os('tecnico.a', 'iniciar', {
+      os_chave: 557076,
+      servico_chave: 2425325,
+      produtivo_codigo: 80,
+    })
+    const aberto = ini.dados.apontamentos.find(
+      (a: { produtivo_codigo: number }) => a.produtivo_codigo === 80,
+    )
+    expect((await os('tecnico.a', 'descartar', { apontamento_id: aberto.id })).dados.success).toBe(
+      false,
+    )
+    await falso.resposta(
+      'OFICINAMARCACAO',
+      '<?xml version="1.0" encoding="utf-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_Oficina.OFICINAMARCACAOResponse xmlns="DealerNet"><Sdt_oficina_retorno><Status>0</Status>' +
+        '<Mensagem>Recusado</Mensagem><Chave>0</Chave></Sdt_oficina_retorno>' +
+        '</WS_Oficina.OFICINAMARCACAOResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const parou = await os('tecnico.a', 'parar', {
+      apontamento_id: aberto.id,
+      motivo_codigo: 2,
+      motivo_tipo: 'FIM',
+    })
+    expect(parou.dados.success).toBe(false)
+    const d = await os('tecnico.a', 'descartar', { apontamento_id: aberto.id })
+    expect(d.dados.success).toBe(true)
+    expect(d.dados.apontamentos.some((a: { id: string }) => a.id === aberto.id)).toBe(false)
   })
 })
 
@@ -154,6 +235,30 @@ describe('encerramento e nota (gestão)', () => {
       pendencias: ['Recebimento no caixa pendente.'],
     })
     expect(r.dados.notas[0]).toMatchObject({ numero: '9001' })
+    // O cliente da O.S. recebe as notas de serviço e de peças (sem ele o Dealernet recusa).
+    const nf = (await falso.chamadas()).find((c) => c.operacao === 'NFOFICINA')
+    expect(nf?.corpo).toContain('<deal:OS_PessoaCodSrv>11618</deal:OS_PessoaCodSrv>')
+    expect(nf?.corpo).toContain('<deal:OS_PessoaCodPrd>11618</deal:OS_PessoaCodPrd>')
+  })
+
+  it('recusa da nota explica o que conferir e traz o texto para o suporte', async () => {
+    await falso.resposta(
+      'NFOFICINA',
+      '<?xml version="1.0" encoding="utf-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_Oficina.NFOFICINAResponse xmlns="DealerNet"><Sdt_nfoficina><OutPut><Erro>true</Erro>' +
+        '<MSG_Retorno>Problemas na Natureza de Operação (0)</MSG_Retorno></OutPut></Sdt_nfoficina>' +
+        '<Sdt_oficina_retorno><Status>0</Status><Mensagem>Problemas na Natureza de Operação (0)</Mensagem>' +
+        '<Chave>0</Chave></Sdt_oficina_retorno></WS_Oficina.NFOFICINAResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const r = await os('admin.a', 'emitir_nota', dados)
+    expect(r.dados.success).toBe(false)
+    expect(r.dados.mensagem).toContain('natureza de operação do Tipo de O.S.')
+    expect(r.dados.mensagem).toContain('(Dealernet: Problemas na Natureza de Operação (0))')
+    expect(r.dados.suporte).toContain('Loja: Loja A (empresa 3 no Dealernet)')
+    expect(r.dados.suporte).toContain('O.S.: 105338 (chave 557076)')
+    expect(r.dados.suporte).toContain('Cliente: 11618')
+    expect(r.dados.suporte).toContain('Operação do webservice: NFOFICINA')
+    expect(r.dados.suporte).toContain('Mensagem do Dealernet: Problemas na Natureza de Operação (0)')
   })
 
   it('faltando o Tipo de O.S. ou a condição, nada é enviado', async () => {
@@ -218,6 +323,7 @@ describe('faturar, cancelar e reabrir pelo aws_faturamento (gestão)', () => {
     expect(fat?.corpo).toContain(
       '<deal:OSTipoOS_CondicaoPagamentoCod>5</deal:OSTipoOS_CondicaoPagamentoCod>',
     )
+    expect(fat?.corpo).toContain('<deal:OS_PessoaCod>11618</deal:OS_PessoaCod>')
   })
 
   it('ligado: cancela e reabre a O.S. no Tipo de O.S.', async () => {

@@ -75,7 +75,8 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     veiculoModelo = v.getString('marca') + ' ' + v.getString('modelo')
     veiculoAno = '' + (v.getInt('ano') || '-')
     veiculoCor = v.getString('cor') || '-'
-    veiculoKm = (v.getInt('quilometragem') || 0).toLocaleString('pt-BR') + ' km'
+    // Milhar com ponto (o toLocaleString do JSVM não aceita 'pt-BR').
+    veiculoKm = String(v.getInt('quilometragem') || 0).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km'
   } catch (_) {}
 
   let empresaNome = 'Oficina Demo Motors'

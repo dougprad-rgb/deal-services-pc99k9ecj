@@ -111,6 +111,8 @@ export interface CondicaoPagamento {
 interface Resposta {
   success: boolean
   mensagem?: string
+  /** Recusa do Dealernet: texto pronto para o suporte da concessionária. */
+  suporte?: string
 }
 
 async function chamar<T extends Resposta>(
@@ -177,6 +179,12 @@ export const dealernetOsService = {
   },
   reenviar(empresaId: string, apontamentoId: string) {
     return chamar<Resposta & { apontamentos: Apontamento[] }>('reenviar', empresaId, {
+      apontamento_id: apontamentoId,
+    })
+  },
+  /** Tira um apontamento com erro (ex.: mecânico que o Dealernet não aceita nesta loja). */
+  descartar(empresaId: string, apontamentoId: string) {
+    return chamar<Resposta & { apontamentos: Apontamento[] }>('descartar', empresaId, {
       apontamento_id: apontamentoId,
     })
   },

@@ -3,7 +3,17 @@
  * (iniciar, pausar e finalizar) e, para a gestão, encerramento e nota fiscal.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Loader2, Pause, Play, RotateCcw, Square } from 'lucide-react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Sheet,
@@ -67,7 +77,13 @@ interface Props {
   onFechar: (mudou: boolean) => void
 }
 
-type AcaoGestao = 'encerrar' | 'nota' | 'faturar' | 'cancelar' | 'reabrir'
+/** Serviço já fechado no Dealernet (andamento "Encerrado", "Cancelado"…): não há o que apontar. */
+const servicoEncerrado = (andamento: string) =>
+  /^(encerrad|cancelad|conclu|finalizad)/i.test(andamento.trim())
+
+// A nota fiscal não é emitida pelo Dealsys: com o tipo encerrado ela fica pendente no Dealernet
+// e quem fatura emite lá (a emissão automática ao encerrar fica para depois).
+type AcaoGestao = 'encerrar' | 'faturar' | 'cancelar' | 'reabrir'
 
 /** Textos da confirmação e do retorno de cada ação de gestão. */
 const GESTAO: Record<AcaoGestao, { titulo: string; aviso: string; botao: string; feito: string }> =
@@ -75,16 +91,9 @@ const GESTAO: Record<AcaoGestao, { titulo: string; aviso: string; botao: string;
     encerrar: {
       titulo: 'Encerrar a O.S. no Dealernet?',
       aviso:
-        'A O.S. é encerrada no Dealernet no Tipo de O.S. e na condição de pagamento escolhidos.',
+        'A O.S. é encerrada no Dealernet no Tipo de O.S. e na condição de pagamento escolhidos. A nota fiscal fica solicitada e é emitida no Dealernet.',
       botao: 'Encerrar',
       feito: 'O.S. encerrada.',
-    },
-    nota: {
-      titulo: 'Emitir a nota fiscal?',
-      aviso:
-        'A nota é gerada no Dealernet com o Tipo de O.S. e a condição de pagamento escolhidos. É um documento fiscal: confira os serviços e os valores antes.',
-      botao: 'Emitir nota',
-      feito: 'Nota emitida.',
     },
     faturar: {
       titulo: 'Faturar a O.S. no Dealernet?',
@@ -130,6 +139,8 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
     mensagem: string
     valores?: { total: number; impostos: number; cliente: number; seguradora: number } | null
     pendencias?: string[]
+    /** Texto pronto para o suporte da concessionária (recusa do Dealernet). */
+    suporte?: string
   } | null>(null)
 
   const aberta = !!osDaLista
@@ -247,30 +258,30 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
     }
   }
 
+  const descartar = async (a: Apontamento) => {
+    const texto = `Descartar o apontamento de ${a.produtivo_nome}? O período não foi gravado no Dealernet e sai da lista.`
+    if (!window.confirm(texto)) return
+    setOcupado(`descartar-${a.id}`)
+    try {
+      apos(await dealernetOsService.descartar(empresaId, a.id), 'Apontamento descartado.')
+    } finally {
+      setOcupado('')
+    }
+  }
+
   const executarGestao = async () => {
     if (!os || !confirmar) return
     const acao = confirmar
     setConfirmar(null)
     setOcupado(acao)
     try {
-      if (acao !== 'nota') {
-        const r = await dealernetOsService[acao](empresaId, os, Number(tipoOs), Number(condicao))
-        setResultado({
-          ok: r.success,
-          mensagem: r.mensagem || (r.success ? GESTAO[acao].feito : 'O Dealernet recusou.'),
-        })
-        if ('notas' in r && r.notas?.length) setNotas(r.notas)
-        if (r.success) setMudou(true)
-        return
-      }
-      const r = await dealernetOsService.emitirNota(empresaId, os, Number(tipoOs), Number(condicao))
+      const r = await dealernetOsService[acao](empresaId, os, Number(tipoOs), Number(condicao))
       setResultado({
         ok: r.success,
-        mensagem: r.mensagem || (r.success ? 'Nota emitida.' : 'O Dealernet recusou.'),
-        valores: r.valores,
-        pendencias: r.pendencias,
+        mensagem: r.mensagem || (r.success ? GESTAO[acao].feito : 'O Dealernet recusou.'),
+        suporte: r.suporte,
       })
-      if (r.notas?.length) setNotas(r.notas)
+      if ('notas' in r && r.notas?.length) setNotas(r.notas)
       if (r.success) setMudou(true)
     } finally {
       setOcupado('')
@@ -357,6 +368,7 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                 const emExecucao = doServico.find((a) => a.situacao === 'em_andamento')
                 const comErro = doServico.filter((a) => a.situacao === 'erro')
                 const autorizado = /^autorizad/i.test(sv.autorizacao)
+                const encerrado = servicoEncerrado(sv.andamento)
                 return (
                   <div key={sv.chave} className="rounded-xl border border-slate-200 p-3 space-y-2">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -422,6 +434,10 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                           </Button>
                         </div>
                       </div>
+                    ) : encerrado ? (
+                      <p className="text-xs text-slate-600">
+                        Serviço {sv.andamento.toLowerCase()} no Dealernet.
+                      </p>
                     ) : (
                       <Button
                         size="sm"
@@ -454,6 +470,15 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                           className="gap-1 h-7"
                         >
                           <RotateCcw className="w-3.5 h-3.5" /> Reenviar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void descartar(a)}
+                          disabled={ocupado === `descartar-${a.id}`}
+                          className="gap-1 h-7 text-slate-700"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Descartar
                         </Button>
                       </div>
                     ))}
@@ -491,7 +516,19 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
             {/* Gestão: encerramento e nota */}
             {gestao && (
               <section className="rounded-xl border border-slate-300 p-3 space-y-3">
-                <p className="text-sm font-bold text-slate-900">Encerramento e nota fiscal</p>
+                <p className="text-sm font-bold text-slate-900">Encerramento</p>
+                {os.tipos.some((t) => t.encerrada_em) && notas.length === 0 && (
+                  <p className="text-xs text-amber-800">
+                    Nota fiscal solicitada: o Tipo de O.S. está encerrado e a nota é emitida no
+                    Dealernet. Ela aparece em “Notas fiscais” assim que for gerada.
+                  </p>
+                )}
+                {os.servicos.length > 0 &&
+                  os.servicos.every((sv) => servicoEncerrado(sv.andamento)) && (
+                    <p className="text-xs text-emerald-800">
+                      Todos os serviços estão encerrados no Dealernet: pode encerrar o Tipo de O.S.
+                    </p>
+                  )}
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="tipo-encerrar" className="text-xs text-slate-700">
@@ -537,13 +574,6 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                   >
                     {ocupado === 'encerrar' && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
                     Encerrar O.S.
-                  </Button>
-                  <Button
-                    onClick={() => setConfirmar('nota')}
-                    disabled={!tipoOs || !condicao || !!ocupado}
-                  >
-                    {ocupado === 'nota' && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
-                    Emitir nota fiscal
                   </Button>
                 </div>
                 {faturamentoWs && (
@@ -606,6 +636,29 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                     {(resultado.pendencias || []).map((p) => (
                       <p key={p}>• {p}</p>
                     ))}
+                    {resultado.suporte && (
+                      <div className="mt-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold">Detalhes para o suporte</p>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 bg-white"
+                            onClick={() => {
+                              void navigator.clipboard
+                                .writeText(resultado.suporte || '')
+                                .then(() => toast.success('Copiado: cole na mensagem ao suporte.'))
+                                .catch(() => toast.error('Não foi possível copiar.'))
+                            }}
+                          >
+                            <Copy className="w-3.5 h-3.5" /> Copiar
+                          </Button>
+                        </div>
+                        <pre className="whitespace-pre-wrap rounded-md bg-white p-2 text-xs text-slate-800 border border-red-200">
+                          {resultado.suporte}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
