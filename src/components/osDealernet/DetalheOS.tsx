@@ -67,6 +67,48 @@ interface Props {
   onFechar: (mudou: boolean) => void
 }
 
+type AcaoGestao = 'encerrar' | 'nota' | 'faturar' | 'cancelar' | 'reabrir'
+
+/** Textos da confirmação e do retorno de cada ação de gestão. */
+const GESTAO: Record<AcaoGestao, { titulo: string; aviso: string; botao: string; feito: string }> =
+  {
+    encerrar: {
+      titulo: 'Encerrar a O.S. no Dealernet?',
+      aviso:
+        'A O.S. é encerrada no Dealernet no Tipo de O.S. e na condição de pagamento escolhidos.',
+      botao: 'Encerrar',
+      feito: 'O.S. encerrada.',
+    },
+    nota: {
+      titulo: 'Emitir a nota fiscal?',
+      aviso:
+        'A nota é gerada no Dealernet com o Tipo de O.S. e a condição de pagamento escolhidos. É um documento fiscal: confira os serviços e os valores antes.',
+      botao: 'Emitir nota',
+      feito: 'Nota emitida.',
+    },
+    faturar: {
+      titulo: 'Faturar a O.S. no Dealernet?',
+      aviso:
+        'O faturamento é feito pelo webservice de faturamento do Dealernet, com o Tipo de O.S. e a condição de pagamento escolhidos. Gera documento fiscal e títulos: confira os serviços e os valores antes.',
+      botao: 'Faturar',
+      feito: 'O.S. faturada.',
+    },
+    cancelar: {
+      titulo: 'Cancelar a O.S. no Dealernet?',
+      aviso:
+        'A O.S. é cancelada no Dealernet no Tipo de O.S. escolhido. Os serviços deixam de ser executados e cobrados.',
+      botao: 'Cancelar O.S.',
+      feito: 'O.S. cancelada.',
+    },
+    reabrir: {
+      titulo: 'Reabrir a O.S. no Dealernet?',
+      aviso:
+        'A O.S. volta a ficar aberta no Dealernet no Tipo de O.S. escolhido, para alterar serviços ou peças.',
+      botao: 'Reabrir',
+      feito: 'O.S. reaberta.',
+    },
+  }
+
 export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props) {
   const [os, setOs] = useState<OSDealernet | null>(null)
   const [notas, setNotas] = useState<NotaDaOS[]>([])
@@ -81,7 +123,8 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
   const [produtivo, setProdutivo] = useState<Produtivo | null>(null)
   const [tipoOs, setTipoOs] = useState('')
   const [condicao, setCondicao] = useState('')
-  const [confirmar, setConfirmar] = useState<'encerrar' | 'nota' | null>(null)
+  const [faturamentoWs, setFaturamentoWs] = useState(false)
+  const [confirmar, setConfirmar] = useState<AcaoGestao | null>(null)
   const [resultado, setResultado] = useState<{
     ok: boolean
     mensagem: string
@@ -118,6 +161,7 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
           setProdutivos(a.produtivos)
           setMotivos(a.motivos)
           setCondicoes(a.condicoes)
+          setFaturamentoWs(!!a.faturamento_ws)
           try {
             const salvo = Number(localStorage.getItem(CHAVE_PRODUTIVO) || 0)
             setProdutivo(a.produtivos.find((p) => p.codigo === salvo) || null)
@@ -209,12 +253,13 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
     setConfirmar(null)
     setOcupado(acao)
     try {
-      if (acao === 'encerrar') {
-        const r = await dealernetOsService.encerrar(empresaId, os, Number(tipoOs), Number(condicao))
+      if (acao !== 'nota') {
+        const r = await dealernetOsService[acao](empresaId, os, Number(tipoOs), Number(condicao))
         setResultado({
           ok: r.success,
-          mensagem: r.mensagem || (r.success ? 'O.S. encerrada.' : 'O Dealernet recusou.'),
+          mensagem: r.mensagem || (r.success ? GESTAO[acao].feito : 'O Dealernet recusou.'),
         })
+        if ('notas' in r && r.notas?.length) setNotas(r.notas)
         if (r.success) setMudou(true)
         return
       }
@@ -501,6 +546,41 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                     Emitir nota fiscal
                   </Button>
                 </div>
+                {faturamentoWs && (
+                  <div className="space-y-2 border-t border-slate-200 pt-3">
+                    <p className="text-xs text-slate-700">
+                      Pelo webservice de faturamento do Dealernet (aws_faturamento):
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        onClick={() => setConfirmar('faturar')}
+                        disabled={!tipoOs || !condicao || !!ocupado}
+                      >
+                        {ocupado === 'faturar' && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+                        Faturar O.S.
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => setConfirmar('reabrir')}
+                        disabled={!tipoOs || !condicao || !!ocupado}
+                      >
+                        {ocupado === 'reabrir' && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+                        Reabrir O.S.
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
+                        onClick={() => setConfirmar('cancelar')}
+                        disabled={!tipoOs || !condicao || !!ocupado}
+                      >
+                        {ocupado === 'cancelar' && (
+                          <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                        )}
+                        Cancelar O.S.
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {resultado && (
                   <div
                     role="status"
@@ -536,19 +616,18 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
         <AlertDialog open={!!confirmar} onOpenChange={(v) => !v && setConfirmar(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {confirmar === 'nota' ? 'Emitir a nota fiscal?' : 'Encerrar a O.S. no Dealernet?'}
-              </AlertDialogTitle>
+              <AlertDialogTitle>{confirmar && GESTAO[confirmar].titulo}</AlertDialogTitle>
               <AlertDialogDescription>
-                {confirmar === 'nota'
-                  ? 'A nota é gerada no Dealernet com o Tipo de O.S. e a condição de pagamento escolhidos. É um documento fiscal: confira os serviços e os valores antes.'
-                  : 'A O.S. é encerrada no Dealernet no Tipo de O.S. e na condição de pagamento escolhidos.'}
+                {confirmar && GESTAO[confirmar].aviso}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Voltar</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void executarGestao()}>
-                {confirmar === 'nota' ? 'Emitir nota' : 'Encerrar'}
+              <AlertDialogAction
+                onClick={() => void executarGestao()}
+                className={confirmar === 'cancelar' ? 'bg-red-600 hover:bg-red-700' : undefined}
+              >
+                {confirmar && GESTAO[confirmar].botao}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

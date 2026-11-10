@@ -9,8 +9,13 @@
  *   reenviar     tenta de novo um apontamento que deu erro
  *   encerrar     encerra a O.S. num Tipo de O.S. (OFICINAENCERRA) — gestão
  *   emitir_nota  nota fiscal da O.S. (NFOFICINA) — gestão
+ *   faturar      faturamento da O.S. pelo aws_faturamento (OSFATURAR) — gestão
+ *   cancelar     cancela a O.S. num Tipo de O.S. (OSCANCELA) — gestão
+ *   reabrir      reabre a O.S. num Tipo de O.S. (OSREABRIR) — gestão
  *
- * Consultas e apontamento: todos os perfis; encerrar e emitir nota: administrador e gerente.
+ * Consultas e apontamento: todos os perfis; encerrar, nota, faturar, cancelar e reabrir:
+ * administrador e gerente. As três do aws_faturamento só respondem com o webservice ligado na
+ * Integração Dealernet (eventos_habilitados.ws_faturamento).
  * Toda gravação no Dealernet fica em integracoes_logs (entidade "os").
  */
 routerAdd(
@@ -27,7 +32,13 @@ routerAdd(
     if (!acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
     }
-    const PERMISSAO = { encerrar: 'vendas', emitir_nota: 'vendas' }
+    const PERMISSAO = {
+      encerrar: 'vendas',
+      emitir_nota: 'vendas',
+      faturar: 'vendas',
+      cancelar: 'vendas',
+      reabrir: 'vendas',
+    }
     const permissao = PERMISSAO[acao] || 'operacao'
     if (!acesso.pode(e.auth, empresaId, permissao)) return acesso.semPermissao(e, permissao)
 
@@ -149,6 +160,7 @@ routerAdd(
         produtivos: p.lista,
         motivos: m.lista,
         condicoes: c.lista,
+        faturamento_ws: pode && cfg.wsFaturamento,
         aviso: p.erro || m.erro || '',
       })
     }
@@ -268,7 +280,22 @@ routerAdd(
     }
 
     // ------------------------------------------------------------------ encerramento e nota
-    if (acao === 'encerrar' || acao === 'emitir_nota') {
+    const GESTAO = {
+      encerrar: { operacao: 'OFICINAENCERRA', ok: 'O.S. encerrada.', fazer: fs.encerrar },
+      emitir_nota: { operacao: 'NFOFICINA', ok: 'Nota emitida.', fazer: fs.emitirNota },
+      faturar: { operacao: 'OSFATURAR', ok: 'O.S. faturada.', fazer: fs.faturar, ws: true },
+      cancelar: { operacao: 'OSCANCELA', ok: 'O.S. cancelada.', fazer: fs.cancelar, ws: true },
+      reabrir: { operacao: 'OSREABRIR', ok: 'O.S. reaberta.', fazer: fs.reabrir, ws: true },
+    }
+    const gestao = GESTAO[acao]
+    if (gestao) {
+      if (gestao.ws && !cfg.wsFaturamento) {
+        return e.json(403, {
+          success: false,
+          mensagem:
+            'O webservice de faturamento (aws_faturamento) está desligado: ligue-o na Integração Dealernet depois de testar no HML.',
+        })
+      }
       const osChave = inteiro(body.os_chave)
       const tipo = inteiro(body.tipo_os)
       const condicao = inteiro(body.condicao_pagamento)
@@ -279,25 +306,20 @@ routerAdd(
         })
       }
       const enviado = {
-        operacao: acao === 'encerrar' ? 'OFICINAENCERRA' : 'NFOFICINA',
+        operacao: gestao.operacao,
         os: osChave,
         tipo_os: tipo,
         condicao_pagamento: condicao,
       }
-      const r =
-        acao === 'encerrar'
-          ? fs.encerrar(cfg, osChave, tipo, condicao)
-          : fs.emitirNota(cfg, osChave, tipo, condicao)
+      const r = gestao.fazer(cfg, osChave, tipo, condicao)
       log(r.ok, inteiro(body.os_numero) || osChave, r.ok ? r.mensagem || 'OK' : r.erro, enviado, r)
       const resposta = {
         success: r.ok,
-        mensagem: r.ok
-          ? r.mensagem || (acao === 'encerrar' ? 'O.S. encerrada.' : 'Nota emitida.')
-          : r.erro,
+        mensagem: r.ok ? r.mensagem || gestao.ok : r.erro,
         valores: r.valores || null,
         pendencias: r.pendencias || [],
       }
-      if (acao === 'emitir_nota') {
+      if (acao === 'emitir_nota' || acao === 'faturar') {
         resposta.notas = fs.notasDaOS(Object.assign({}, cfg, { forcar: true }), loja.documento, {
           chave: osChave,
           numero: inteiro(body.os_numero),

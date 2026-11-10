@@ -48,7 +48,7 @@ export const dealernet = (token: string, acao: string, dados: Record<string, unk
 /** Controle do Dealernet simulado. */
 export const falso = {
   reiniciar: () => fetch(inject('falsoUrl') + '/__falso/reiniciar', { method: 'POST' }),
-  chamadas: async (): Promise<{ operacao: string; corpo: string }[]> =>
+  chamadas: async (): Promise<{ operacao: string; corpo: string; caminho: string }[]> =>
     (await fetch(inject('falsoUrl') + '/__falso/chamadas')).json(),
   resposta: (operacao: string, xml: string) =>
     fetch(inject('falsoUrl') + '/__falso/resposta', {

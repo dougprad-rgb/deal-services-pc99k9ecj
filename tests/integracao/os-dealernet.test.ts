@@ -3,10 +3,19 @@
  * encerramento com nota. Tudo contra o Dealernet simulado: consultas não gravam nada, e
  * encerrar/emitir nota é só da gestão.
  */
-import { beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
 import { chamar, entrar, falso } from '../apoio/cliente'
 
-const GRAVACOES = ['OFICINAMARCACAO', 'OFICINAENCERRA', 'NFOFICINA', 'ORDEMSERVICO', 'ORCAMENTO']
+const GRAVACOES = [
+  'OFICINAMARCACAO',
+  'OFICINAENCERRA',
+  'NFOFICINA',
+  'ORDEMSERVICO',
+  'ORCAMENTO',
+  'OSFATURAR',
+  'OSCANCELA',
+  'OSREABRIR',
+]
 
 let lojaA = ''
 const tokens: Record<string, string> = {}
@@ -151,5 +160,96 @@ describe('encerramento e nota (gestão)', () => {
     const r = await os('admin.a', 'emitir_nota', { os_chave: 557076 })
     expect(r.status).toBe(400)
     expect(await operacoes()).not.toContain('NFOFICINA')
+  })
+})
+
+describe('faturar, cancelar e reabrir pelo aws_faturamento (gestão)', () => {
+  const dados = { os_chave: 557076, os_numero: 105338, tipo_os: 70, condicao_pagamento: 5 }
+
+  /** Liga ou desliga o webservice na configuração da loja A (como na tela de Integração). */
+  const webservice = async (ligado: boolean) => {
+    const superToken = inject('superToken')
+    const cfg = await chamar(
+      `/api/collections/integracoes_config/records?filter=${encodeURIComponent(`empresa_id='${lojaA}'`)}`,
+      { token: superToken },
+    )
+    const registro = cfg.dados.items[0]
+    await chamar(`/api/collections/integracoes_config/records/${registro.id}`, {
+      token: superToken,
+      metodo: 'PATCH',
+      corpo: {
+        eventos_habilitados: { ...(registro.eventos_habilitados || {}), ws_faturamento: ligado },
+      },
+    })
+  }
+  afterAll(() => webservice(false))
+
+  it('desligado (padrão): recusa sem ir ao Dealernet e o apoio não mostra os botões', async () => {
+    await webservice(false)
+    for (const acao of ['faturar', 'cancelar', 'reabrir']) {
+      const r = await os('admin.a', acao, dados)
+      expect(r.status).toBe(403)
+      expect(r.dados.mensagem).toContain('aws_faturamento')
+    }
+    expect((await os('admin.a', 'apoio')).dados.faturamento_ws).toBe(false)
+    expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+
+  it('ligado: consultor e técnico continuam sem permissão', async () => {
+    await webservice(true)
+    expect((await os('consultor.a', 'faturar', dados)).status).toBe(403)
+    expect((await os('tecnico.a', 'cancelar', dados)).status).toBe(403)
+    expect((await os('consultor.a', 'apoio')).dados.faturamento_ws).toBe(false)
+    expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
+  })
+
+  it('ligado: fatura pelo OSFATURAR do aws_faturamento com O.S., Tipo de O.S. e condição', async () => {
+    await webservice(true)
+    expect((await os('admin.a', 'apoio')).dados.faturamento_ws).toBe(true)
+    const r = await os('admin.a', 'faturar', dados)
+    expect(r.dados).toMatchObject({ success: true, mensagem: 'O.S. faturada' })
+    expect(r.dados.notas[0]).toMatchObject({ numero: '9001' })
+    const fat = (await falso.chamadas()).find((c) => c.operacao === 'OSFATURAR')
+    expect(fat?.caminho).toContain('/aws_faturamento.aspx')
+    expect(fat?.corpo).toContain('<deal:WS_Faturamento.OSFATURAR>')
+    expect(fat?.corpo).toContain('<deal:Usuario>teste</deal:Usuario>')
+    expect(fat?.corpo).toContain('<deal:OS_Codigo>557076</deal:OS_Codigo>')
+    expect(fat?.corpo).toContain('<deal:OSTipoOS_TipoOSCod>70</deal:OSTipoOS_TipoOSCod>')
+    expect(fat?.corpo).toContain(
+      '<deal:OSTipoOS_CondicaoPagamentoCod>5</deal:OSTipoOS_CondicaoPagamentoCod>',
+    )
+  })
+
+  it('ligado: cancela e reabre a O.S. no Tipo de O.S.', async () => {
+    await webservice(true)
+    expect((await os('admin.a', 'cancelar', dados)).dados).toMatchObject({
+      success: true,
+      mensagem: 'O.S. cancelada',
+    })
+    expect((await os('admin.a', 'reabrir', dados)).dados).toMatchObject({
+      success: true,
+      mensagem: 'O.S. reaberta',
+    })
+    const chamadas = await falso.chamadas()
+    for (const op of ['OSCANCELA', 'OSREABRIR']) {
+      const c = chamadas.find((x) => x.operacao === op)
+      expect(c?.caminho).toContain('/aws_faturamento.aspx')
+      expect(c?.corpo).toContain('<deal:Chave>557076</deal:Chave>')
+      expect(c?.corpo).toContain('<deal:Tipoos_codigo>70</deal:Tipoos_codigo>')
+    }
+  })
+
+  it('recusa do Dealernet chega como erro, com a mensagem dele', async () => {
+    await webservice(true)
+    await falso.resposta(
+      'OSCANCELA',
+      '<?xml version="1.0" encoding="utf-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
+        '<WS_Faturamento.OSCANCELAResponse xmlns="DealerNet"><Sdt_oficina_retorno><Status>0</Status>' +
+        '<Mensagem>O.S. possui nota fiscal emitida</Mensagem><Chave>0</Chave></Sdt_oficina_retorno>' +
+        '</WS_Faturamento.OSCANCELAResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>',
+    )
+    const r = await os('admin.a', 'cancelar', dados)
+    expect(r.dados).toMatchObject({ success: false })
+    expect(r.dados.mensagem).toContain('nota fiscal emitida')
   })
 })

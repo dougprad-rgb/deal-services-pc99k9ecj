@@ -174,12 +174,19 @@ function carregarConfig(empresaId) {
     )
   }
 
+  let eventos = {}
+  try {
+    eventos = JSON.parse(config.getString('eventos_habilitados') || '{}') || {}
+  } catch (_) {}
+
   return {
     url: url,
     usuario: usuario,
     senha: senha,
     empresaWf: empresaWf,
     tipoOsPadrao: config.getInt('tipo_os_padrao') || 0,
+    // aws_faturamento (faturar, cancelar e reabrir a O.S.): desligado até ser testado no HML.
+    wsFaturamento: !!eventos.ws_faturamento,
   }
 }
 
@@ -252,8 +259,9 @@ function cacheGravar(chave, raw, segundos) {
  * ok: false quando não há resposta guardada).
  */
 /**
- * Webservices do Workflow usados: aws_oficina (padrão) e aws_fastserviceapi (consultas do
- * FastService, ex.: tipos de O.S. por loja). Mesmo endereço base, usuário e senha.
+ * Webservices do Workflow usados: aws_oficina (padrão), aws_fastserviceapi (consultas do
+ * FastService, ex.: tipos de O.S. por loja) e aws_faturamento (faturar, cancelar e reabrir a
+ * O.S.). Mesmo endereço base, usuário e senha.
  */
 const SERVICOS = {
   oficina: { classe: 'WS_Oficina', acao: 'AWS_OFICINA', arquivo: '' },
@@ -261,6 +269,11 @@ const SERVICOS = {
     classe: 'WS_FastServiceApi',
     acao: 'AWS_FASTSERVICEAPI',
     arquivo: 'aws_fastserviceapi.aspx',
+  },
+  faturamento: {
+    classe: 'WS_Faturamento',
+    acao: 'AWS_FATURAMENTO',
+    arquivo: 'aws_faturamento.aspx',
   },
 }
 

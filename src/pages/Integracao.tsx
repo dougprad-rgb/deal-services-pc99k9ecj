@@ -134,6 +134,7 @@ export default function Integracao() {
           catalogo_kit_sync: cfg.eventos_habilitados?.catalogo_kit_sync ?? true,
           catalogo_peca_sync: cfg.eventos_habilitados?.catalogo_peca_sync ?? true,
           catalogo_servico_sync: cfg.eventos_habilitados?.catalogo_servico_sync ?? true,
+          ws_faturamento: cfg.eventos_habilitados?.ws_faturamento ?? false,
         })
       } else {
         // Padrão limpo para primeira configuração
@@ -805,6 +806,28 @@ export default function Integracao() {
                         }
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* Webservice de faturamento */}
+                <div className="pt-4 border-t border-slate-100">
+                  <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 flex items-center justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-slate-800">
+                        Faturar, cancelar e reabrir O.S. (aws_faturamento)
+                      </p>
+                      <p className="text-[11px] text-slate-700">
+                        Mostra no detalhe da O.S. do Dealernet os botões Faturar, Cancelar e
+                        Reabrir. Ligue só depois de testar no ambiente de homologação.
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label="Faturar, cancelar e reabrir O.S. pelo aws_faturamento"
+                      checked={!!eventos.ws_faturamento}
+                      onCheckedChange={(checked) =>
+                        setEventos((prev) => ({ ...prev, ws_faturamento: checked }))
+                      }
+                    />
                   </div>
                 </div>
 
