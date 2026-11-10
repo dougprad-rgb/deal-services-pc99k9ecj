@@ -437,6 +437,10 @@ export const dealernetService = {
         vistoria?: ResultadoVistoria | null
         /** Conferência da O.S. convertida do orçamento (itens fora do autorizado). */
         aviso?: string
+        /** O que o usuário pode corrigir para tentar de novo ('km': KM recusado ou ausente). */
+        corrigir?: 'km'
+        /** KM enviado (o da tela ou o do checklist de entrada). */
+        km?: number
       }
     >('abrir_os', {
       ...ctx,
