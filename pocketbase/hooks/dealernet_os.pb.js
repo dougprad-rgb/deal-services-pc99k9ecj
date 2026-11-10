@@ -3,10 +3,11 @@
  *
  *   listar       O.S. da loja (período de até 31 dias, placa ou número) — consulta
  *   detalhe      uma O.S. (pela chave) com notas e apontamentos — consulta
- *   apoio        mecânicos (PRD), motivos de parada e condições de pagamento — consulta
- *   iniciar      começa o apontamento de um serviço (só no Dealsys)
+ *   apoio        mecânicos (PRD) da loja, motivos de parada e condições de pagamento — consulta
+ *   iniciar      começa o apontamento: abre a marcação no Dealernet (OFICINAMARCACAO sem fim)
  *   parar        pausa ou finaliza: o período completo vai ao Dealernet (OFICINAMARCACAO)
  *   reenviar     tenta de novo um apontamento que deu erro
+ *   descartar    tira um apontamento com erro (ex.: mecânico que o Dealernet não aceita)
  *   encerrar     encerra a O.S. num Tipo de O.S. (OFICINAENCERRA) — gestão
  *   emitir_nota  nota fiscal da O.S. (NFOFICINA) — gestão
  *   faturar      faturamento da O.S. pelo aws_faturamento (OSFATURAR) — gestão
@@ -151,7 +152,7 @@ routerAdd(
     }
 
     if (acao === 'apoio') {
-      const p = fs.produtivos(cfg)
+      const p = fs.produtivos(cfg, loja.documento)
       const m = fs.motivosParada(cfg)
       const pode = acesso.pode(e.auth, empresaId, 'vendas')
       const c = pode ? fs.condicoesPagamento(cfg, loja.documento) : { lista: [] }
@@ -161,7 +162,7 @@ routerAdd(
         motivos: m.lista,
         condicoes: c.lista,
         faturamento_ws: pode && cfg.wsFaturamento,
-        aviso: p.erro || m.erro || '',
+        aviso: p.erro || m.erro || p.aviso || '',
       })
     }
 
@@ -195,6 +196,41 @@ routerAdd(
             '). Pause ou finalize antes.',
         })
       }
+      // O início vai ao Dealernet na hora: a marcação fica aberta lá, e um mecânico que o
+      // Dealernet não aceita nesta loja é recusado antes de começar.
+      const inicio = new Date().toISOString()
+      const nome = String(body.produtivo_nome || '').slice(0, 200)
+      const r = fs.apontar(cfg, {
+        os_chave: osChave,
+        servico_chave: servico,
+        inicio: inicio,
+        fim: '',
+        motivo: 0,
+        produtivo_codigo: produtivo,
+        produtivo_identificador: String(body.produtivo_identificador || ''),
+      })
+      log(
+        r.ok,
+        inteiro(body.os_numero) || osChave,
+        r.ok ? 'Início do apontamento enviado' : r.erro,
+        {
+          operacao: 'OFICINAMARCACAO',
+          servico: servico,
+          produtivo: produtivo,
+          inicio: inicio,
+          fim: '',
+        },
+        { mensagem: r.mensagem || r.erro },
+      )
+      if (!r.ok) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'O Dealernet não iniciou o serviço para ' + (nome || 'este mecânico') + ': ' + r.erro,
+          apontamentos: apontamentosDa(osChave),
+        })
+      }
+
       const a = new Record($app.findCollectionByNameOrId('os_apontamentos'))
       a.set('empresa_id', empresaId)
       a.set('os_chave', osChave)
@@ -202,10 +238,10 @@ routerAdd(
       a.set('servico_chave', servico)
       a.set('servico_descricao', String(body.servico_descricao || '').slice(0, 300))
       a.set('produtivo_codigo', produtivo)
-      a.set('produtivo_nome', String(body.produtivo_nome || '').slice(0, 200))
+      a.set('produtivo_nome', nome)
       a.set('produtivo_identificador', String(body.produtivo_identificador || '').slice(0, 100))
       if (e.auth && e.auth.collection().name === 'users') a.set('usuario_id', e.auth.id)
-      a.set('inicio', new Date().toISOString())
+      a.set('inicio', inicio)
       a.set('situacao', 'em_andamento')
       $app.save(a)
       return e.json(200, { success: true, apontamentos: apontamentosDa(osChave) })
@@ -244,7 +280,7 @@ routerAdd(
       return r
     }
 
-    if (acao === 'parar' || acao === 'reenviar') {
+    if (acao === 'parar' || acao === 'reenviar' || acao === 'descartar') {
       let a
       try {
         a = $app.findRecordById('os_apontamentos', String(body.apontamento_id || ''))
@@ -253,6 +289,34 @@ routerAdd(
       }
       if (a.getString('empresa_id') !== empresaId) {
         return e.json(404, { success: false, mensagem: 'Apontamento não encontrado.' })
+      }
+      if (acao === 'descartar') {
+        if (a.getString('situacao') !== 'erro') {
+          return e.json(200, {
+            success: false,
+            mensagem: 'Só apontamentos com erro podem ser descartados.',
+          })
+        }
+        const osChave = a.getInt('os_chave')
+        log(
+          true,
+          a.getInt('os_numero') || osChave,
+          'Apontamento com erro descartado',
+          {
+            operacao: 'descartar',
+            apontamento: a.id,
+            produtivo: a.getInt('produtivo_codigo'),
+            inicio: a.getString('inicio'),
+            fim: a.getString('fim'),
+          },
+          { mensagem: a.getString('mensagem') },
+        )
+        $app.delete(a)
+        return e.json(200, {
+          success: true,
+          mensagem: 'Apontamento descartado.',
+          apontamentos: apontamentosDa(osChave),
+        })
       }
       if (acao === 'parar') {
         if (a.getString('situacao') !== 'em_andamento') {
@@ -281,11 +345,39 @@ routerAdd(
 
     // ------------------------------------------------------------------ encerramento e nota
     const GESTAO = {
-      encerrar: { operacao: 'OFICINAENCERRA', ok: 'O.S. encerrada.', fazer: fs.encerrar },
-      emitir_nota: { operacao: 'NFOFICINA', ok: 'Nota emitida.', fazer: fs.emitirNota },
-      faturar: { operacao: 'OSFATURAR', ok: 'O.S. faturada.', fazer: fs.faturar, ws: true },
-      cancelar: { operacao: 'OSCANCELA', ok: 'O.S. cancelada.', fazer: fs.cancelar, ws: true },
-      reabrir: { operacao: 'OSREABRIR', ok: 'O.S. reaberta.', fazer: fs.reabrir, ws: true },
+      encerrar: {
+        operacao: 'OFICINAENCERRA',
+        nome: 'encerramento do Tipo de O.S.',
+        ok: 'O.S. encerrada.',
+        fazer: fs.encerrar,
+      },
+      emitir_nota: {
+        operacao: 'NFOFICINA',
+        nome: 'emissão da nota fiscal da O.S.',
+        ok: 'Nota emitida.',
+        fazer: fs.emitirNota,
+      },
+      faturar: {
+        operacao: 'OSFATURAR',
+        nome: 'faturamento da O.S.',
+        ok: 'O.S. faturada.',
+        fazer: fs.faturar,
+        ws: true,
+      },
+      cancelar: {
+        operacao: 'OSCANCELA',
+        nome: 'cancelamento da O.S.',
+        ok: 'O.S. cancelada.',
+        fazer: fs.cancelar,
+        ws: true,
+      },
+      reabrir: {
+        operacao: 'OSREABRIR',
+        nome: 'reabertura da O.S.',
+        ok: 'O.S. reaberta.',
+        fazer: fs.reabrir,
+        ws: true,
+      },
     }
     const gestao = GESTAO[acao]
     if (gestao) {
@@ -311,13 +403,76 @@ routerAdd(
         tipo_os: tipo,
         condicao_pagamento: condicao,
       }
-      const r = gestao.fazer(cfg, osChave, tipo, condicao)
+      // Nota e faturamento precisam do cliente da O.S. (quem recebe a nota) e da classificação
+      // do Tipo de O.S.: vêm da O.S. no Dealernet.
+      let dados = null
+      let sigla = String(body.tipo_sigla || '')
+      if (acao === 'emitir_nota' || acao === 'faturar') {
+        const lida = fs.consultarOS(Object.assign({}, cfg, { forcar: true }), loja.documento, {
+          chave: osChave,
+        })
+        const os = lida.ok ? lida.lista[0] : null
+        // O FastService devolve o ClienteCodigo zerado: vem do aws_oficina.
+        if (os && !os.cliente_codigo) os.cliente_codigo = fs.clienteDaOS(cfg, osChave)
+        if (!os || !os.cliente_codigo) {
+          return e.json(200, {
+            success: false,
+            mensagem:
+              'Não foi possível ler o cliente da O.S. no Dealernet' +
+              (lida.erro ? ': ' + lida.erro : '.'),
+          })
+        }
+        const t = os.tipos.find((x) => x.tipo === tipo)
+        if (t && t.sigla) sigla = t.sigla
+        dados = { cliente_codigo: os.cliente_codigo, classificacao: t ? t.classificacao : '' }
+        enviado.cliente = os.cliente_codigo
+      }
+      const r = gestao.fazer(cfg, osChave, tipo, condicao, dados)
       log(r.ok, inteiro(body.os_numero) || osChave, r.ok ? r.mensagem || 'OK' : r.erro, enviado, r)
       const resposta = {
         success: r.ok,
         mensagem: r.ok ? r.mensagem || gestao.ok : r.erro,
         valores: r.valores || null,
         pendencias: r.pendencias || [],
+      }
+      if (!r.ok) {
+        // Recusa do Dealernet: explica o que conferir e monta o texto para o suporte da
+        // concessionária (o ajuste costuma ser no cadastro do Dealernet).
+        let nomeLoja = ''
+        try {
+          nomeLoja = $app.findRecordById('empresas', empresaId).getString('nome')
+        } catch (_) {}
+        const tipoTexto = (sigla ? sigla + ' ' : '') + '(código ' + tipo + ')'
+        const lojaTexto = (nomeLoja || 'loja') + ' (empresa ' + cfg.empresaWf + ' no Dealernet)'
+        const original = String(r.erro || '').trim()
+        let explicacao = ''
+        if (/natureza de opera/i.test(original)) {
+          explicacao =
+            'A natureza de operação do Tipo de O.S. ' +
+            tipoTexto +
+            ' não está configurada para a ' +
+            lojaTexto +
+            '. Peça ao suporte para conferir, no cadastro do Tipo de O.S. por empresa, a natureza de operação de serviço e de peças.'
+        } else if (/encontrar o cliente/i.test(original)) {
+          explicacao =
+            'O Dealernet não achou o cliente que recebe a nota. Confira o cadastro do cliente da O.S. e a configuração de faturamento do Tipo de O.S. ' +
+            tipoTexto +
+            '.'
+        }
+        resposta.mensagem = explicacao ? explicacao + ' (Dealernet: ' + original + ')' : original
+        resposta.suporte = [
+          'Dealsys Services: o Dealernet recusou a ' + gestao.nome + '.',
+          'Loja: ' + lojaTexto,
+          'O.S.: ' + (inteiro(body.os_numero) || '-') + ' (chave ' + osChave + ')',
+          'Tipo de O.S.: ' + tipoTexto,
+          'Condição de pagamento: ' + condicao,
+          dados ? 'Cliente: ' + dados.cliente_codigo : '',
+          'Operação do webservice: ' + gestao.operacao,
+          'Mensagem do Dealernet: ' + original,
+          explicacao ? 'O que conferir: ' + explicacao : '',
+        ]
+          .filter((l) => l)
+          .join('\n')
       }
       if (acao === 'emitir_nota' || acao === 'faturar') {
         resposta.notas = fs.notasDaOS(Object.assign({}, cfg, { forcar: true }), loja.documento, {

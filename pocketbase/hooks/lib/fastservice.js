@@ -94,6 +94,7 @@ function montarOS(o) {
     chassi: wf.txt(o, 'VeiculoChassi').trim(),
     modelo: wf.txt(o, 'ModeloVeiculo').trim(),
     km: wf.num(o, 'VeiculoKM'),
+    cliente_codigo: wf.num(o, 'ClienteCodigo'),
     cliente_nome: wf.txt(o, 'ClienteNome').trim(),
     cliente_documento: wf.txt(o, 'ClienteDocumento').trim(),
     observacao: wf.txt(o, 'Observacao').trim(),
@@ -196,8 +197,8 @@ function notasDaOS(cfg, documento, os) {
   return { ok: true, erro: notas.length ? '' : mensagem, notas: notas }
 }
 
-/** Mecânicos (perfil PRD do Dealernet), 1 dia em memória. → { ok, erro, lista } */
-function produtivos(cfg) {
+/** Mecânicos (perfil PRD) do Dealernet: vem com os de todas as lojas. */
+function todosProdutivos(cfg) {
   const res = wf.chamar(
     cfg,
     'USUARIOS',
@@ -216,6 +217,60 @@ function produtivos(cfg) {
       documento: wf.txt(u, 'Usuario_DocIdentificador').trim(),
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome))
+  return { ok: true, erro: '', lista: lista }
+}
+
+/**
+ * Mecânicos da loja: os produtivos que o Dealernet oferece no agendamento desta loja
+ * (AGENDAMENTOOCUPACAOPRODUTIVO, pelo CNPJ: usuário com a empresa liberada para agendamento),
+ * com o identificador que vem da lista geral (USUARIOS). Sem resposta da ocupação, vão todos,
+ * com aviso.
+ */
+function produtivos(cfg, documento) {
+  const todos = todosProdutivos(cfg)
+  if (!todos.ok) return todos
+  const hoje = dataHora(new Date().toISOString()).slice(0, 10)
+  const res = wf.chamar(
+    cfg,
+    'AGENDAMENTOOCUPACAOPRODUTIVO',
+    wf.credenciais(cfg) +
+      wf.campos([
+        [
+          'Sdt_fsagendamentoocupacaoin',
+          {
+            xml: wf.campos([
+              ['DataInicial', hoje],
+              ['DataFinal', hoje],
+              ['EmpresaDocumento', documento],
+            ]),
+          },
+        ],
+      ]),
+    'fastservice',
+  )
+  const daLoja = {}
+  if (res.ok) {
+    wf.filhos(
+      wf.achar(res.raiz, 'Sdt_fsagendamentoocupacaooutlista'),
+      'SDT_FSAgendamentoOcupacaoOut',
+    ).forEach((emp) =>
+      wf
+        .filhos(wf.filho(emp, 'Usuarios'), 'UsuariosItem')
+        .forEach((u) => (daLoja[wf.num(u, 'UsuarioCodigo')] = true)),
+    )
+  }
+  const lista = todos.lista.filter((p) => daLoja[p.codigo])
+  if (!lista.length) {
+    return {
+      ok: true,
+      erro: '',
+      aviso:
+        'Mostrando os mecânicos de todas as lojas: o Dealernet não informou os produtivos liberados para esta loja' +
+        (res.erro ? ' (' + res.erro + ')' : '') +
+        '.',
+      lista: todos.lista,
+    }
+  }
   return { ok: true, erro: '', lista: lista }
 }
 
@@ -303,6 +358,15 @@ function sdtDaOS(cfg, chave) {
   }
 }
 
+/**
+ * Código do cliente da O.S. pelo aws_oficina (OFICINAGETSDT, só consulta): o FastService devolve
+ * o ClienteCodigo zerado. → número ou 0
+ */
+function clienteDaOS(cfg, chave) {
+  const res = wf.chamar(cfg, 'OFICINAGETSDT', wf.campos([['Sdt_oficina', sdtDaOS(cfg, chave)]]))
+  return res.ok ? wf.num(wf.achar(res.raiz, 'Sdt_oficina'), 'Cliente') : 0
+}
+
 /** Data e hora no formato do Dealernet (horário de Brasília, sem fuso). */
 function dataHora(iso) {
   const d = new Date(iso)
@@ -311,8 +375,9 @@ function dataHora(iso) {
 }
 
 /**
- * Apontamento de um serviço (OFICINAMARCACAO): o período completo do mecânico, com o motivo
- * da parada (FIM para finalizar). → { ok, erro, retorno }
+ * Apontamento de um serviço (OFICINAMARCACAO). Sem `fim`, abre a marcação no Dealernet (o
+ * mecânico começou); com `fim`, o período completo com o motivo da parada (FIM para finalizar).
+ * → { ok, erro, retorno }
  */
 function apontar(cfg, a) {
   const res = wf.chamar(
@@ -326,7 +391,7 @@ function apontar(cfg, a) {
           xml: wf.campos([
             ['OficinaServico_Codigo', parseInt(a.servico_chave, 10) || 0],
             ['OficinaMarcacao_DataInicial', dataHora(a.inicio)],
-            ['OficinaMarcacao_DataFinal', dataHora(a.fim)],
+            ['OficinaMarcacao_DataFinal', a.fim ? dataHora(a.fim) : null],
             ['OficinaMarcacao_MotParadaCod', parseInt(a.motivo, 10) || 0],
             ['Usuario_Codigo', parseInt(a.produtivo_codigo, 10) || 0],
             ['Usuario_Identificador', a.produtivo_identificador || ''],
@@ -355,11 +420,15 @@ function encerrar(cfg, os_chave, tipoOs, condicao) {
 }
 
 /**
- * Nota fiscal da O.S. (NFOFICINA). Só o essencial (O.S., Tipo de O.S. e condição de
- * pagamento): o restante (natureza de operação, documento, município) fica com o padrão do
- * Tipo de O.S. no Dealernet. Devolve os valores, as pendências e as notas que ele gerar.
+ * Nota fiscal da O.S. (NFOFICINA). O essencial (O.S., Tipo de O.S., condição de pagamento e o
+ * cliente que recebe as notas de serviço e de peças); o restante (natureza de operação,
+ * documento, município) fica com o padrão do Tipo de O.S. no Dealernet. Sem o cliente, o
+ * Dealernet recusa: "Não foi possível encontrar o Cliente para a emissão da Nota Fiscal de
+ * Serviço". `dados` = { cliente_codigo, classificacao } da O.S. lida no FastService.
+ * Devolve os valores, as pendências e as notas que ele gerar.
  */
-function emitirNota(cfg, os_chave, tipoOs, condicao) {
+function emitirNota(cfg, os_chave, tipoOs, condicao, dados) {
+  const cliente = parseInt((dados || {}).cliente_codigo, 10) || 0
   const os = parseInt(os_chave, 10) || 0
   const tipo = parseInt(tipoOs, 10) || 0
   const cond = parseInt(condicao, 10) || 0
@@ -398,6 +467,9 @@ function emitirNota(cfg, os_chave, tipoOs, condicao) {
                     {
                       xml: wf.campos([
                         ['OS_Codigo', os],
+                        ['OS_PessoaCodSrv', cliente || null],
+                        ['OS_PessoaCodPrd', cliente || null],
+                        ['TipoOS_Classificacao', (dados || {}).classificacao || null],
                         [
                           'TipoOS',
                           {
@@ -457,11 +529,11 @@ function emitirNota(cfg, os_chave, tipoOs, condicao) {
 
 /**
  * Faturamento da O.S. pelo aws_faturamento (OSFATURAR): o mesmo pacote que a tela de
- * faturamento do Dealernet monta. Vai só o essencial (O.S., Tipo de O.S. e condição de
- * pagamento); regra fiscal, natureza de operação, documentos e parcelas ficam com o padrão
+ * faturamento do Dealernet monta. Vai só o essencial (O.S., Tipo de O.S., condição de
+ * pagamento e o cliente da O.S.); regra fiscal, natureza de operação, documentos e parcelas ficam com o padrão
  * do Tipo de O.S. no Dealernet.
  */
-function faturar(cfg, os_chave, tipoOs, condicao) {
+function faturar(cfg, os_chave, tipoOs, condicao, dados) {
   const res = wf.chamar(
     cfg,
     'OSFATURAR',
@@ -475,6 +547,7 @@ function faturar(cfg, os_chave, tipoOs, condicao) {
               ['OSTipoOS_TipoOSCod', parseInt(tipoOs, 10) || 0],
               ['OSTipoOS_CondicaoPagamentoCod', parseInt(condicao, 10) || 0],
               ['AgenteCobrador_Codigo', 0],
+              ['OS_PessoaCod', parseInt((dados || {}).cliente_codigo, 10) || null],
             ]),
           },
         ],
@@ -534,6 +607,7 @@ module.exports = {
   encerrar: encerrar,
   emitirNota: emitirNota,
   faturar: faturar,
+  clienteDaOS: clienteDaOS,
   cancelar: cancelar,
   reabrir: reabrir,
   dataHora: dataHora,

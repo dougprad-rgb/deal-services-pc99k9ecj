@@ -221,6 +221,7 @@ const VALIDADE_CACHE = {
   PRODUTO: 120,
   // O.S. do Dealernet: tabelas de apoio mudam pouco; a O.S. em si é sempre lida de novo.
   USUARIOS: 86400,
+  AGENDAMENTOOCUPACAOPRODUTIVO: 600,
   MOTIVOPARADA: 86400,
   CONDICAOPAGAMENTO: 86400,
 }

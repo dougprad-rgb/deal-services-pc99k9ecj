@@ -62,7 +62,8 @@ const OS_FS = [{ chave: 557076, numero: 105338, placa: 'UDX1B20', cliente: 'CAMI
 const osXml = (o) =>
   `<SDT_FSOrdemServicoOut xmlns="DealerNet"><Chave>${o.chave}</Chave><NumeroOS>${o.numero}</NumeroOS>` +
   `<VeiculoPlaca>${o.placa}</VeiculoPlaca><ModeloVeiculo>PULSE DRIVE</ModeloVeiculo><ClienteNome>${o.cliente}</ClienteNome>` +
-  '<ClienteDocumento>27715276855</ClienteDocumento><Data>2026-10-21T16:42:00</Data><Mensagem />' +
+  // Como no HML: o FastService devolve o ClienteCodigo zerado (o cliente vem do OFICINAGETSDT).
+  '<ClienteCodigo>0</ClienteCodigo><ClienteDocumento>27715276855</ClienteDocumento><Data>2026-10-21T16:42:00</Data><Mensagem />' +
   '<Servicos><Servico><Chave>2425325</Chave><TipoOSSigla>V1</TipoOSSigla><TMOReferencia>0010C21</TMOReferencia>' +
   '<Descricao>1A REVISAO</Descricao><Tempo>0.85</Tempo><ValorUnitario>420.00</ValorUnitario><Quantidade>1.00</Quantidade>' +
   '<Desconto>63.00</Desconto><StatusAutorizacao>Autorizada</StatusAutorizacao><StatusAndamento>Aberto</StatusAndamento>' +
@@ -239,7 +240,11 @@ const PADRAO = {
       'USUARIOS',
       '<Sdt_fsusuariosout><SDT_FSUsuariosOut xmlns="DealerNet"><Usuario_Codigo>77</Usuario_Codigo>' +
         '<Usuario_Nome>MECANICO TESTE</Usuario_Nome><Usuario_Identificador>mecanico</Usuario_Identificador>' +
-        '<Usuario_DocIdentificador>11122233344</Usuario_DocIdentificador></SDT_FSUsuariosOut></Sdt_fsusuariosout>',
+        '<Usuario_DocIdentificador>11122233344</Usuario_DocIdentificador></SDT_FSUsuariosOut>' +
+        // Mecânico de outra loja (empresa padrão 4): a lista do Dealernet vem com todas.
+        '<SDT_FSUsuariosOut xmlns="DealerNet"><Usuario_Codigo>88</Usuario_Codigo>' +
+        '<Usuario_Nome>MECANICO OUTRA LOJA</Usuario_Nome><Usuario_Identificador>outra</Usuario_Identificador>' +
+        '<Usuario_DocIdentificador>55566677788</Usuario_DocIdentificador></SDT_FSUsuariosOut></Sdt_fsusuariosout>',
       'WS_FastServiceApi',
     ),
   MOTIVOPARADA: (corpo) => {
@@ -260,6 +265,8 @@ const PADRAO = {
         '</SDT_FSCondicaoPagamentoOut></Sdt_fscondicaopagamentoout>',
       'WS_FastServiceApi',
     ),
+  OFICINAGETSDT: () =>
+    envelope('OFICINAGETSDT', '<Sdt_oficina><Chave>557076</Chave><Cliente>11618</Cliente></Sdt_oficina>' + retorno(1, '')),
   OFICINAMARCACAO: () => envelope('OFICINAMARCACAO', retorno(1, 'Marcação gravada')),
   OFICINAENCERRA: () => envelope('OFICINAENCERRA', retorno(1, 'O.S. encerrada')),
   NFOFICINA: () =>
@@ -277,6 +284,17 @@ const PADRAO = {
   OSREABRIR: () => envelope('OSREABRIR', retorno(1, 'O.S. reaberta'), 'WS_Faturamento'),
   USUARIOGET: () =>
     envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),
+  // Produtivos liberados para agendamento na loja: só o 77 (o 88 é de outra loja).
+  AGENDAMENTOOCUPACAOPRODUTIVO: () =>
+    envelope(
+      'AGENDAMENTOOCUPACAOPRODUTIVO',
+      '<Sdt_fsagendamentoocupacaooutlista><SDT_FSAgendamentoOcupacaoOut xmlns="DealerNet">' +
+        '<EmpresaDocumento>11222333000144</EmpresaDocumento><Usuarios><UsuariosItem>' +
+        '<UsuarioCodigo>77</UsuarioCodigo><UsuarioNome>MECANICO TESTE</UsuarioNome>' +
+        '<UsuarioPerfil>PRODUTIVO</UsuarioPerfil></UsuariosItem></Usuarios>' +
+        '</SDT_FSAgendamentoOcupacaoOut></Sdt_fsagendamentoocupacaooutlista>',
+      'WS_FastServiceApi',
+    ),
 }
 
 let respostas = {}
