@@ -52,6 +52,17 @@ describe('painel das O.S. (consultas)', () => {
     expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
   })
 
+  it('busca por número ou placa sem período envia data inicial (janela de 60 dias)', async () => {
+    for (const filtro of [{ numero: '105338' }, { placa: 'udx-1b20' }]) {
+      await falso.reiniciar()
+      const r = await os('consultor.a', 'listar', filtro)
+      expect(r.dados.success, JSON.stringify(filtro)).toBe(true)
+      expect(r.dados.ordens.map((o: { numero: number }) => o.numero)).toContain(105338)
+      const consulta = (await falso.chamadas()).find((c) => c.operacao === 'ORDEMSERVICOCONSULTA')
+      expect(consulta?.corpo).toMatch(/<deal:DataInicial>\d{4}-\d{2}-\d{2}T00:00:00/)
+    }
+  })
+
   it('período maior que 31 dias é recusado antes de consultar', async () => {
     const r = await os('consultor.a', 'listar', { de: '2026-01-01', ate: '2026-03-01' })
     expect(r.dados).toMatchObject({ success: false })
