@@ -1117,6 +1117,16 @@ export default function Agendamentos() {
       } else if (res.ja_aberta) {
         toast.error(res.mensagem || 'Este agendamento já gerou uma O.S.')
         carregar()
+      } else if (res.corrigir === 'km') {
+        // KM recusado pelo Dealernet (ou não informado): o consultor corrige no campo e tenta
+        // de novo.
+        if (res.km) setKmVeiculo(String(res.km))
+        toast.error('Corrija o KM do veículo', { description: res.mensagem })
+        const campo = (document.getElementById('km-veiculo') ||
+          document.getElementById('km-orcamento')) as HTMLInputElement | null
+        campo?.scrollIntoView({ block: 'center' })
+        campo?.focus()
+        campo?.select()
       } else {
         toast.error('O Dealernet não abriu a O.S.', { description: res.mensagem })
       }

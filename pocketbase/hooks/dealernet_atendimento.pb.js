@@ -482,6 +482,21 @@ routerAdd(
       }
     }
 
+    /** KM informado no checklist de entrada (veículo da O.S. do Dealsys), ou 0. */
+    const kmDoChecklist = (osId) => {
+      if (!osId) return 0
+      try {
+        const os = $app.findRecordById('ordens_servico', osId)
+        const v = $app.findRecordById('veiculos', os.getString('veiculo_id'))
+        return v.getInt('quilometragem') || 0
+      } catch (_) {
+        return 0
+      }
+    }
+
+    /** Recusa do Dealernet por causa do KM do veículo: a tela pede o KM certo e tenta de novo. */
+    const erroDeKm = (mensagem) => /\bkm\b|quilometragem/i.test(String(mensagem || ''))
+
     /**
      * O.S. já aberta para o agendamento que não ficou gravada nele (aberta antes de o
      * vínculo existir, ou falha ao gravar depois do sucesso no Dealernet): recupera pelo
@@ -2691,12 +2706,6 @@ routerAdd(
 
     if (acao === 'abrir_os') {
       const servicosIn = body.servicos || []
-      if (!tipoOs) {
-        return e.json(200, {
-          success: false,
-          mensagem: 'Informe o Tipo de O.S. para abrir a ordem.',
-        })
-      }
       if (!inteiro(body.cliente_codigo)) {
         return e.json(200, {
           success: false,
@@ -2735,6 +2744,19 @@ routerAdd(
               : 'Conclua o checklist: ' + checklist.pendentes + ' item(ns) sem verificação.',
         })
       }
+
+      // KM da abertura: o da tela (correção pedida ao usuário) ou o do checklist de entrada.
+      // O do agendamento do Dealernet costuma vir zerado, e o Dealernet recusa KM 0.
+      const km = inteiro(body.km) || kmDoChecklist(checklist.osId)
+      if (!km) {
+        return e.json(200, {
+          success: false,
+          corrigir: 'km',
+          km: 0,
+          mensagem: 'Informe o KM atual do veículo para abrir a O.S.',
+        })
+      }
+      body.km = km
 
       if (recuperarOsDoLog(agLocal)) {
         return e.json(200, {
@@ -2775,6 +2797,13 @@ routerAdd(
         }
         autorizados = c.AUT
       } else {
+        // Com orçamento, a O.S. herda o Tipo de O.S. escolhido nele; sem, vale o da tela.
+        if (!tipoOs) {
+          return e.json(200, {
+            success: false,
+            mensagem: 'Informe o Tipo de O.S. para abrir a ordem.',
+          })
+        }
         if (servicosIn.length === 0) {
           return e.json(200, { success: false, mensagem: 'Selecione ao menos um serviço (TMO).' })
         }
@@ -2886,7 +2915,13 @@ routerAdd(
           cliente: inteiro(body.cliente_codigo),
           veiculo: inteiro(body.veiculo_codigo),
           placa: body.placa || '',
-          tipo_os: tipoOs,
+          km: km,
+          tipo_os: orcamentoAg
+            ? inteiro(
+                (orcamentosDo(agLocal).find((o) => inteiro(o.codigo) === orcamentoAg) || {})
+                  .tipo_os,
+              ) || undefined
+            : tipoOs,
           servicos: servicosIn,
         })
         log.set('payload_recebido', ret)
@@ -2899,11 +2934,14 @@ routerAdd(
         ? enviarVistoria(agLocal, ret.chave, body.veiculo_codigo, body.placa)
         : null
 
+      const corrigirKm = !sucesso && erroDeKm(ret.mensagem)
       return e.json(200, {
         success: sucesso,
         os_codigo: ret.chave,
         vistoria: vistoria,
         aviso: avisoConversao,
+        corrigir: corrigirKm ? 'km' : undefined,
+        km: km,
         mensagem: sucesso
           ? 'O.S. ' +
             ret.chave +
@@ -2911,7 +2949,11 @@ routerAdd(
             origem +
             '.' +
             (ret.mensagem ? ' ' + ret.mensagem : '')
-          : ret.mensagem || 'Dealernet não devolveu o número da O.S.',
+          : corrigirKm
+            ? 'O Dealernet não aceitou o KM ' +
+              km.toLocaleString('pt-BR') +
+              ' para este veículo. Confira o KM no painel e informe o valor correto (ele não pode ser menor que o último registrado no Dealernet).'
+            : ret.mensagem || 'Dealernet não devolveu o número da O.S.',
       })
     }
 
@@ -3339,6 +3381,7 @@ routerAdd(
           atualizarOrcamentoDo(agLocal.id, ret.chave, {
             id_local: idLocal || undefined,
             complementar: complementar,
+            tipo_os: tipoOs,
             gerado_em: new Date().toISOString(),
             os_vinculada: osAberta || '',
             evidencias: complementar ? evidencias : [],
