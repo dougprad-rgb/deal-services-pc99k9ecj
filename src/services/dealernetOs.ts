@@ -63,6 +63,8 @@ export interface OSDealernet {
   /** Apontamentos em andamento no Dealsys e quem está executando (só na lista). */
   em_andamento?: number
   mecanicos?: string[]
+  /** Assinada pelo cliente no Dealsys: exigida para encerrar o Tipo de O.S. */
+  assinada?: boolean
 }
 
 export interface NotaDaOS {

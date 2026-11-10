@@ -1,5 +1,9 @@
 import { Placa } from '@/components/Placa'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
+import { DetalheOS } from '@/components/osDealernet/DetalheOS'
+import { dealernetOsService, type OSDealernet } from '@/services/dealernetOs'
+import { situacaoNoDealernet, unirOficina } from '@/lib/oficinaUnida'
+import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -82,7 +86,10 @@ const SERVICOS_SUGERIDOS = [
 ]
 
 export const Oficina: React.FC = () => {
-  const { empresaAtiva } = useAuth()
+  const { empresaAtiva, pode } = useAuth()
+  // O.S. do Dealernet (últimos 7 dias): unidas às do Dealsys num card só.
+  const [doDealernet, setDoDealernet] = useState<OSDealernet[]>([])
+  const [osDealernetAberta, setOsDealernetAberta] = useState<OSDealernet | null>(null)
   // Fotos do checklist em arquivo protegido: abrem com o token de arquivo do usuário.
   const tokenArquivos = useTokenArquivos()
 
@@ -129,6 +136,11 @@ export const Oficina: React.FC = () => {
         expand: 'veiculo_id,cliente_id',
       })
       setOrdens(records)
+      // Sem resposta do Dealernet, o quadro fica só com as O.S. do Dealsys.
+      void dealernetOsService
+        .listar(empresaAtiva.id, {})
+        .then((r) => setDoDealernet(r.success ? r.ordens : []))
+        .catch(() => setDoDealernet([]))
 
       // Atualiza selectedOS se estiver aberto
       if (selectedOS) {
@@ -199,6 +211,20 @@ export const Oficina: React.FC = () => {
   }, [selectedOS?.id])
 
   // Atualizar Status via Kanban (Drag & Drop ou botão)
+  // A placa da O.S. do Dealsys fica no veículo relacionado.
+  const cards = useMemo(
+    () =>
+      unirOficina(
+        ordens.map((o) => ({
+          ...o,
+          placa: o.expand?.veiculo_id?.placa || '',
+          data_entrada: o.data_entrada || o.created,
+        })),
+        doDealernet,
+      ),
+    [ordens, doDealernet],
+  )
+
   const handleUpdateStatus = async (ordemId: string, novoStatus: OSStatus) => {
     // Atualização otimista local
     setOrdens((prev) => prev.map((o) => (o.id === ordemId ? { ...o, status: novoStatus } : o)))
@@ -481,7 +507,11 @@ export const Oficina: React.FC = () => {
             Oficina Digital
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Fila de veículos, catálogo de peças, mão de obra e disparo de orçamentos.
+            Fila de veículos unida às O.S. do Dealernet, catálogo de peças, mão de obra e disparo de
+            orçamentos.{' '}
+            <Link to="/os-dealernet" className="font-semibold text-[#2563EB] hover:underline">
+              Buscar O.S. no Dealernet
+            </Link>
           </p>
         </div>
 
@@ -494,13 +524,7 @@ export const Oficina: React.FC = () => {
       {/* Kanban Board (4 Colunas) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {KANBAN_COLUMNS.map((col) => {
-          // Filtra ordens pertencentes a essa coluna
-          const colOrdens = ordens.filter((o) => {
-            if (col.id === 'em_andamento') {
-              return o.status === 'em_andamento' || o.status === 'rascunho'
-            }
-            return o.status === col.id
-          })
+          const colOrdens = cards.filter((c) => c.coluna === col.id)
 
           return (
             <div
@@ -533,7 +557,44 @@ export const Oficina: React.FC = () => {
                     Nenhum veículo nesta etapa
                   </div>
                 ) : (
-                  colOrdens.map((os) => {
+                  colOrdens.map((card) => {
+                    const d = card.dealernet
+                    if (d) {
+                      // Unida ao Dealernet: valores e situação de lá; a coluna segue o Dealernet.
+                      return (
+                        <div
+                          key={card.id}
+                          onClick={() => setOsDealernetAberta(d)}
+                          className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all cursor-pointer group"
+                        >
+                          <div className="flex items-start justify-between">
+                            <Placa placa={d.placa} />
+                            <span className="text-xs font-bold text-slate-600">
+                              O.S. {d.numero}
+                            </span>
+                          </div>
+                          <div className="mt-1">
+                            <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#2563EB] transition-colors">
+                              {d.modelo}
+                            </h4>
+                            <p className="text-xs text-slate-600 mt-0.5">{d.cliente_nome}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
+                            <span
+                              className={`text-xs font-semibold ${
+                                card.coluna === 'concluido' ? 'text-emerald-700' : 'text-[#2563EB]'
+                              }`}
+                            >
+                              {situacaoNoDealernet(d)}
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900 ml-auto">
+                              {formatCurrency(d.total)}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    }
+                    const os = card.local!
                     const veiculo = os.expand?.veiculo_id
                     const cliente = os.expand?.cliente_id
                     const avarias = (os.itens_checklist || []).filter((i) => i.status === 'avaria')
@@ -613,6 +674,16 @@ export const Oficina: React.FC = () => {
           )
         })}
       </div>
+
+      <DetalheOS
+        empresaId={empresaAtiva?.id || ''}
+        os={osDealernetAberta}
+        gestao={pode('vendas')}
+        onFechar={(mudou) => {
+          setOsDealernetAberta(null)
+          if (mudou) void carregarOrdens()
+        }}
+      />
 
       {/* Modal / Drawer de Detalhes da O.S. Selecionada */}
       <Dialog open={!!selectedOS} onOpenChange={(open) => !open && setSelectedOS(null)}>

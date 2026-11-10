@@ -25,6 +25,12 @@ export interface AgendamentoWF {
   local_id?: string
   /** Número da O.S. já aberta no Dealernet a partir deste agendamento. */
   os_dealernet?: string
+  /** Número da O.S. no Dealernet (os_dealernet é a chave interna). */
+  os_numero?: number
+  /** Todos os Tipos de O.S. encerrados no Dealernet: atendimento só para consulta. */
+  os_finalizada?: boolean
+  /** Nota emitida no Dealernet (número/série), quando finalizada. */
+  os_nota?: string
   /** O.S. local do checklist de entrada (feito na Recepção). */
   checklist_os_id?: string
   /** Itens do checklist sem verificação; -1 = checklist ainda não feito. */

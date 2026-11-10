@@ -68,6 +68,49 @@ routerAdd(
     // "Atualizar preços" e afins: refaz a consulta no Dealernet mesmo com resposta em memória.
     cfg.forcar = !!body.forcar
 
+    // O.S. finalizada no Dealernet (tipos encerrados, nota emitida ou solicitada): nada do
+    // atendimento muda mais. Vale para quem chamar a API direto, não só para o app.
+    const ALTERAM_ATENDIMENTO = [
+      'abrir_os',
+      'orcamento',
+      'orcamento_autorizar',
+      'orcamento_incluir_os',
+      'enviar_orcamento',
+      'enviar_vistoria',
+      'assinatura_dealernet',
+    ]
+    if (ALTERAM_ATENDIMENTO.indexOf(acao) >= 0) {
+      let codigoAg = String(inteiro(body.agendamento_codigo) || '')
+      if (!codigoAg && body.assinatura_id) {
+        try {
+          codigoAg = $app
+            .findRecordById('assinaturas', String(body.assinatura_id))
+            .getString('agendamento_codigo')
+        } catch (_) {}
+      }
+      let chaveOs = 0
+      if (codigoAg) {
+        try {
+          chaveOs = inteiro(
+            $app
+              .findFirstRecordByFilter(
+                'agendamentos',
+                'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+                { empresa: empresaId, codigo: codigoAg },
+              )
+              .getString('os_dealernet'),
+          )
+        } catch (_) {}
+      }
+      if (chaveOs) {
+        const fs = require(`${__hooks}/lib/fastservice.js`)
+        const fim = fs.osFinalizada(cfg, chaveOs)
+        if (fim.finalizada) {
+          return e.json(200, { success: false, os_finalizada: true, mensagem: fim.mensagem })
+        }
+      }
+    }
+
     const lerCliente = (codigo, semCache) => {
       const res = wf.chamar(
         semCache ? Object.assign({}, cfg, { forcar: true }) : cfg,
@@ -1103,6 +1146,32 @@ routerAdd(
           } catch (_) {}
         }
       } catch (_) {}
+
+      // Situação da O.S. no Dealernet (número, finalizada, nota): com todos os Tipos de O.S.
+      // encerrados o atendimento fica só para consulta (a nota é emitida no Dealernet).
+      const comOS = itens.filter((a) => inteiro(a.os_dealernet))
+      if (comOS.length) {
+        try {
+          const fs = require(`${__hooks}/lib/fastservice.js`)
+          const loja = fs.documentoDaLoja(cfg)
+          for (const a of comOS) {
+            if (!loja.documento) break
+            const lida = fs.consultarOS(cfg, loja.documento, { chave: inteiro(a.os_dealernet) })
+            const os = lida.ok ? lida.lista[0] : null
+            if (!os) continue
+            a.os_numero = os.numero
+            a.os_finalizada = os.tipos.length > 0 && os.tipos.every((t) => !!t.encerrada_em)
+            if (a.os_finalizada) {
+              const nota = fs
+                .notasDaOS(cfg, loja.documento, os)
+                .notas.find((n) => !/cancel|deneg|inutiliz/i.test(n.situacao || ''))
+              a.os_nota = nota ? nota.numero + '/' + nota.serie : ''
+            }
+          }
+        } catch (err) {
+          console.log('[dealernet] situação da O.S. na agenda: ' + err)
+        }
+      }
 
       return e.json(200, {
         success: true,

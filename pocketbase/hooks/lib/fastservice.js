@@ -583,6 +583,35 @@ function reabrir(cfg, os_chave, tipoOs, condicao) {
   return situacaoPeloFaturamento(cfg, 'OSREABRIR', os_chave, tipoOs, condicao)
 }
 
+/**
+ * O.S. finalizada no Dealernet: todos os Tipos de O.S. encerrados (a nota é emitida lá). Com
+ * ela finalizada o atendimento é só consulta. → { finalizada, numero, nota, mensagem }
+ */
+function osFinalizada(cfg, chave) {
+  const nada = { finalizada: false, numero: 0, nota: '', mensagem: '' }
+  if (!(parseInt(chave, 10) > 0)) return nada
+  const loja = documentoDaLoja(cfg)
+  if (!loja.documento) return nada
+  const lida = consultarOS(cfg, loja.documento, { chave: chave })
+  const os = lida.ok ? lida.lista[0] : null
+  if (!os || !os.tipos.length || !os.tipos.every((t) => !!t.encerrada_em)) return nada
+  const nota = notasDaOS(cfg, loja.documento, os).notas.find(
+    (n) => !/cancel|deneg|inutiliz/i.test(n.situacao || ''),
+  )
+  const nf = nota ? nota.numero + '/' + nota.serie : ''
+  return {
+    finalizada: true,
+    numero: os.numero,
+    nota: nf,
+    mensagem:
+      'A O.S. ' +
+      os.numero +
+      ' está finalizada no Dealernet' +
+      (nf ? ' (NF ' + nf + ' emitida)' : ' (nota fiscal solicitada)') +
+      ': o atendimento é só para consulta e nada pode ser alterado.',
+  }
+}
+
 /** Retorno padrão do aws_oficina e do aws_faturamento (Sdt_oficina_retorno: Status 1 = ok). */
 function resultado(res) {
   if (!res.ok) return { ok: false, erro: res.erro, mensagem: '' }
@@ -608,6 +637,7 @@ module.exports = {
   emitirNota: emitirNota,
   faturar: faturar,
   clienteDaOS: clienteDaOS,
+  osFinalizada: osFinalizada,
   cancelar: cancelar,
   reabrir: reabrir,
   dataHora: dataHora,
