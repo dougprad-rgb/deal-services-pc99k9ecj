@@ -133,7 +133,26 @@ routerAdd(
           return e.json(200, { success: false, mensagem: 'Escolha um período de até 31 dias.' })
         }
       }
-      const r = fs.consultarOS(cfg, loja.documento, filtro)
+      let r
+      if ((filtro.numero || filtro.placa) && !filtro.de) {
+        // O Dealernet exige data inicial e aceita no máximo 2 meses: busca por número ou
+        // placa sem período percorre janelas de 60 dias para trás (até 1 ano) até achar.
+        const dia = 86400000
+        let fim = new Date(filtro.ate + 'T12:00:00Z').getTime()
+        for (let i = 0; i < 6; i++) {
+          const ini = fim - 59 * dia
+          r = fs.consultarOS(cfg, loja.documento, {
+            numero: filtro.numero,
+            placa: filtro.placa,
+            de: new Date(ini).toISOString().slice(0, 10),
+            ate: new Date(fim).toISOString().slice(0, 10),
+          })
+          if (!r.ok || r.lista.length) break
+          fim = ini - dia
+        }
+      } else {
+        r = fs.consultarOS(cfg, loja.documento, filtro)
+      }
       if (!r.ok) return e.json(200, { success: false, mensagem: r.erro, ordens: [] })
       // Apontamentos em andamento no Dealsys aparecem junto da O.S.
       const ordens = r.lista

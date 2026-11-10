@@ -285,7 +285,8 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
         mensagem: r.mensagem || (r.success ? GESTAO[acao].feito : 'O Dealernet recusou.'),
         suporte: r.suporte,
       })
-      if ('notas' in r && r.notas?.length) setNotas(r.notas)
+      const novas = (r as { notas?: NotaDaOS[] }).notas
+      if (novas?.length) setNotas(novas)
       if (r.success) setMudou(true)
     } finally {
       setOcupado('')

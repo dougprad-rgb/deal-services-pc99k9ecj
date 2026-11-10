@@ -223,6 +223,16 @@ const PADRAO = {
         'WS_FastServiceApi',
       )
     }
+    // Como o Dealernet: fora a busca por chave, a data inicial é obrigatória.
+    if (!chave && !campo(corpo, 'DataInicial')) {
+      return envelope(
+        'ORDEMSERVICOCONSULTA',
+        '<Sdt_fsordemservicooutlista><SDT_FSOrdemServicoOut xmlns="DealerNet"><NumeroOS>0</NumeroOS>' +
+          '<Mensagem>Data Inicial não pode ser superior a Data Final</Mensagem>' +
+          '</SDT_FSOrdemServicoOut></Sdt_fsordemservicooutlista>',
+        'WS_FastServiceApi',
+      )
+    }
     const lista = OS_FS.filter(
       (o) => (chave ? o.chave === chave : !o.soPorChave) && (!numero || o.numero === numero),
     )
