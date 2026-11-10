@@ -455,7 +455,62 @@ function emitirNota(cfg, os_chave, tipoOs, condicao) {
   return r
 }
 
-/** Retorno padrão do aws_oficina (Sdt_oficina_retorno: Status 1 = ok). */
+/**
+ * Faturamento da O.S. pelo aws_faturamento (OSFATURAR): o mesmo pacote que a tela de
+ * faturamento do Dealernet monta. Vai só o essencial (O.S., Tipo de O.S. e condição de
+ * pagamento); regra fiscal, natureza de operação, documentos e parcelas ficam com o padrão
+ * do Tipo de O.S. no Dealernet.
+ */
+function faturar(cfg, os_chave, tipoOs, condicao) {
+  const res = wf.chamar(
+    cfg,
+    'OSFATURAR',
+    wf.credenciais(cfg) +
+      wf.campos([
+        [
+          'Sdt_nfosload',
+          {
+            xml: wf.campos([
+              ['OS_Codigo', parseInt(os_chave, 10) || 0],
+              ['OSTipoOS_TipoOSCod', parseInt(tipoOs, 10) || 0],
+              ['OSTipoOS_CondicaoPagamentoCod', parseInt(condicao, 10) || 0],
+              ['AgenteCobrador_Codigo', 0],
+            ]),
+          },
+        ],
+      ]),
+    'faturamento',
+  )
+  return resultado(res)
+}
+
+/**
+ * Cancelamento (OSCANCELA) ou reabertura (OSREABRIR) da O.S. num Tipo de O.S., pelo
+ * aws_faturamento. Mesma entrada do encerramento.
+ */
+function situacaoPeloFaturamento(cfg, operacao, os_chave, tipoOs, condicao) {
+  const res = wf.chamar(
+    cfg,
+    operacao,
+    wf.campos([
+      ['Sdt_oficina', sdtDaOS(cfg, os_chave)],
+      ['Tipoos_codigo', parseInt(tipoOs, 10) || 0],
+      ['Condicaopagamento_codigo', parseInt(condicao, 10) || 0],
+    ]),
+    'faturamento',
+  )
+  return resultado(res)
+}
+
+function cancelar(cfg, os_chave, tipoOs, condicao) {
+  return situacaoPeloFaturamento(cfg, 'OSCANCELA', os_chave, tipoOs, condicao)
+}
+
+function reabrir(cfg, os_chave, tipoOs, condicao) {
+  return situacaoPeloFaturamento(cfg, 'OSREABRIR', os_chave, tipoOs, condicao)
+}
+
+/** Retorno padrão do aws_oficina e do aws_faturamento (Sdt_oficina_retorno: Status 1 = ok). */
 function resultado(res) {
   if (!res.ok) return { ok: false, erro: res.erro, mensagem: '' }
   const ret = wf.retorno(res.raiz)
@@ -478,5 +533,8 @@ module.exports = {
   apontar: apontar,
   encerrar: encerrar,
   emitirNota: emitirNota,
+  faturar: faturar,
+  cancelar: cancelar,
+  reabrir: reabrir,
   dataHora: dataHora,
 }

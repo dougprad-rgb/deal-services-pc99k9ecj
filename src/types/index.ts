@@ -356,6 +356,8 @@ export interface EventosIntegracao {
   catalogo_kit_sync?: boolean
   catalogo_peca_sync?: boolean
   catalogo_servico_sync?: boolean
+  /** Faturar, cancelar e reabrir a O.S. pelo aws_faturamento (desligado até o teste no HML). */
+  ws_faturamento?: boolean
 }
 
 export interface IntegracaoConfig extends RecordModel {

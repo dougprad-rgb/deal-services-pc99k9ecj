@@ -152,6 +152,7 @@ export const dealernetOsService = {
         produtivos: Produtivo[]
         motivos: MotivoParada[]
         condicoes: CondicaoPagamento[]
+        faturamento_ws?: boolean
       }
     >('apoio', empresaId)
   },
@@ -201,6 +202,31 @@ export const dealernetOsService = {
         notas: NotaDaOS[]
       }
     >('emitir_nota', empresaId, {
+      os_chave: os.chave,
+      os_numero: os.numero,
+      tipo_os: tipoOs,
+      condicao_pagamento: condicao,
+    })
+  },
+  /** aws_faturamento: só com o webservice ligado na Integração Dealernet. */
+  faturar(empresaId: string, os: OSDealernet, tipoOs: number, condicao: number) {
+    return chamar<Resposta & { notas: NotaDaOS[] }>('faturar', empresaId, {
+      os_chave: os.chave,
+      os_numero: os.numero,
+      tipo_os: tipoOs,
+      condicao_pagamento: condicao,
+    })
+  },
+  cancelar(empresaId: string, os: OSDealernet, tipoOs: number, condicao: number) {
+    return chamar<Resposta>('cancelar', empresaId, {
+      os_chave: os.chave,
+      os_numero: os.numero,
+      tipo_os: tipoOs,
+      condicao_pagamento: condicao,
+    })
+  },
+  reabrir(empresaId: string, os: OSDealernet, tipoOs: number, condicao: number) {
+    return chamar<Resposta>('reabrir', empresaId, {
       os_chave: os.chave,
       os_numero: os.numero,
       tipo_os: tipoOs,

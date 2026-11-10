@@ -272,6 +272,9 @@ const PADRAO = {
         '<isPendenteRecebimentoCaixa>true</isPendenteRecebimentoCaixa></OutPut></Sdt_nfoficina>' +
         retorno(1, ''),
     ),
+  OSFATURAR: () => envelope('OSFATURAR', retorno(1, 'O.S. faturada'), 'WS_Faturamento'),
+  OSCANCELA: () => envelope('OSCANCELA', retorno(1, 'O.S. cancelada'), 'WS_Faturamento'),
+  OSREABRIR: () => envelope('OSREABRIR', retorno(1, 'O.S. reaberta'), 'WS_Faturamento'),
   USUARIOGET: () =>
     envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),
 }
@@ -301,8 +304,8 @@ export function iniciarDealernetFalso(porta = 0) {
       }
       if (url.startsWith('/__falso/chamadas')) return json(200, chamadas)
 
-      const operacao = /WS_(?:Oficina|FastServiceApi)\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
-      chamadas.push({ operacao, corpo })
+      const operacao = /WS_(?:Oficina|FastServiceApi|Faturamento)\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
+      chamadas.push({ operacao, corpo, caminho: url })
       const xml =
         respostas[operacao] ??
         PADRAO[operacao]?.(corpo) ??
