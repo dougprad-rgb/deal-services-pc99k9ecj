@@ -14,6 +14,9 @@
  *   cancelar     cancela a O.S. num Tipo de O.S. (OSCANCELA) — gestão
  *   reabrir      reabre a O.S. num Tipo de O.S. (OSREABRIR) — gestão
  *
+ * O Tipo de O.S. só é encerrado com a O.S. assinada pelo cliente (assinaturas, tipo "os",
+ * referência = chave da O.S.).
+ *
  * Consultas e apontamento: todos os perfis; encerrar, nota, faturar, cancelar e reabrir:
  * administrador e gerente. As três do aws_faturamento só respondem com o webservice ligado na
  * Integração Dealernet (eventos_habilitados.ws_faturamento).
@@ -96,6 +99,20 @@ routerAdd(
       }))
     }
 
+    /** O.S. assinada pelo cliente no Dealsys (exigida para encerrar o Tipo de O.S.). */
+    const osAssinada = (osChave) => {
+      try {
+        $app.findFirstRecordByFilter(
+          'assinaturas',
+          "empresa_id = {:e} && tipo = 'os' && referencia = {:r} && status = 'assinado'",
+          { e: empresaId, r: String(inteiro(osChave)) },
+        )
+        return true
+      } catch (_) {
+        return false
+      }
+    }
+
     // ------------------------------------------------------------------ consultas
     if (acao === 'listar') {
       const hoje = new Date().toISOString().slice(0, 10)
@@ -122,7 +139,13 @@ routerAdd(
       const ordens = r.lista
         .map((o) => {
           const abertos = apontamentosDa(o.chave).filter((a) => a.situacao === 'em_andamento')
+          // Com o tipo encerrado, a nota é emitida no Dealernet: a lista mostra se já saiu.
+          const notas = o.tipos.some((t) => t.encerrada_em)
+            ? fs.notasDaOS(cfg, loja.documento, o).notas
+            : []
           return Object.assign(o, {
+            notas: notas,
+            assinada: osAssinada(o.chave),
             em_andamento: abertos.length,
             mecanicos: abertos
               .map((a) => a.produtivo_nome)
@@ -143,6 +166,7 @@ routerAdd(
         })
       }
       const notas = fs.notasDaOS(cfg, loja.documento, os)
+      os.assinada = osAssinada(os.chave)
       return e.json(200, {
         success: true,
         os: os,
@@ -395,6 +419,14 @@ routerAdd(
         return e.json(400, {
           success: false,
           mensagem: 'Informe a O.S., o Tipo de O.S. e a condição de pagamento.',
+        })
+      }
+      if (acao === 'encerrar' && !osAssinada(osChave)) {
+        return e.json(200, {
+          success: false,
+          assinatura_pendente: true,
+          mensagem:
+            'A O.S. precisa estar assinada pelo cliente antes de encerrar o Tipo de O.S. Colete a assinatura da O.S. e tente de novo.',
         })
       }
       const enviado = {

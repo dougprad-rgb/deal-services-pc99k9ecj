@@ -40,6 +40,33 @@ routerAdd(
     }
     if (html.length > 1900000) return e.json(400, { mensagem: 'Documento grande demais.' })
 
+    // O.S. finalizada no Dealernet: o atendimento é só consulta, sem novo pedido de assinatura.
+    // Na assinatura da O.S. a referência é a chave dela; na do orçamento, vem do agendamento.
+    let chaveOs = tipo === 'os' ? parseInt(referencia, 10) || 0 : 0
+    if (!chaveOs && body.agendamento_codigo) {
+      try {
+        chaveOs =
+          parseInt(
+            $app
+              .findFirstRecordByFilter(
+                'agendamentos',
+                'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+                { empresa: empresaId, codigo: String(body.agendamento_codigo) },
+              )
+              .getString('os_dealernet'),
+            10,
+          ) || 0
+      } catch (_) {}
+    }
+    if (chaveOs) {
+      let cfg = null
+      try {
+        cfg = require(`${__hooks}/lib/dealernet.js`).carregarConfig(empresaId)
+      } catch (_) {}
+      const fim = cfg ? require(`${__hooks}/lib/fastservice.js`).osFinalizada(cfg, chaveOs) : null
+      if (fim && fim.finalizada) return e.json(409, { mensagem: fim.mensagem })
+    }
+
     // Um pedido pendente por documento: o novo substitui o anterior.
     try {
       const antigos = $app.findRecordsByFilter(

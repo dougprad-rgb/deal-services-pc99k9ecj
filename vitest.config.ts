@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 /**
  *   npm run test:integracao   PocketBase real em container + Dealernet simulado (Docker)
  *   npm run test:arquitetura  regras de arquitetura dos hooks (sem Docker)
+ *   tests/unidade             regras puras das telas (sem Docker)
  */
 export default defineConfig({
   test: {
@@ -25,6 +26,12 @@ export default defineConfig({
         test: {
           name: 'arquitetura',
           include: ['tests/arquitetura/**/*.test.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'unidade',
+          include: ['tests/unidade/**/*.test.ts'],
         },
       },
     ],

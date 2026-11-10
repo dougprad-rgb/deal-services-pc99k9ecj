@@ -58,7 +58,11 @@ const PRODUTOS_FS = [
   { codigo: 700, ref: 'FO-100', desc: 'FILTRO DE OLEO', estoque: 7, publico: 50, sugerido: 45, garantia: 40.1234, reposicao: 30 },
 ]
 /** O.S. do cenário (como a consulta real de HML devolve). */
-const OS_FS = [{ chave: 557076, numero: 105338, placa: 'UDX1B20', cliente: 'CAMILA DESTRO' }]
+const OS_FS = [
+  { chave: 557076, numero: 105338, placa: 'UDX1B20', cliente: 'CAMILA DESTRO' },
+  // Finalizada (tipo encerrado): só aparece consultada pela chave, fora das listagens.
+  { chave: 557090, numero: 105400, placa: 'FIN0A00', cliente: 'CLIENTE FINALIZADA', encerrada: '2026-11-09T21:59:00', soPorChave: true },
+]
 const osXml = (o) =>
   `<SDT_FSOrdemServicoOut xmlns="DealerNet"><Chave>${o.chave}</Chave><NumeroOS>${o.numero}</NumeroOS>` +
   `<VeiculoPlaca>${o.placa}</VeiculoPlaca><ModeloVeiculo>PULSE DRIVE</ModeloVeiculo><ClienteNome>${o.cliente}</ClienteNome>` +
@@ -73,6 +77,7 @@ const osXml = (o) =>
   '<Marcacoes /></Servico></Servicos>' +
   '<TipoOS><TipoOSItem><TipoOS>70</TipoOS><TipoOSSigla>V1</TipoOSSigla><TipoOSClassificacao>Cliente</TipoOSClassificacao>' +
   '<Consultor>CONSULTOR TESTE</Consultor><StatusAndamento>Em Andamento</StatusAndamento><CondicaoPagamento>5</CondicaoPagamento>' +
+  (o.encerrada ? `<DataEncerramento>${o.encerrada}</DataEncerramento>` : '') +
   '</TipoOSItem></TipoOS></SDT_FSOrdemServicoOut>'
 
 const campo = (corpo, nome) => new RegExp(`<deal:${nome}>([^<]*)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
@@ -218,7 +223,9 @@ const PADRAO = {
         'WS_FastServiceApi',
       )
     }
-    const lista = OS_FS.filter((o) => (!chave || o.chave === chave) && (!numero || o.numero === numero))
+    const lista = OS_FS.filter(
+      (o) => (chave ? o.chave === chave : !o.soPorChave) && (!numero || o.numero === numero),
+    )
     return envelope(
       'ORDEMSERVICOCONSULTA',
       `<Sdt_fsordemservicooutlista>${lista.map(osXml).join('')}</Sdt_fsordemservicooutlista>`,

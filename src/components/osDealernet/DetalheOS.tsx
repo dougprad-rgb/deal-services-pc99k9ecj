@@ -59,6 +59,10 @@ const CHAVE_PRODUTIVO = 'dealsys:produtivo'
 
 const hora = (iso: string) => {
   if (!iso) return ''
+  // Só a data (ex.: emissão da nota): dd/mm sem converter fuso (meia-noite UTC viraria 21h do
+  // dia anterior).
+  const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim())
+  if (soData) return `${soData[3]}/${soData[2]}`
   const d = new Date(iso.replace(' ', 'T'))
   return isNaN(d.getTime())
     ? iso
@@ -517,6 +521,12 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
             {gestao && (
               <section className="rounded-xl border border-slate-300 p-3 space-y-3">
                 <p className="text-sm font-bold text-slate-900">Encerramento</p>
+                {!os.assinada && (
+                  <p className="text-xs font-semibold text-red-700">
+                    Falta a assinatura da O.S. pelo cliente: sem ela o Tipo de O.S. não é encerrado.
+                    Colete a assinatura no app (tela da O.S. ou do atendimento).
+                  </p>
+                )}
                 {os.tipos.some((t) => t.encerrada_em) && notas.length === 0 && (
                   <p className="text-xs text-amber-800">
                     Nota fiscal solicitada: o Tipo de O.S. está encerrado e a nota é emitida no
@@ -570,7 +580,8 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                   <Button
                     variant="outline"
                     onClick={() => setConfirmar('encerrar')}
-                    disabled={!tipoOs || !condicao || !!ocupado}
+                    disabled={!tipoOs || !condicao || !!ocupado || !os.assinada}
+                    title={!os.assinada ? 'Falta a assinatura da O.S. pelo cliente' : undefined}
                   >
                     {ocupado === 'encerrar' && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
                     Encerrar O.S.

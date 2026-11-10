@@ -124,7 +124,9 @@ const horaDe = (iso: string) => (iso.length >= 16 ? iso.slice(11, 16) : '')
 
 /** Situação exibida: a O.S. aberta por aqui vale mais que o status da agenda do Workflow. */
 const situacaoDoAgendamento = (a: AgendamentoWF) => {
-  if (a.os_dealernet) return `O.S. ${a.os_dealernet} aberta`
+  if (a.os_finalizada)
+    return `O.S. ${a.os_numero || a.os_dealernet} finalizada${a.os_nota ? ` · NF ${a.os_nota}` : ''}`
+  if (a.os_dealernet) return `O.S. ${a.os_numero || a.os_dealernet} aberta`
   if (a.status === 'CON') return 'Confirmado'
   if (a.status === 'AGE') return 'A confirmar'
   return a.status || 'Sem status'
@@ -1593,11 +1595,13 @@ export default function Agendamentos() {
                       {horaDe(a.data)}
                       <span
                         className={`text-xs font-bold rounded-full px-2 py-0.5 ${
-                          a.os_dealernet
-                            ? 'bg-blue-50 text-blue-700'
-                            : a.status === 'CON'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
+                          a.os_finalizada
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : a.os_dealernet
+                              ? 'bg-blue-50 text-blue-700'
+                              : a.status === 'CON'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {situacaoDoAgendamento(a)}
@@ -1621,7 +1625,7 @@ export default function Agendamentos() {
                     </span>
                     {a.os_dealernet ? (
                       <span className="text-xs font-bold text-emerald-700 shrink-0">
-                        O.S. {a.os_dealernet}
+                        O.S. {a.os_numero || a.os_dealernet}
                       </span>
                     ) : a.checklist_ok ? (
                       <span className="text-xs font-bold text-emerald-700 shrink-0">
@@ -1664,703 +1668,581 @@ export default function Agendamentos() {
               )}
             </div>
 
-            <EtapasAtendimento etapas={etapas} />
+            {/* Finalizada não tem próximo passo: só consulta. */}
+            {!selecionado.os_finalizada && <EtapasAtendimento etapas={etapas} />}
 
-            {/* Checklist de entrada: obrigatório antes de abrir a O.S. */}
-            <div
-              id="secao-checklist"
-              className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900">Checklist de entrada</h3>
-                <p
-                  className={`text-sm mt-0.5 ${
-                    selecionado.checklist_ok ? 'text-emerald-700' : 'text-amber-700'
-                  }`}
-                >
-                  {selecionado.checklist_ok
-                    ? 'Checklist concluído.'
-                    : selecionado.checklist_pendentes === undefined ||
-                        selecionado.checklist_pendentes < 0
-                      ? 'Ainda não feito. É obrigatório antes de abrir a O.S.'
-                      : `Em andamento: ${selecionado.checklist_pendentes} item(ns) sem verificação.`}
+            {selecionado.os_finalizada && (
+              <div
+                role="status"
+                className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 space-y-1"
+              >
+                <p className="font-extrabold text-emerald-800">
+                  O.S. {selecionado.os_numero || selecionado.os_dealernet} finalizada
+                  {selecionado.os_nota ? ` · NF ${selecionado.os_nota}` : ''}
+                </p>
+                <p className="text-sm text-emerald-900">
+                  Somente consulta: o Tipo de O.S. está encerrado no Dealernet e a nota fiscal foi
+                  {selecionado.os_nota ? ' emitida' : ' solicitada'}. Nada pode ser alterado.
                 </p>
               </div>
-              {!osDoAgendamento && (
-                <Button
-                  variant={selecionado.checklist_ok ? 'outline' : 'default'}
-                  onClick={() => fazerChecklist(selecionado)}
-                  className={
-                    selecionado.checklist_ok ? '' : 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white'
-                  }
-                >
-                  {selecionado.checklist_ok ? 'Rever checklist' : 'Fazer checklist'}
-                </Button>
-              )}
-            </div>
+            )}
 
-            {/* Conferência do cadastro */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Cadastro do cliente</h3>
-              {conferindoCliente ? (
-                <p className="text-sm text-slate-600">Conferindo cadastro no Dealernet...</p>
-              ) : erroCliente ? (
-                <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 flex gap-2">
-                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                  <span>{erroCliente}</span>
-                </div>
-              ) : cliente ? (
-                <>
-                  <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 text-sm">
-                    <p className="text-slate-900 font-bold sm:col-span-2">{cliente.nome}</p>
-                    <p className="text-slate-600">Documento: {cliente.documento || '—'}</p>
-                    <p className="text-slate-600 truncate">E-mail: {cliente.email || '—'}</p>
-                    <p className="text-slate-600">
-                      Telefones:{' '}
-                      {cliente.contatos.length > 0
-                        ? cliente.contatos.map((t) => `(${t.ddd}) ${t.fone}`).join(' · ')
-                        : '—'}
-                    </p>
-                    <p className="text-slate-600 truncate">
-                      Endereço:{' '}
-                      {cliente.enderecos[0]
-                        ? `${cliente.enderecos[0].logradouro}, ${cliente.enderecos[0].numero} — ${cliente.enderecos[0].municipio}/${cliente.enderecos[0].uf}`
-                        : '—'}
-                    </p>
-                  </div>
-                  {pendencias.length === 0 ? (
-                    <p className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Cadastro completo. Confirme os dados com o cliente.
-                    </p>
-                  ) : (
-                    <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                      <p className="font-bold flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4" />
-                        Atualizar no Dealernet:
-                      </p>
-                      <ul className="list-disc pl-6 mt-1">
-                        {pendencias.map((p) => (
-                          <li key={p}>{p}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </>
-              ) : null}
-            </div>
-
-            {/* Itens da O.S. */}
-            <div
-              id="secao-servicos"
-              className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+            {/* O.S. finalizada: tudo abaixo fica só para consulta (o servidor também recusa). */}
+            <fieldset
+              disabled={!!selecionado.os_finalizada}
+              className="space-y-4 min-w-0 border-0 p-0 m-0"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">Serviços e peças</h3>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => precificar(selecionado, servicos, { forcar: true })}
-                  disabled={precificando || servicos.length === 0}
-                  className="gap-2"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${precificando ? 'animate-spin' : ''}`} />
-                  Atualizar preços
-                </Button>
+              {/* Checklist de entrada: obrigatório antes de abrir a O.S. */}
+              <div
+                id="secao-checklist"
+                className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900">Checklist de entrada</h3>
+                  <p
+                    className={`text-sm mt-0.5 ${
+                      selecionado.checklist_ok ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {selecionado.checklist_ok
+                      ? 'Checklist concluído.'
+                      : selecionado.checklist_pendentes === undefined ||
+                          selecionado.checklist_pendentes < 0
+                        ? 'Ainda não feito. É obrigatório antes de abrir a O.S.'
+                        : `Em andamento: ${selecionado.checklist_pendentes} item(ns) sem verificação.`}
+                  </p>
+                </div>
+                {!osDoAgendamento && (
+                  <Button
+                    variant={selecionado.checklist_ok ? 'outline' : 'default'}
+                    onClick={() => fazerChecklist(selecionado)}
+                    className={
+                      selecionado.checklist_ok ? '' : 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white'
+                    }
+                  >
+                    {selecionado.checklist_ok ? 'Rever checklist' : 'Fazer checklist'}
+                  </Button>
+                )}
               </div>
 
-              {/* Kits do De/Para que servem para o veículo */}
-              <div className="bg-slate-50 rounded-xl p-3 space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-700">Kits para este veículo</p>
-                    <p className="text-xs text-slate-600">
-                      {veiculoCadastrado
-                        ? `${veiculoCadastrado.marca} ${veiculoCadastrado.modelo} · ${veiculoCadastrado.ano_modelo || 'ano não informado'}`
-                        : 'Veículo sem cadastro no Dealernet: escolha a marca para ver todos os kits dela.'}
-                    </p>
+              {/* Conferência do cadastro */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">Cadastro do cliente</h3>
+                {conferindoCliente ? (
+                  <p className="text-sm text-slate-600">Conferindo cadastro no Dealernet...</p>
+                ) : erroCliente ? (
+                  <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3 flex gap-2">
+                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span>{erroCliente}</span>
                   </div>
-                  <div className="flex items-end gap-2">
-                    {!veiculoCadastrado && (
-                      <div className="space-y-1">
-                        <Label htmlFor="marca-kit" className="text-xs font-bold text-slate-700">
-                          Marca
-                        </Label>
-                        <Select value={marcaEscolhida} onValueChange={setMarcaEscolhida}>
-                          <SelectTrigger id="marca-kit" className="w-40 h-8 text-xs bg-white">
-                            <SelectValue placeholder="Selecione" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {marcasDeKit.map((m) => (
-                              <SelectItem key={m} value={m}>
-                                {m}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                ) : cliente ? (
+                  <>
+                    <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 text-sm">
+                      <p className="text-slate-900 font-bold sm:col-span-2">{cliente.nome}</p>
+                      <p className="text-slate-600">Documento: {cliente.documento || '—'}</p>
+                      <p className="text-slate-600 truncate">E-mail: {cliente.email || '—'}</p>
+                      <p className="text-slate-600">
+                        Telefones:{' '}
+                        {cliente.contatos.length > 0
+                          ? cliente.contatos.map((t) => `(${t.ddd}) ${t.fone}`).join(' · ')
+                          : '—'}
+                      </p>
+                      <p className="text-slate-600 truncate">
+                        Endereço:{' '}
+                        {cliente.enderecos[0]
+                          ? `${cliente.enderecos[0].logradouro}, ${cliente.enderecos[0].numero} — ${cliente.enderecos[0].municipio}/${cliente.enderecos[0].uf}`
+                          : '—'}
+                      </p>
+                    </div>
+                    {pendencias.length === 0 ? (
+                      <p className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Cadastro completo. Confirme os dados com o cliente.
+                      </p>
+                    ) : (
+                      <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                        <p className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4" />
+                          Atualizar no Dealernet:
+                        </p>
+                        <ul className="list-disc pl-6 mt-1">
+                          {pendencias.map((p) => (
+                            <li key={p}>{p}</li>
+                          ))}
+                        </ul>
                       </div>
                     )}
-                    <div className="space-y-1">
-                      <Label htmlFor="km-veiculo" className="text-xs font-bold text-slate-700">
-                        Km atual
+                  </>
+                ) : null}
+              </div>
+
+              {/* Itens da O.S. */}
+              <div
+                id="secao-servicos"
+                className="scroll-mt-4 bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">Serviços e peças</h3>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => precificar(selecionado, servicos, { forcar: true })}
+                    disabled={precificando || servicos.length === 0}
+                    className="gap-2"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${precificando ? 'animate-spin' : ''}`} />
+                    Atualizar preços
+                  </Button>
+                </div>
+
+                {/* Kits do De/Para que servem para o veículo */}
+                <div className="bg-slate-50 rounded-xl p-3 space-y-3">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-700">Kits para este veículo</p>
+                      <p className="text-xs text-slate-600">
+                        {veiculoCadastrado
+                          ? `${veiculoCadastrado.marca} ${veiculoCadastrado.modelo} · ${veiculoCadastrado.ano_modelo || 'ano não informado'}`
+                          : 'Veículo sem cadastro no Dealernet: escolha a marca para ver todos os kits dela.'}
+                      </p>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      {!veiculoCadastrado && (
+                        <div className="space-y-1">
+                          <Label htmlFor="marca-kit" className="text-xs font-bold text-slate-700">
+                            Marca
+                          </Label>
+                          <Select value={marcaEscolhida} onValueChange={setMarcaEscolhida}>
+                            <SelectTrigger id="marca-kit" className="w-40 h-8 text-xs bg-white">
+                              <SelectValue placeholder="Selecione" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {marcasDeKit.map((m) => (
+                                <SelectItem key={m} value={m}>
+                                  {m}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                      <div className="space-y-1">
+                        <Label htmlFor="km-veiculo" className="text-xs font-bold text-slate-700">
+                          Km atual
+                        </Label>
+                        <Input
+                          id="km-veiculo"
+                          inputMode="numeric"
+                          value={kmVeiculo}
+                          onChange={(e) => setKmVeiculo(e.target.value.replace(/\D/g, ''))}
+                          placeholder="Ex: 10000"
+                          className="w-28 h-8 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {kitsCadastrados.length === 0 ? (
+                    <p className="text-xs text-slate-600">
+                      Nenhum kit cadastrado. Inclua os kits em Cadastro &gt; Códigos Dealernet ou
+                      informe o código abaixo.
+                    </p>
+                  ) : !veiculoCadastrado && !marcaEscolhida ? (
+                    <p className="text-xs text-slate-600">Escolha a marca para listar os kits.</p>
+                  ) : kitsSugeridos.length === 0 ? (
+                    <p className="text-xs text-slate-600">
+                      Nenhum kit cadastrado serve para este veículo. Informe o código abaixo, se
+                      houver.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {(
+                        [
+                          ['Revisão obrigatória', kitsObrigatorios],
+                          ['Opcionais (serviços adicionais)', kitsOpcionais],
+                        ] as const
+                      ).map(([titulo, lista]) =>
+                        lista.length === 0 ? null : (
+                          <div key={titulo} className="space-y-1.5">
+                            <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                              {titulo}{' '}
+                              <span className="font-medium normal-case">
+                                ({lista.length}) · por km e do maior para o menor preço
+                              </span>
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {lista.map(({ kit, sugerido }) => {
+                                const jaIncluido = servicos.some(
+                                  (s) => String(s.kit_codigo) === kit.codigo_dealernet,
+                                )
+                                const preco = precosKits[kit.codigo_dealernet]
+                                return (
+                                  <button
+                                    key={kit.id}
+                                    type="button"
+                                    onClick={() => adicionarKit(kit.codigo_dealernet)}
+                                    disabled={buscandoKit || jaIncluido}
+                                    className={`text-left rounded-lg border px-3 py-2 bg-white disabled:opacity-50 ${
+                                      sugerido
+                                        ? 'border-[#2563EB]'
+                                        : 'border-slate-200 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <span className="block text-xs font-bold text-slate-900">
+                                      {kit.descricao}
+                                      {sugerido && (
+                                        <span className="text-[#2563EB]"> · sugerido pela km</span>
+                                      )}
+                                    </span>
+                                    <span className="block text-xs text-slate-600">
+                                      Kit {kit.codigo_dealernet}
+                                      {kit.km ? ` · ${kit.km.toLocaleString('pt-BR')} km` : ''}
+                                      {' · '}
+                                      {preco === undefined ? (
+                                        <span className="italic">consultando preço…</span>
+                                      ) : preco > 0 ? (
+                                        <b className="text-slate-900">{formatCurrency(preco)}</b>
+                                      ) : (
+                                        'sem preço'
+                                      )}
+                                      {jaIncluido ? ' · já incluído' : ''}
+                                    </span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <KitsDoDealernet
+                  ctx={contexto(selecionado).tipo_os ? contexto(selecionado) : null}
+                  termoInicial={termoDoModelo(
+                    veiculoCadastrado?.modelo || selecionado.veiculo_descricao,
+                  )}
+                  incluidos={
+                    new Set(servicos.map((s) => String(s.kit_codigo || '')).filter(Boolean))
+                  }
+                  ocupado={buscandoKit}
+                  onIncluir={(codigo) => void adicionarKit(String(codigo))}
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex items-end gap-2">
+                    <div className="space-y-1 flex-1">
+                      <Label htmlFor="codigo-kit" className="text-xs font-bold text-slate-700">
+                        Kit (código ou descrição)
                       </Label>
-                      <Input
-                        id="km-veiculo"
-                        inputMode="numeric"
-                        value={kmVeiculo}
-                        onChange={(e) => setKmVeiculo(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Ex: 10000"
-                        className="w-28 h-8 text-xs bg-white"
+                      <CampoBusca
+                        id="codigo-kit"
+                        value={codigoKit}
+                        onChange={setCodigoKit}
+                        opcoes={opcoesKit}
+                        onEscolher={(o) => void adicionarKit(o.chave)}
+                        onConfirmarTexto={confirmarKitDigitado}
+                        placeholder="Ex: 252 ou revisão"
+                        vazio="Nenhum kit da loja com essa descrição."
                       />
                     </div>
+                    <Button
+                      onClick={confirmarKitDigitado}
+                      disabled={buscandoKit || !codigoKit.trim()}
+                      className="gap-1.5"
+                    >
+                      {buscandoKit ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      Kit
+                    </Button>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="space-y-1 flex-1">
+                      <Label htmlFor="ref-tmo" className="text-xs font-bold text-slate-700">
+                        Serviço (código ou descrição)
+                      </Label>
+                      <CampoBusca
+                        id="ref-tmo"
+                        value={refTmo}
+                        onChange={setRefTmo}
+                        opcoes={opcoesTmo}
+                        carregando={buscandoTmo}
+                        onEscolher={(o) => void adicionarTmo(o.chave)}
+                        onConfirmarTexto={confirmarTmoDigitado}
+                        placeholder="Ex: 0010C21 ou alinhamento"
+                        vazio="Nenhum serviço encontrado no Dealernet."
+                      />
+                    </div>
+                    <Button
+                      onClick={confirmarTmoDigitado}
+                      disabled={precificando || !refTmo.trim()}
+                      className="gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Serviço
+                    </Button>
                   </div>
                 </div>
 
-                {kitsCadastrados.length === 0 ? (
-                  <p className="text-xs text-slate-600">
-                    Nenhum kit cadastrado. Inclua os kits em Cadastro &gt; Códigos Dealernet ou
-                    informe o código abaixo.
-                  </p>
-                ) : !veiculoCadastrado && !marcaEscolhida ? (
-                  <p className="text-xs text-slate-600">Escolha a marca para listar os kits.</p>
-                ) : kitsSugeridos.length === 0 ? (
-                  <p className="text-xs text-slate-600">
-                    Nenhum kit cadastrado serve para este veículo. Informe o código abaixo, se
-                    houver.
+                {servicos.length === 0 ? (
+                  <p className="text-sm text-slate-600">
+                    Nenhum serviço ainda. Adicione um kit ou procure o serviço pelo nome.
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {(
-                      [
-                        ['Revisão obrigatória', kitsObrigatorios],
-                        ['Opcionais (serviços adicionais)', kitsOpcionais],
-                      ] as const
-                    ).map(([titulo, lista]) =>
-                      lista.length === 0 ? null : (
-                        <div key={titulo} className="space-y-1.5">
-                          <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                            {titulo}{' '}
-                            <span className="font-medium normal-case">
-                              ({lista.length}) · por km e do maior para o menor preço
-                            </span>
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            {lista.map(({ kit, sugerido }) => {
-                              const jaIncluido = servicos.some(
-                                (s) => String(s.kit_codigo) === kit.codigo_dealernet,
-                              )
-                              const preco = precosKits[kit.codigo_dealernet]
-                              return (
-                                <button
-                                  key={kit.id}
-                                  type="button"
-                                  onClick={() => adicionarKit(kit.codigo_dealernet)}
-                                  disabled={buscandoKit || jaIncluido}
-                                  className={`text-left rounded-lg border px-3 py-2 bg-white disabled:opacity-50 ${
-                                    sugerido
-                                      ? 'border-[#2563EB]'
-                                      : 'border-slate-200 hover:border-slate-300'
-                                  }`}
-                                >
-                                  <span className="block text-xs font-bold text-slate-900">
-                                    {kit.descricao}
-                                    {sugerido && (
-                                      <span className="text-[#2563EB]"> · sugerido pela km</span>
-                                    )}
-                                  </span>
-                                  <span className="block text-xs text-slate-600">
-                                    Kit {kit.codigo_dealernet}
-                                    {kit.km ? ` · ${kit.km.toLocaleString('pt-BR')} km` : ''}
-                                    {' · '}
-                                    {preco === undefined ? (
-                                      <span className="italic">consultando preço…</span>
-                                    ) : preco > 0 ? (
-                                      <b className="text-slate-900">{formatCurrency(preco)}</b>
-                                    ) : (
-                                      'sem preço'
-                                    )}
-                                    {jaIncluido ? ' · já incluído' : ''}
-                                  </span>
-                                </button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <KitsDoDealernet
-                ctx={contexto(selecionado).tipo_os ? contexto(selecionado) : null}
-                termoInicial={termoDoModelo(
-                  veiculoCadastrado?.modelo || selecionado.veiculo_descricao,
-                )}
-                incluidos={new Set(servicos.map((s) => String(s.kit_codigo || '')).filter(Boolean))}
-                ocupado={buscandoKit}
-                onIncluir={(codigo) => void adicionarKit(String(codigo))}
-              />
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex items-end gap-2">
-                  <div className="space-y-1 flex-1">
-                    <Label htmlFor="codigo-kit" className="text-xs font-bold text-slate-700">
-                      Kit (código ou descrição)
-                    </Label>
-                    <CampoBusca
-                      id="codigo-kit"
-                      value={codigoKit}
-                      onChange={setCodigoKit}
-                      opcoes={opcoesKit}
-                      onEscolher={(o) => void adicionarKit(o.chave)}
-                      onConfirmarTexto={confirmarKitDigitado}
-                      placeholder="Ex: 252 ou revisão"
-                      vazio="Nenhum kit da loja com essa descrição."
-                    />
-                  </div>
-                  <Button
-                    onClick={confirmarKitDigitado}
-                    disabled={buscandoKit || !codigoKit.trim()}
-                    className="gap-1.5"
-                  >
-                    {buscandoKit ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Plus className="w-4 h-4" />
-                    )}
-                    Kit
-                  </Button>
-                </div>
-                <div className="flex items-end gap-2">
-                  <div className="space-y-1 flex-1">
-                    <Label htmlFor="ref-tmo" className="text-xs font-bold text-slate-700">
-                      Serviço (código ou descrição)
-                    </Label>
-                    <CampoBusca
-                      id="ref-tmo"
-                      value={refTmo}
-                      onChange={setRefTmo}
-                      opcoes={opcoesTmo}
-                      carregando={buscandoTmo}
-                      onEscolher={(o) => void adicionarTmo(o.chave)}
-                      onConfirmarTexto={confirmarTmoDigitado}
-                      placeholder="Ex: 0010C21 ou alinhamento"
-                      vazio="Nenhum serviço encontrado no Dealernet."
-                    />
-                  </div>
-                  <Button
-                    onClick={confirmarTmoDigitado}
-                    disabled={precificando || !refTmo.trim()}
-                    className="gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Serviço
-                  </Button>
-                </div>
-              </div>
-
-              {servicos.length === 0 ? (
-                <p className="text-sm text-slate-600">
-                  Nenhum serviço ainda. Adicione um kit ou procure o serviço pelo nome.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {servicos.map((s) => (
-                    <div key={s.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                            <Wrench className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                            <span className="font-mono">{s.referencia}</span>
-                            <span className="truncate font-medium text-slate-700">
-                              {s.descricao}
-                            </span>
-                          </p>
-                          <p className="text-xs text-slate-600 mt-0.5">
-                            {s.origem === 'agenda'
-                              ? 'Previsto no agendamento'
-                              : s.origem === 'manual'
-                                ? 'Adicionado pelo consultor'
-                                : ''}
-                            {s.kit_codigo
-                              ? `${s.origem === 'kit' ? '' : ' · '}Kit ${s.kit_codigo} — ${s.kit_descricao}`
-                              : ''}
-                            {s.kit_codigo && s.tempo
-                              ? ` · ${s.tempo.toLocaleString('pt-BR')} h`
-                              : ''}
-                          </p>
-                          {s.erro && <p className="text-xs text-amber-700 mt-1">{s.erro}</p>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {!s.kit_codigo && (
-                            <div className="flex items-center gap-1 text-xs text-slate-600">
-                              <Input
-                                value={
-                                  s.tempo_texto ?? (s.tempo ? s.tempo.toLocaleString('pt-BR') : '')
-                                }
-                                onChange={(e) => alterarTempo(s.id, e.target.value)}
-                                inputMode="decimal"
-                                placeholder="0,0"
-                                aria-label={`Tempo em horas do serviço ${s.referencia}`}
-                                title="Tempo em horas (aceita fração, ex.: 0,5)"
-                                className="h-8 w-16 text-xs text-right tabular-nums"
-                              />
-                              <span className="whitespace-nowrap">
-                                h{s.valor_hora ? ` × ${formatCurrency(s.valor_hora)}` : ''}
-                              </span>
-                            </div>
-                          )}
-                          <span className="text-sm font-bold text-slate-900 tabular-nums">
-                            {s.valor ? formatCurrency(s.valor * s.quantidade) : '—'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removerServico(s.id)}
-                            className="text-slate-600 hover:text-rose-600 p-1"
-                            title="Remover serviço"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {s.pecas.map((p) => (
-                        <div key={p.id} className="flex items-start justify-between gap-3 pl-5">
+                    {servicos.map((s) => (
+                      <div key={s.id} className="border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="text-sm text-slate-700 flex items-center gap-1.5">
-                              <Package className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                              <span className="font-mono">{p.referencia}</span>
-                              <span className="truncate">{p.descricao}</span>
-                              <span className="text-slate-600 shrink-0">
-                                × {p.quantidade.toLocaleString('pt-BR')}
+                            <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                              <Wrench className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                              <span className="font-mono">{s.referencia}</span>
+                              <span className="truncate font-medium text-slate-700">
+                                {s.descricao}
                               </span>
                             </p>
-                            {p.estoque !== null && (
-                              <p className="text-xs text-slate-600 pl-5">
-                                Estoque: {p.estoque.toLocaleString('pt-BR')}
-                              </p>
-                            )}
-                            {p.erro && <p className="text-xs text-amber-700 pl-5">{p.erro}</p>}
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              {s.origem === 'agenda'
+                                ? 'Previsto no agendamento'
+                                : s.origem === 'manual'
+                                  ? 'Adicionado pelo consultor'
+                                  : ''}
+                              {s.kit_codigo
+                                ? `${s.origem === 'kit' ? '' : ' · '}Kit ${s.kit_codigo} — ${s.kit_descricao}`
+                                : ''}
+                              {s.kit_codigo && s.tempo
+                                ? ` · ${s.tempo.toLocaleString('pt-BR')} h`
+                                : ''}
+                            </p>
+                            {s.erro && <p className="text-xs text-amber-700 mt-1">{s.erro}</p>}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-sm text-slate-900 tabular-nums">
-                              {p.valor ? formatCurrency(p.valor * p.quantidade) : '—'}
+                            {!s.kit_codigo && (
+                              <div className="flex items-center gap-1 text-xs text-slate-600">
+                                <Input
+                                  value={
+                                    s.tempo_texto ??
+                                    (s.tempo ? s.tempo.toLocaleString('pt-BR') : '')
+                                  }
+                                  onChange={(e) => alterarTempo(s.id, e.target.value)}
+                                  inputMode="decimal"
+                                  placeholder="0,0"
+                                  aria-label={`Tempo em horas do serviço ${s.referencia}`}
+                                  title="Tempo em horas (aceita fração, ex.: 0,5)"
+                                  className="h-8 w-16 text-xs text-right tabular-nums"
+                                />
+                                <span className="whitespace-nowrap">
+                                  h{s.valor_hora ? ` × ${formatCurrency(s.valor_hora)}` : ''}
+                                </span>
+                              </div>
+                            )}
+                            <span className="text-sm font-bold text-slate-900 tabular-nums">
+                              {s.valor ? formatCurrency(s.valor * s.quantidade) : '—'}
                             </span>
                             <button
                               type="button"
-                              onClick={() => removerPeca(s.id, p.id)}
+                              onClick={() => removerServico(s.id)}
                               className="text-slate-600 hover:text-rose-600 p-1"
-                              title="Remover peça"
+                              title="Remover serviço"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </div>
-                      ))}
 
-                      {!s.kit_codigo && (
-                        <div className="flex items-center gap-2 pl-5">
-                          <div className="flex-1 [&_input]:h-8 [&_input]:text-xs">
-                            {empresaId && (
-                              <BuscaPeca
-                                id={`peca-${s.id}`}
-                                empresaId={empresaId}
-                                value={novaPeca[s.id]?.referencia || ''}
-                                onChange={(valor) =>
-                                  setNovaPeca((atual) => ({
-                                    ...atual,
-                                    [s.id]: {
-                                      referencia: valor,
-                                      quantidade: atual[s.id]?.quantidade || '1',
-                                    },
-                                  }))
-                                }
-                                onEscolher={(peca) => void adicionarPeca(s.id, peca)}
-                                onConfirmarTexto={() => void adicionarPeca(s.id)}
-                              />
-                            )}
+                        {s.pecas.map((p) => (
+                          <div key={p.id} className="flex items-start justify-between gap-3 pl-5">
+                            <div className="min-w-0">
+                              <p className="text-sm text-slate-700 flex items-center gap-1.5">
+                                <Package className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                                <span className="font-mono">{p.referencia}</span>
+                                <span className="truncate">{p.descricao}</span>
+                                <span className="text-slate-600 shrink-0">
+                                  × {p.quantidade.toLocaleString('pt-BR')}
+                                </span>
+                              </p>
+                              {p.estoque !== null && (
+                                <p className="text-xs text-slate-600 pl-5">
+                                  Estoque: {p.estoque.toLocaleString('pt-BR')}
+                                </p>
+                              )}
+                              {p.erro && <p className="text-xs text-amber-700 pl-5">{p.erro}</p>}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-sm text-slate-900 tabular-nums">
+                                {p.valor ? formatCurrency(p.valor * p.quantidade) : '—'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => removerPeca(s.id, p.id)}
+                                className="text-slate-600 hover:text-rose-600 p-1"
+                                title="Remover peça"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
-                          <Input
-                            value={novaPeca[s.id]?.quantidade || '1'}
-                            onChange={(e) =>
-                              setNovaPeca((atual) => ({
-                                ...atual,
-                                [s.id]: {
-                                  referencia: atual[s.id]?.referencia || '',
-                                  quantidade: e.target.value,
-                                },
-                              }))
-                            }
-                            inputMode="decimal"
-                            aria-label="Quantidade"
-                            className="h-8 text-xs w-16"
-                          />
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => adicionarPeca(s.id)}
-                            disabled={!novaPeca[s.id]?.referencia?.trim()}
-                            className="h-8 gap-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            Peça
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+                        ))}
 
-              <div
-                id="secao-finalizar"
-                className="scroll-mt-4 border-t border-slate-100 pt-3 flex flex-wrap items-end justify-between gap-3"
-              >
-                <div className="text-sm text-slate-600 space-y-0.5">
-                  <p>Mão de obra: {formatCurrency(totais.maoDeObra)}</p>
-                  <p>Peças: {formatCurrency(totais.pecas)}</p>
-                  <p className="text-base font-extrabold text-slate-900">
-                    Total estimado: {formatCurrency(totais.total)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={abrirDialogOrcamento}
-                    disabled={!podeOrcar || gerandoOrcamento}
-                    className="gap-1.5"
-                    title={pendenciasOrcamento.join(' ') || undefined}
-                  >
-                    <FileText className="w-4 h-4" />
-                    {proximoComplementar ? 'Orçamento complementar' : 'Orçamento'}
-                  </Button>
-                  {!osDoAgendamento &&
-                    (!selecionado.checklist_ok ? (
-                      <p className="text-sm font-bold text-amber-700 flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4" />
-                        Faça o checklist de entrada para liberar o orçamento e a O.S.
-                      </p>
-                    ) : (
-                      <Button
-                        onClick={() => setConfirmarOS(true)}
-                        disabled={!podeAbrir || abrindoOS}
-                        className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
-                      >
-                        {orcamentoPrincipal
-                          ? `Abrir O.S. (converter orçamento ${orcamentoPrincipal.codigo})`
-                          : 'Abrir O.S. no Dealernet'}
-                      </Button>
+                        {!s.kit_codigo && (
+                          <div className="flex items-center gap-2 pl-5">
+                            <div className="flex-1 [&_input]:h-8 [&_input]:text-xs">
+                              {empresaId && (
+                                <BuscaPeca
+                                  id={`peca-${s.id}`}
+                                  empresaId={empresaId}
+                                  value={novaPeca[s.id]?.referencia || ''}
+                                  onChange={(valor) =>
+                                    setNovaPeca((atual) => ({
+                                      ...atual,
+                                      [s.id]: {
+                                        referencia: valor,
+                                        quantidade: atual[s.id]?.quantidade || '1',
+                                      },
+                                    }))
+                                  }
+                                  onEscolher={(peca) => void adicionarPeca(s.id, peca)}
+                                  onConfirmarTexto={() => void adicionarPeca(s.id)}
+                                />
+                              )}
+                            </div>
+                            <Input
+                              value={novaPeca[s.id]?.quantidade || '1'}
+                              onChange={(e) =>
+                                setNovaPeca((atual) => ({
+                                  ...atual,
+                                  [s.id]: {
+                                    referencia: atual[s.id]?.referencia || '',
+                                    quantidade: e.target.value,
+                                  },
+                                }))
+                              }
+                              inputMode="decimal"
+                              aria-label="Quantidade"
+                              className="h-8 text-xs w-16"
+                            />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => adicionarPeca(s.id)}
+                              disabled={!novaPeca[s.id]?.referencia?.trim()}
+                              className="h-8 gap-1"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Peça
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     ))}
-                </div>
-                {pendenciasOrcamento.length > 0 && (
-                  <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                    <p className="font-bold">Para gerar o orçamento falta:</p>
-                    <ul className="list-disc pl-4">
-                      {pendenciasOrcamento.map((p) => (
-                        <li key={p}>{p}</li>
-                      ))}
-                    </ul>
                   </div>
                 )}
-                {osDoAgendamento ? (
-                  <>
-                    <p className="w-full text-sm font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" />
-                      O.S. {osDoAgendamento} aberta no Dealernet para este agendamento
-                    </p>
-                    <div className="w-full flex flex-wrap items-center justify-between gap-2 text-sm">
-                      {(() => {
-                        const a = assinaturaDo(osDoAgendamento, 'os')
-                        if (!a)
-                          return (
-                            <span className="text-slate-600">
-                              O.S. ainda não assinada pelo cliente.
-                            </span>
-                          )
-                        const vencido =
-                          a.status === 'pendente' &&
-                          !!a.expira_em &&
-                          new Date(a.expira_em).getTime() < Date.now()
-                        return (
-                          <span
-                            className={
-                              a.status === 'assinado'
-                                ? 'text-emerald-700'
-                                : a.status === 'recusado' || vencido
-                                  ? 'text-rose-700'
-                                  : 'text-amber-700'
-                            }
-                          >
-                            {a.status === 'assinado'
-                              ? `O.S. assinada por ${a.signatario_nome} em ${new Date(a.assinado_em).toLocaleString('pt-BR')}${a.modo === 'presencial' ? ' (presencial)' : ''}.`
-                              : a.status === 'recusado'
-                                ? `O.S. recusada pelo cliente${a.motivo_recusa ? ` (${a.motivo_recusa})` : ''}.`
-                                : vencido
-                                  ? 'Link de assinatura da O.S. expirado.'
-                                  : 'Aguardando assinatura da O.S. pelo cliente.'}
-                          </span>
-                        )
-                      })()}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPreviaOS(true)}
-                        className="gap-1.5"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        Documento da O.S. · imprimir · assinar
-                      </Button>
-                    </div>
-                    {(() => {
-                      const a = assinaturaDo(osDoAgendamento, 'os')
-                      return a && a.status === 'assinado' && empresaId ? (
-                        <AcoesAssinatura
-                          assinatura={a}
-                          empresaId={empresaId}
-                          onAtualizado={() => void carregarAssinaturas()}
-                        />
-                      ) : null
-                    })()}
-                    <div className="w-full flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span
-                        className={
-                          selecionado.vistoria_dealernet ? 'text-emerald-700' : 'text-amber-700'
-                        }
-                      >
-                        {selecionado.vistoria_dealernet
-                          ? `Vistoria ${selecionado.vistoria_dealernet} gravada no Dealernet.`
-                          : `Vistoria não gravada no Dealernet${
-                              selecionado.vistoria_mensagem
-                                ? `: ${selecionado.vistoria_mensagem}`
-                                : '.'
-                            }`}
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={reenviarVistoria}
-                        disabled={enviandoVistoria}
-                      >
-                        {enviandoVistoria
-                          ? 'Enviando...'
-                          : selecionado.vistoria_dealernet
-                            ? 'Reenviar vistoria'
-                            : 'Enviar vistoria'}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  orcamentoPrincipal &&
-                  orcamentoPendente && (
-                    <p className="w-full text-xs font-semibold text-amber-700">
-                      Registre e grave a resposta do cliente para todos os itens do orçamento{' '}
-                      {orcamentoPrincipal.codigo} para liberar a abertura da O.S.
-                    </p>
-                  )
-                )}
 
-                {orcamentos.map((o) => {
-                  const convertido = !!o.os
-                  return (
-                    <div key={o.codigo} className="w-full space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span className="text-slate-700">
-                          <b>Orçamento {o.codigo}</b>
-                          {o.complementar && (
-                            <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700">
-                              complementar
-                            </span>
-                          )}
-                          {convertido ? (
-                            <span className="text-emerald-700">
-                              {' '}
-                              · itens autorizados na O.S. {o.os}
-                            </span>
-                          ) : null}
-                          {(() => {
-                            const a = assinaturaDo(o.codigo)
-                            if (!a) return null
-                            const vencido =
-                              a.status === 'pendente' &&
-                              !!a.expira_em &&
-                              new Date(a.expira_em).getTime() < Date.now()
-                            const rotulo =
-                              a.status === 'assinado'
-                                ? `assinado por ${a.signatario_nome} em ${new Date(a.assinado_em).toLocaleString('pt-BR')}`
-                                : a.status === 'recusado'
-                                  ? `recusado pelo cliente${a.motivo_recusa ? ` (${a.motivo_recusa})` : ''}`
-                                  : vencido
-                                    ? 'link de assinatura expirado'
-                                    : 'aguardando assinatura do cliente'
+                <div
+                  id="secao-finalizar"
+                  className="scroll-mt-4 border-t border-slate-100 pt-3 flex flex-wrap items-end justify-between gap-3"
+                >
+                  <div className="text-sm text-slate-600 space-y-0.5">
+                    <p>Mão de obra: {formatCurrency(totais.maoDeObra)}</p>
+                    <p>Peças: {formatCurrency(totais.pecas)}</p>
+                    <p className="text-base font-extrabold text-slate-900">
+                      Total estimado: {formatCurrency(totais.total)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={abrirDialogOrcamento}
+                      disabled={!podeOrcar || gerandoOrcamento}
+                      className="gap-1.5"
+                      title={pendenciasOrcamento.join(' ') || undefined}
+                    >
+                      <FileText className="w-4 h-4" />
+                      {proximoComplementar ? 'Orçamento complementar' : 'Orçamento'}
+                    </Button>
+                    {!osDoAgendamento &&
+                      (!selecionado.checklist_ok ? (
+                        <p className="text-sm font-bold text-amber-700 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4" />
+                          Faça o checklist de entrada para liberar o orçamento e a O.S.
+                        </p>
+                      ) : (
+                        <Button
+                          onClick={() => setConfirmarOS(true)}
+                          disabled={!podeAbrir || abrindoOS}
+                          className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
+                        >
+                          {orcamentoPrincipal
+                            ? `Abrir O.S. (converter orçamento ${orcamentoPrincipal.codigo})`
+                            : 'Abrir O.S. no Dealernet'}
+                        </Button>
+                      ))}
+                  </div>
+                  {pendenciasOrcamento.length > 0 && (
+                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <p className="font-bold">Para gerar o orçamento falta:</p>
+                      <ul className="list-disc pl-4">
+                        {pendenciasOrcamento.map((p) => (
+                          <li key={p}>{p}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {osDoAgendamento ? (
+                    <>
+                      <p className="w-full text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        O.S. {osDoAgendamento} aberta no Dealernet para este agendamento
+                      </p>
+                      <div className="w-full flex flex-wrap items-center justify-between gap-2 text-sm">
+                        {(() => {
+                          const a = assinaturaDo(osDoAgendamento, 'os')
+                          if (!a)
                             return (
-                              <span
-                                className={
-                                  a.status === 'assinado'
-                                    ? 'text-emerald-700'
-                                    : a.status === 'recusado' || vencido
-                                      ? 'text-rose-700'
-                                      : 'text-amber-700'
-                                }
-                              >
-                                {' '}
-                                · {rotulo}
+                              <span className="text-slate-600">
+                                O.S. ainda não assinada pelo cliente.
                               </span>
                             )
-                          })()}
-                          <span className={o.enviado_em ? 'text-emerald-700' : 'text-slate-600'}>
-                            {o.enviado_em
-                              ? ` · enviado por e-mail em ${new Date(o.enviado_em).toLocaleString('pt-BR')}`
-                              : ' · ainda não enviado ao cliente'}
-                          </span>
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPreviaOrcamento(o.codigo)}
-                            className="gap-1.5"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            Visualizar · e-mail · imprimir
-                          </Button>
-                          {!convertido && osDoAgendamento && o.complementar && (
-                            <Button
-                              size="sm"
-                              onClick={() => incluirNaOS(o.codigo)}
-                              disabled={
-                                assinaturaDo(o.codigo)?.status !== 'assinado' ||
-                                !autorizacaoCompleta(o.codigo) ||
-                                incluindoOrcamento === o.codigo
+                          const vencido =
+                            a.status === 'pendente' &&
+                            !!a.expira_em &&
+                            new Date(a.expira_em).getTime() < Date.now()
+                          return (
+                            <span
+                              className={
+                                a.status === 'assinado'
+                                  ? 'text-emerald-700'
+                                  : a.status === 'recusado' || vencido
+                                    ? 'text-rose-700'
+                                    : 'text-amber-700'
                               }
-                              className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
                             >
-                              {incluindoOrcamento === o.codigo
-                                ? 'Incluindo...'
-                                : `Incluir na O.S. ${osDoAgendamento}`}
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                      {!convertido && o.complementar && (
-                        <p
-                          className={`text-xs font-semibold ${
-                            assinaturaDo(o.codigo)?.status === 'assinado'
-                              ? 'text-emerald-700'
-                              : 'text-amber-800'
-                          }`}
+                              {a.status === 'assinado'
+                                ? `O.S. assinada por ${a.signatario_nome} em ${new Date(a.assinado_em).toLocaleString('pt-BR')}${a.modo === 'presencial' ? ' (presencial)' : ''}.`
+                                : a.status === 'recusado'
+                                  ? `O.S. recusada pelo cliente${a.motivo_recusa ? ` (${a.motivo_recusa})` : ''}.`
+                                  : vencido
+                                    ? 'Link de assinatura da O.S. expirado.'
+                                    : 'Aguardando assinatura da O.S. pelo cliente.'}
+                            </span>
+                          )
+                        })()}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setPreviaOS(true)}
+                          className="gap-1.5"
                         >
-                          {assinaturaDo(o.codigo)?.status !== 'assinado'
-                            ? 'Complementar: o cliente precisa ver as fotos e assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
-                            : !autorizacaoCompleta(o.codigo)
-                              ? 'Assinado pelo cliente: confira as respostas abaixo e clique em "Gravar autorização".'
-                              : osDoAgendamento
-                                ? `Pronto: clique em "Incluir na O.S. ${osDoAgendamento}".`
-                                : 'Pronto: depois que a O.S. for aberta, os itens autorizados podem ser incluídos.'}
-                        </p>
-                      )}
+                          <FileText className="w-3.5 h-3.5" />
+                          Documento da O.S. · imprimir · assinar
+                        </Button>
+                      </div>
                       {(() => {
-                        const a = assinaturaDo(o.codigo)
+                        const a = assinaturaDo(osDoAgendamento, 'os')
                         return a && a.status === 'assinado' && empresaId ? (
                           <AcoesAssinatura
                             assinatura={a}
@@ -2369,38 +2251,186 @@ export default function Agendamentos() {
                           />
                         ) : null
                       })()}
-                      {!convertido && empresaId && (
-                        <AutorizacaoOrcamento
-                          key={o.codigo}
-                          empresaId={empresaId}
-                          agendamentoCodigo={selecionado.codigo}
-                          orcamentoCodigo={o.codigo}
-                          onSituacao={(c) =>
-                            setSituacaoOrcamentos((atual) => ({ ...atual, [o.codigo]: c }))
+                      <div className="w-full flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span
+                          className={
+                            selecionado.vistoria_dealernet ? 'text-emerald-700' : 'text-amber-700'
                           }
-                          assinatura={(() => {
-                            const a = assinaturaDo(o.codigo)
-                            return a && a.status === 'assinado'
-                              ? {
-                                  nome: a.signatario_nome,
-                                  em: a.assinado_em,
-                                  decisoes: a.decisoes ?? [],
+                        >
+                          {selecionado.vistoria_dealernet
+                            ? `Vistoria ${selecionado.vistoria_dealernet} gravada no Dealernet.`
+                            : `Vistoria não gravada no Dealernet${
+                                selecionado.vistoria_mensagem
+                                  ? `: ${selecionado.vistoria_mensagem}`
+                                  : '.'
+                              }`}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={reenviarVistoria}
+                          disabled={enviandoVistoria}
+                        >
+                          {enviandoVistoria
+                            ? 'Enviando...'
+                            : selecionado.vistoria_dealernet
+                              ? 'Reenviar vistoria'
+                              : 'Enviar vistoria'}
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    orcamentoPrincipal &&
+                    orcamentoPendente && (
+                      <p className="w-full text-xs font-semibold text-amber-700">
+                        Registre e grave a resposta do cliente para todos os itens do orçamento{' '}
+                        {orcamentoPrincipal.codigo} para liberar a abertura da O.S.
+                      </p>
+                    )
+                  )}
+
+                  {orcamentos.map((o) => {
+                    const convertido = !!o.os
+                    return (
+                      <div key={o.codigo} className="w-full space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                          <span className="text-slate-700">
+                            <b>Orçamento {o.codigo}</b>
+                            {o.complementar && (
+                              <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700">
+                                complementar
+                              </span>
+                            )}
+                            {convertido ? (
+                              <span className="text-emerald-700">
+                                {' '}
+                                · itens autorizados na O.S. {o.os}
+                              </span>
+                            ) : null}
+                            {(() => {
+                              const a = assinaturaDo(o.codigo)
+                              if (!a) return null
+                              const vencido =
+                                a.status === 'pendente' &&
+                                !!a.expira_em &&
+                                new Date(a.expira_em).getTime() < Date.now()
+                              const rotulo =
+                                a.status === 'assinado'
+                                  ? `assinado por ${a.signatario_nome} em ${new Date(a.assinado_em).toLocaleString('pt-BR')}`
+                                  : a.status === 'recusado'
+                                    ? `recusado pelo cliente${a.motivo_recusa ? ` (${a.motivo_recusa})` : ''}`
+                                    : vencido
+                                      ? 'link de assinatura expirado'
+                                      : 'aguardando assinatura do cliente'
+                              return (
+                                <span
+                                  className={
+                                    a.status === 'assinado'
+                                      ? 'text-emerald-700'
+                                      : a.status === 'recusado' || vencido
+                                        ? 'text-rose-700'
+                                        : 'text-amber-700'
+                                  }
+                                >
+                                  {' '}
+                                  · {rotulo}
+                                </span>
+                              )
+                            })()}
+                            <span className={o.enviado_em ? 'text-emerald-700' : 'text-slate-600'}>
+                              {o.enviado_em
+                                ? ` · enviado por e-mail em ${new Date(o.enviado_em).toLocaleString('pt-BR')}`
+                                : ' · ainda não enviado ao cliente'}
+                            </span>
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setPreviaOrcamento(o.codigo)}
+                              className="gap-1.5"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              Visualizar · e-mail · imprimir
+                            </Button>
+                            {!convertido && osDoAgendamento && o.complementar && (
+                              <Button
+                                size="sm"
+                                onClick={() => incluirNaOS(o.codigo)}
+                                disabled={
+                                  assinaturaDo(o.codigo)?.status !== 'assinado' ||
+                                  !autorizacaoCompleta(o.codigo) ||
+                                  incluindoOrcamento === o.codigo
                                 }
-                              : null
-                          })()}
-                        />
-                      )}
-                      {!convertido && o.complementar && !osDoAgendamento && (
-                        <p className="text-xs text-slate-600">
-                          Complementar: depois que a O.S. for aberta, os itens autorizados deste
-                          orçamento podem ser incluídos nela.
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
+                                className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
+                              >
+                                {incluindoOrcamento === o.codigo
+                                  ? 'Incluindo...'
+                                  : `Incluir na O.S. ${osDoAgendamento}`}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                        {!convertido && o.complementar && (
+                          <p
+                            className={`text-xs font-semibold ${
+                              assinaturaDo(o.codigo)?.status === 'assinado'
+                                ? 'text-emerald-700'
+                                : 'text-amber-800'
+                            }`}
+                          >
+                            {assinaturaDo(o.codigo)?.status !== 'assinado'
+                              ? 'Complementar: o cliente precisa ver as fotos e assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
+                              : !autorizacaoCompleta(o.codigo)
+                                ? 'Assinado pelo cliente: confira as respostas abaixo e clique em "Gravar autorização".'
+                                : osDoAgendamento
+                                  ? `Pronto: clique em "Incluir na O.S. ${osDoAgendamento}".`
+                                  : 'Pronto: depois que a O.S. for aberta, os itens autorizados podem ser incluídos.'}
+                          </p>
+                        )}
+                        {(() => {
+                          const a = assinaturaDo(o.codigo)
+                          return a && a.status === 'assinado' && empresaId ? (
+                            <AcoesAssinatura
+                              assinatura={a}
+                              empresaId={empresaId}
+                              onAtualizado={() => void carregarAssinaturas()}
+                            />
+                          ) : null
+                        })()}
+                        {!convertido && empresaId && (
+                          <AutorizacaoOrcamento
+                            key={o.codigo}
+                            empresaId={empresaId}
+                            agendamentoCodigo={selecionado.codigo}
+                            orcamentoCodigo={o.codigo}
+                            onSituacao={(c) =>
+                              setSituacaoOrcamentos((atual) => ({ ...atual, [o.codigo]: c }))
+                            }
+                            assinatura={(() => {
+                              const a = assinaturaDo(o.codigo)
+                              return a && a.status === 'assinado'
+                                ? {
+                                    nome: a.signatario_nome,
+                                    em: a.assinado_em,
+                                    decisoes: a.decisoes ?? [],
+                                  }
+                                : null
+                            })()}
+                          />
+                        )}
+                        {!convertido && o.complementar && !osDoAgendamento && (
+                          <p className="text-xs text-slate-600">
+                            Complementar: depois que a O.S. for aberta, os itens autorizados deste
+                            orçamento podem ser incluídos nela.
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
+            </fieldset>
           </div>
         )}
       </div>

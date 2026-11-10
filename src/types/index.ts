@@ -184,6 +184,8 @@ export interface ResolucaoModelo {
 
 export interface OrdemServico extends RecordModel {
   status: OSStatus
+  /** Chave da O.S. no Dealernet aberta a partir desta (vínculo gravado na abertura). */
+  os_dealernet?: string
   veiculo_id: string
   cliente_id: string
   empresa_id: string

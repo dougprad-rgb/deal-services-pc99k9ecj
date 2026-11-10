@@ -219,7 +219,28 @@ describe('encerramento e nota (gestão)', () => {
     expect((await operacoes()).filter((o) => GRAVACOES.includes(o))).toEqual([])
   })
 
-  it('encerra a O.S. no Tipo de O.S. com a condição de pagamento', async () => {
+  it('sem a assinatura da O.S. o Tipo de O.S. não é encerrado', async () => {
+    const r = await os('admin.a', 'encerrar', { ...dados, os_chave: 557999 })
+    expect(r.dados).toMatchObject({ success: false, assinatura_pendente: true })
+    expect(r.dados.mensagem).toContain('assinada pelo cliente')
+    expect(await operacoes()).not.toContain('OFICINAENCERRA')
+  })
+
+  it('encerra a O.S. assinada no Tipo de O.S. com a condição de pagamento', async () => {
+    // Assinatura da O.S. já concluída (referência = chave da O.S.).
+    const criada = await chamar('/api/collections/assinaturas/records', {
+      token: inject('superToken'),
+      corpo: {
+        empresa_id: lojaA,
+        tipo: 'os',
+        referencia: '557076',
+        token: 'teste-encerrar-assinada',
+        status: 'assinado',
+      },
+    })
+    expect(criada.status).toBe(200)
+    const lista = await os('admin.a', 'detalhe', { chave: 557076 })
+    expect(lista.dados.os.assinada).toBe(true)
     const r = await os('admin.a', 'encerrar', dados)
     expect(r.dados).toMatchObject({ success: true })
     const enc = (await falso.chamadas()).find((c) => c.operacao === 'OFICINAENCERRA')
