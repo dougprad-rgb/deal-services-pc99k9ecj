@@ -13,6 +13,59 @@
  */
 import http from 'node:http'
 
+/**
+ * Modelos da marca (MODELOVEICULO): 60 versões do Onix (mais de 50: a varredura precisa abrir o
+ * prefixo), o Tracker cadastrado depois, um modelo de outra marca cadastrado como CHEVROLET,
+ * um cadastro de chassi e uma versão de outra marca.
+ */
+const MODELOS_FS = [
+  ...Array.from({ length: 60 }, (_, i) => ({
+    codigo: 9000 + i,
+    descricao: `ONIX ${i < 30 ? 'LT' : 'PREMIER'} 1.0 ${String(i).padStart(2, '0')}`,
+    familia: 'ONIX',
+    familia_codigo: 50,
+    marca: 'CHEVROLET',
+  })),
+  {
+    codigo: 9800,
+    descricao: 'TRACKER RS 1.2 TURBO',
+    familia: 'TRACKER',
+    familia_codigo: 51,
+    marca: 'CHEVROLET',
+    montadora: '1TR1',
+  },
+  {
+    codigo: 9801,
+    descricao: 'TRACKER LT 1.0 TURBO',
+    familia: '00-1TR2 - Cadastro Automatico',
+    familia_codigo: 52,
+    marca: 'CHEVROLET',
+  },
+  { codigo: 9900, descricao: 'JEEP/COMPASS LONGITUDE', familia: '', marca: 'CHEVROLET' },
+  { codigo: 9901, descricao: 'Chassi: 9BG123 - Motor: 1', familia: '', marca: 'CHEVROLET' },
+  { codigo: 9902, descricao: 'ARGO DRIVE 1.0', familia: 'ARGO', familia_codigo: 60, marca: 'FIAT' },
+]
+
+/** Padrão LIKE do SQL Server ("começa com") como expressão regular. */
+const comoLike = (padrao) => {
+  let re = ''
+  for (let i = 0; i < padrao.length; i++) {
+    const c = padrao[i]
+    if (c === '%') re += '.*'
+    else if (c === '_') re += '.'
+    else if (c === '[') {
+      const fim = padrao.indexOf(']', i + 2)
+      let dentro = padrao.slice(i + 1, fim)
+      const nega = dentro.startsWith('^')
+      if (nega) dentro = dentro.slice(1)
+      const escapado = dentro.replace(/[\\\]^]/g, '\\$&').replace(/-(?=.)/g, '-')
+      re += (nega ? '[^' : '[') + escapado + ']'
+      i = fim
+    } else re += c.replace(/[.*+?^${}()|\\]/g, '\\$&')
+  }
+  return new RegExp('^' + re, 'i')
+}
+
 const envelope = (operacao, corpo, classe = 'WS_Oficina') =>
   '<?xml version="1.0" encoding="utf-8"?>' +
   '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body>' +
@@ -210,6 +263,43 @@ const PADRAO = {
     return envelope('KIT', `<Sdt_fskitout>${kit}</Sdt_fskitout>`, 'WS_FastServiceApi')
   },
   // O.S. do Dealernet (fase 1 a 3): consultas pelo FastService; gravações pelo aws_oficina.
+  // Modelos (FastService): filtro de descrição é o LIKE do SQL Server com "%" no fim (aceita
+  // [lista], [^lista], % e _) e no máximo 50 por consulta, como o Dealernet.
+  MODELOVEICULO: (corpo) => {
+    const descricao = campo(corpo, 'ModeloVeiculo_Descricao').toUpperCase()
+    const marca = campo(corpo, 'Marca_Descricao').toUpperCase()
+    if (!descricao && !marca) {
+      return envelope(
+        'MODELOVEICULO',
+        '<Sdt_fsmodeloveiculoout><SDT_FSModeloVeiculoOut xmlns="DealerNet"><ModeloVeiculo_Codigo>0</ModeloVeiculo_Codigo>' +
+          '<Mensagem>Deve ser usado pelo menos um parâmetro para pesquisa de Modelo de Veículo</Mensagem>' +
+          '</SDT_FSModeloVeiculoOut></Sdt_fsmodeloveiculoout>',
+        'WS_FastServiceApi',
+      )
+    }
+    const lista = MODELOS_FS.filter(
+      (v) => (!marca || v.marca === marca) && comoLike(descricao).test(v.descricao.toUpperCase()),
+    )
+      // O Dealernet não devolve em ordem alfabética.
+      .sort((a, b) => b.codigo - a.codigo)
+      .slice(0, 50)
+    const xml = lista
+      .map(
+        (v) =>
+          `<SDT_FSModeloVeiculoOut xmlns="DealerNet"><ModeloVeiculo_Codigo>${v.codigo}</ModeloVeiculo_Codigo>` +
+          `<ModeloMontadora_Codigo>${v.montadora || ''}</ModeloMontadora_Codigo>` +
+          `<ModeloVeiculo_Descricao>${v.descricao}</ModeloVeiculo_Descricao>` +
+          `<FamiliaModelo_Codigo>${v.familia_codigo || 0}</FamiliaModelo_Codigo>` +
+          `<FamiliaModelo_Descricao>${v.familia || ''}</FamiliaModelo_Descricao>` +
+          `<Marca_Descricao>${v.marca}</Marca_Descricao><Mensagem /></SDT_FSModeloVeiculoOut>`,
+      )
+      .join('')
+    return envelope(
+      'MODELOVEICULO',
+      `<Sdt_fsmodeloveiculoout>${xml}</Sdt_fsmodeloveiculoout>`,
+      'WS_FastServiceApi',
+    )
+  },
   ORDEMSERVICOCONSULTA: (corpo) => {
     const chave = Number(campo(corpo, 'Chave') || 0)
     const numero = Number(campo(corpo, 'NumeroOS') || 0)

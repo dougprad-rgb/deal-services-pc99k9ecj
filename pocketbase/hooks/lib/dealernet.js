@@ -326,7 +326,8 @@ function chamar(cfg, operacao, corpo, servico) {
         SOAPAction: '"DealerNetaction/' + ws.acao + '.' + operacao + '"',
       },
       body: envelope,
-      timeout: 60,
+      // Varreduras longas (cardápio) usam um limite menor por chamada.
+      timeout: cfg.timeout || 60,
     })
     const raw = res.raw || ''
     if (res.statusCode < 200 || res.statusCode >= 300) {

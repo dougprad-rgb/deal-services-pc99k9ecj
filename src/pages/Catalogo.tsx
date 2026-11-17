@@ -54,6 +54,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
+import { CardapioModelos } from '@/components/catalogo/CardapioModelos'
 
 const CATEGORIAS_SERVICO: { id: CategoriaServico; label: string }[] = [
   { id: 'revisao', label: 'Revisão Periódica' },
@@ -80,7 +81,7 @@ export const Catalogo: React.FC = () => {
   // Consultor e técnico consultam o catálogo; criar, importar, editar e excluir é da gestão.
   const podeEditar = pode('cadastros')
 
-  const [abaAtiva, setAbaAtiva] = useState<'servicos' | 'pecas' | 'kits'>('servicos')
+  const [abaAtiva, setAbaAtiva] = useState<'cardapio' | 'servicos' | 'pecas' | 'kits'>('cardapio')
   const [busca, setBusca] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>('todas')
   const [apenasAtivos, setApenasAtivos] = useState(false)
@@ -644,6 +645,19 @@ export const Catalogo: React.FC = () => {
       {/* Navegação entre Abas (no celular quebra de linha: a aba Kits ficava fora da tela) */}
       <div className="flex flex-wrap border-b border-slate-200 bg-white rounded-t-2xl px-3 pt-2">
         <button
+          data-tutorial="catalogo-cardapio"
+          onClick={() => setAbaAtiva('cardapio')}
+          className={`flex items-center gap-2 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            abaAtiva === 'cardapio'
+              ? 'border-[#2563EB] text-[#2563EB]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Cardápio por modelo</span>
+        </button>
+
+        <button
           onClick={() => {
             setAbaAtiva('servicos')
             setCategoriaFiltro('todas')
@@ -698,8 +712,14 @@ export const Catalogo: React.FC = () => {
         </button>
       </div>
 
+      {abaAtiva === 'cardapio' && empresaAtiva ? (
+        <CardapioModelos empresaId={empresaAtiva.id} podeEditar={podeEditar} />
+      ) : null}
+
       {/* Barra de Busca e Filtros */}
-      <div className="bg-white p-4 rounded-b-2xl border border-t-0 border-[#E3E8EF] shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+      <div
+        className={`${abaAtiva === 'cardapio' ? 'hidden' : ''} bg-white p-4 rounded-b-2xl border border-t-0 border-[#E3E8EF] shadow-sm flex flex-col md:flex-row items-center justify-between gap-3`}
+      >
         <div className="relative w-full md:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <Input
