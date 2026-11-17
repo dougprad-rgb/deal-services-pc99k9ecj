@@ -54,6 +54,7 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   '/os-dealernet': 'operacao',
   '/relatorio-vendas': 'vendas',
   '/catalogo': 'operacao',
+  '/tutorial': 'operacao',
   '/clientes': 'atendimento',
   '/empresas': 'operacao',
   '/de-para': 'cadastros',

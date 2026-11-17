@@ -24,6 +24,8 @@ import AprovacaoPublica from './pages/AprovacaoPublica'
 import AssinarDocumento from './pages/AssinarDocumento'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
+import Tutorial from './pages/Tutorial'
+import { TutorialProvider } from './components/tutorial/TutorialContext'
 
 // Carregado sob demanda: evita colocar o recharts (~380kB) no bundle principal
 // pra todo mundo, já que só quem abre essa tela precisa dele.
@@ -55,7 +57,13 @@ const App = () => (
           <Route path="/assinar/:token" element={<AssinarDocumento />} />
 
           {/* Rotas autenticadas sob o Layout global */}
-          <Route element={<Layout />}>
+          <Route
+            element={
+              <TutorialProvider>
+                <Layout />
+              </TutorialProvider>
+            }
+          >
             <Route path="/" element={<Index />} />
             <Route path="/agendamentos" element={<Agendamentos />} />
             <Route path="/recepcao" element={<Recepcao />} />
@@ -73,6 +81,7 @@ const App = () => (
             />
             <Route path="/os-dealernet" element={<OsDealernet />} />
             <Route path="/catalogo" element={<Catalogo />} />
+            <Route path="/tutorial" element={<Tutorial />} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/empresas" element={<Empresas />} />
             <Route path="/de-para" element={<DePara />} />
