@@ -3,6 +3,7 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { offlineSync } from '@/services/offlineSync'
 import {
+  GraduationCap,
   Wrench,
   ClipboardCheck,
   LayoutDashboard,
@@ -42,6 +43,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { toast } from 'sonner'
+import { OfertaTutorial } from '@/components/tutorial/OfertaTutorial'
+import { TutorialGuia } from '@/components/tutorial/TutorialGuia'
+import { useTutorial } from '@/components/tutorial/TutorialContext'
 
 // Operação é o que se usa com o carro na porta. Cadastro é o que se mexe de vez
 // em quando, sentado — por isso Clientes saiu daqui.
@@ -176,6 +180,18 @@ export default function Layout() {
       return novo
     })
 
+  // Tutorial guiado: o item de menu do passo precisa estar à vista (grupo aberto e, no
+  // celular, a gaveta do menu aberta); nos outros passos a gaveta fecha para mostrar a tela.
+  const { passo: passoTutorial } = useTutorial()
+  useEffect(() => {
+    if (!passoTutorial) return
+    const noMenu = passoTutorial.menu ?? (passoTutorial.alvo?.includes('"perfil"') ? '' : null)
+    if (noMenu === null) return setMobileMenuOpen(false)
+    const grupos = gruposDaRota(noMenu)
+    setAbertos((a) => ({ ...a, ...Object.fromEntries(grupos.map((g) => [g, true])) }))
+    if (window.innerWidth < 1024) setMobileMenuOpen(true)
+  }, [passoTutorial])
+
   // Redirect to login if unauthenticated
   useEffect(() => {
     if (!carregando && !user) {
@@ -213,6 +229,7 @@ export default function Layout() {
       <NavLink
         key={item.path}
         to={item.path}
+        data-tutorial={`menu:${item.path}`}
         onClick={() => setMobileMenuOpen(false)}
         className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150 ${
           isActive
@@ -324,13 +341,23 @@ export default function Layout() {
                   2,
                 ),
               )}
+            {/* Ajuda: fora dos grupos, sempre à vista para todos os perfis. */}
+            <div className="pt-2 mt-2 border-t border-slate-800 space-y-1">
+              <p className="px-3.5 pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Ajuda
+              </p>
+              {renderLink({ label: 'Tutorial', path: '/tutorial', icon: GraduationCap })}
+            </div>
           </nav>
         </div>
 
         {/* Footer Area: Empresa / Config / User */}
         <div className="shrink-0 p-3 border-t border-slate-800 space-y-2">
           {/* Active Empresa Badge */}
-          <div className="bg-[#131B24] p-2.5 rounded-xl border border-slate-800 flex items-center gap-2.5">
+          <div
+            data-tutorial="perfil"
+            className="bg-[#131B24] p-2.5 rounded-xl border border-slate-800 flex items-center gap-2.5"
+          >
             <div className="w-8 h-8 rounded-lg bg-[#243142] flex items-center justify-center text-slate-300 shrink-0">
               <Building2 className="w-4 h-4 text-[#2563EB]" />
             </div>
@@ -488,6 +515,7 @@ export default function Layout() {
         {/* tabIndex: a área com rolagem precisa ser alcançável pelo teclado (WCAG). */}
         <main
           tabIndex={0}
+          data-tutorial="conteudo"
           aria-label="Conteúdo da página"
           className={`flex-1 overflow-y-auto focus:outline-none ${modoApp ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'}`}
         >
@@ -538,6 +566,9 @@ export default function Layout() {
           </div>
         </main>
       </div>
+      <TutorialGuia />
+      {/* Dentro do app (?app=1) quem oferece o tutorial é o próprio app. */}
+      <OfertaTutorial oculta={modoApp} />
     </div>
   )
 }

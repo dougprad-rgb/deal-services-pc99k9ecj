@@ -25,6 +25,8 @@ const TELAS: [string, RegExp][] = [
 ]
 
 async function entrar(page: Page, usuario: string) {
+  // Sem a oferta do tutorial do primeiro acesso (tem teste próprio no fim do arquivo).
+  await page.addInitScript(() => localStorage.setItem('dealsys:tutorial-oferta-desligada', '1'))
   await page.goto('/login')
   await page.locator('#email').fill(`${usuario}@teste.dev`)
   await page.locator('#password').fill(SENHA)
@@ -191,4 +193,34 @@ test('Agenda: tipo de O.S. escolhido pelo nome (lista do Dealernet), agrupado', 
   await page.goto('/')
   await page.waitForTimeout(1500)
   await page.screenshot({ path: `test-results/tour/${info.project.name}-painel.png` })
+})
+
+test('primeiro acesso oferece o tutorial uma vez; "Agora não" não pergunta de novo', async ({
+  page,
+}) => {
+  await page.goto('/login')
+  await page.locator('#email').fill('consultor.a@teste.dev')
+  await page.locator('#password').fill(SENHA)
+  await page.getByRole('button', { name: /entrar no sistema/i }).click()
+  const oferta = page.getByRole('dialog', { name: /primeiro acesso/i })
+  await expect(oferta).toBeVisible({ timeout: 20_000 })
+  await expect(oferta).toContainText('Consultor')
+  await oferta.getByRole('button', { name: 'Agora não' }).click()
+  await expect(oferta).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Menu principal' })).toBeVisible()
+  await expect(oferta).toBeHidden()
+})
+
+test('"Começar o tutorial" na oferta abre o tutorial guiado do perfil', async ({ page }) => {
+  await page.goto('/login')
+  await page.locator('#email').fill('tecnico.a@teste.dev')
+  await page.locator('#password').fill(SENHA)
+  await page.getByRole('button', { name: /entrar no sistema/i }).click()
+  await page.getByRole('button', { name: 'Começar o tutorial' }).click({ timeout: 20_000 })
+  const guia = page.getByRole('dialog', { name: /bem-vindo/i })
+  await expect(guia).toContainText('Técnico')
+  await expect(guia).toContainText(/passo 1 de \d+/i)
+  // O técnico não recebe passo de Agendamentos (não abre essa tela).
+  await expect(guia).not.toContainText('Agendamentos')
 })

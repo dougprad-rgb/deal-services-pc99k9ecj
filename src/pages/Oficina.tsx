@@ -522,7 +522,10 @@ export const Oficina: React.FC = () => {
       </div>
 
       {/* Kanban Board (4 Colunas) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div
+        data-tutorial="oficina-quadro"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
         {KANBAN_COLUMNS.map((col) => {
           const colOrdens = cards.filter((c) => c.coluna === col.id)
 

@@ -33,6 +33,8 @@ const TELAS = [
 
 
 async function entrar(page: Page) {
+  // Sem a oferta do tutorial do primeiro acesso (tem teste próprio na fumaça).
+  await page.addInitScript(() => localStorage.setItem('dealsys:tutorial-oferta-desligada', '1'))
   await page.goto('/login')
   await page.locator('#email').fill('admin.a@teste.dev')
   await page.locator('#password').fill(SENHA)
