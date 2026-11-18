@@ -3,7 +3,7 @@
  * (só entram os tópicos das telas que o perfil abre). O app tem o mesmo tutorial, com as telas
  * dele (dealsys-mobile: src/lib/tutorial.ts).
  */
-import { perfilPermite, rotuloDoPerfil, type Perfil, type Permissao } from '@/lib/perfis'
+import { perfilPermite, rotuloDoPerfil, type Perfil, type Permissao } from './perfis'
 
 export interface PassoTutorial {
   titulo: string
