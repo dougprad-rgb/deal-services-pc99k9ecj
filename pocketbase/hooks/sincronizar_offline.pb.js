@@ -78,6 +78,7 @@ routerAdd(
           novaOrdem.set('valor_total', d.valor_total || 0)
           novaOrdem.set('token_aprovacao', $security.randomString(32))
           novaOrdem.set('status_envio_whatsapp', 'pendente')
+          require(`${__hooks}/lib/notificacoes.js`).marcarAutor(novaOrdem, e.auth, 'criado_por')
           $app.save(novaOrdem)
 
           resultados.push({
@@ -90,7 +91,11 @@ routerAdd(
           const d = op.dados || {}
           if (d.ordemId && d.status) {
             const ordem = $app.findRecordById('ordens_servico', d.ordemId)
+            const antes = ordem.getString('status')
             ordem.set('status', d.status)
+            if (antes !== d.status) {
+              require(`${__hooks}/lib/notificacoes.js`).marcarAutor(ordem, e.auth, 'orcamento_por')
+            }
             $app.save(ordem)
             resultados.push({
               localId: op.localId,

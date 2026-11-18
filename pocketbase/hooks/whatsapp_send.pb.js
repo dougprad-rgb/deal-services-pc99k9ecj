@@ -123,6 +123,10 @@ routerAdd(
     ) {
       ordem.set('status', 'aguardando_aprovacao')
     }
+    // Quem enviou é quem recebe o aviso quando o cliente aprovar.
+    if (ordem.getString('status') === 'aguardando_aprovacao') {
+      require(`${__hooks}/lib/notificacoes.js`).marcarAutor(ordem, e.auth, 'orcamento_por')
+    }
 
     $app.save(ordem)
 

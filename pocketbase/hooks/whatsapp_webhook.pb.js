@@ -116,6 +116,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
                   ordem.set('status', 'aprovado')
                   ordem.set('status_envio_whatsapp', 'entregue')
                   $app.save(ordem)
+                  require(`${__hooks}/lib/notificacoes.js`).ordemAprovada(ordem.id)
                 } else if (
                   normalizedText === 'recuso' ||
                   normalizedText === 'recusar' ||
