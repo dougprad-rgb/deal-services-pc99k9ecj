@@ -16,6 +16,7 @@ export function Placa({ placa, className = '' }: { placa?: string | null; classN
   return (
     <span
       className={`inline-flex flex-col min-w-[5.5rem] overflow-hidden rounded-md border-[1.5px] border-slate-900 bg-white align-middle ${className}`}
+      role="img"
       aria-label={`Placa ${texto}`}
     >
       <span
