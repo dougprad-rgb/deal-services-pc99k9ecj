@@ -3452,6 +3452,8 @@ routerAdd(
           atualizarOrcamentoDo(agLocal.id, ret.chave, {
             id_local: idLocal || undefined,
             complementar: complementar,
+            // Quem fez o orçamento recebe o aviso quando o cliente aprovar.
+            criado_por: e.auth ? e.auth.id : '',
             tipo_os: tipoOs,
             gerado_em: new Date().toISOString(),
             os_vinculada: osAberta || '',

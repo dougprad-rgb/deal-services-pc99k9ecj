@@ -275,6 +275,8 @@ routerAdd('POST', '/backend/v1/assinatura-publica/{token}/assinar', (e) => {
   rec.set('ip', e.realIP())
   rec.set('navegador', String(e.request.header.get('User-Agent') || '').slice(0, 1000))
   $app.save(rec)
+  // Orçamento aprovado (principal ou complementar): avisa quem fez o orçamento.
+  require(`${__hooks}/lib/notificacoes.js`).orcamentoDealernetAssinado(rec)
   return e.json(200, { status: 'assinado', assinado_em: rec.getString('assinado_em') })
 })
 

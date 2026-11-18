@@ -43,6 +43,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { toast } from 'sonner'
+import { SinoNotificacoes } from '@/components/notificacoes/SinoNotificacoes'
 import { OfertaTutorial } from '@/components/tutorial/OfertaTutorial'
 import { TutorialGuia } from '@/components/tutorial/TutorialGuia'
 import { useTutorial } from '@/components/tutorial/TutorialContext'
@@ -499,6 +500,8 @@ export default function Layout() {
                 </span>
               )}
             </div>
+
+            {empresaAtiva && <SinoNotificacoes empresaId={empresaAtiva.id} />}
 
             {/* User Avatar */}
             <div className="flex items-center gap-2 pl-1">

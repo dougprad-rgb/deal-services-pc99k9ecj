@@ -130,6 +130,9 @@ routerAdd('POST', '/backend/v1/aprovacao/{id}', (e) => {
     tx.save(ordem)
   })
 
+  // Quem fez o orçamento recebe o aviso (aprovação total ou parcial).
+  require(`${__hooks}/lib/notificacoes.js`).ordemAprovada(os.id)
+
   const final = $app.findRecordById('ordens_servico', os.id)
   return e.json(200, {
     status: final.getString('status'),

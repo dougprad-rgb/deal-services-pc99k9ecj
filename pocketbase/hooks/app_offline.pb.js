@@ -138,6 +138,7 @@ routerAdd(
           os.set('token_aprovacao', $security.randomString(32))
           os.set('status_envio_whatsapp', 'pendente')
           if (agendamento) os.set('agendamento_id', agendamento.id)
+          require(`${__hooks}/lib/notificacoes.js`).marcarAutor(os, e.auth, 'criado_por')
         }
         os.set('cliente_id', cliente.id)
         os.set('veiculo_id', veiculo.id)
@@ -240,7 +241,11 @@ routerAdd(
       if (STATUS.indexOf(b.status) < 0) {
         return e.json(400, { success: false, mensagem: 'Situação inválida: ' + b.status })
       }
+      const antes = os.getString('status')
       os.set('status', b.status)
+      if (antes !== b.status) {
+        require(`${__hooks}/lib/notificacoes.js`).marcarAutor(os, e.auth, 'orcamento_por')
+      }
       $app.save(os)
       return e.json(200, { success: true, status: b.status })
     }
