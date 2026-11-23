@@ -624,7 +624,105 @@ function resultado(res) {
   }
 }
 
+/**
+ * Serviços dos agendamentos do dia pelo AGENDAMENTOCONSULTA do FastService: o do aws_oficina
+ * (AGENDAMENTOCONSULTAR) não traz o Tipo de O.S. nem as peças. Uma chamada para o dia todo.
+ * → { ok, erro, porCodigo: { [agendamento]: [{ codigo, referencia, descricao, tipo_os,
+ *     tipo_os_sigla, tempo, valor, quantidade, kit_codigo, pecas: [{ codigo, referencia,
+ *     descricao, quantidade, valor }] }] } }
+ */
+function servicosDosAgendamentos(cfg, documento, dia) {
+  const res = wf.chamar(
+    cfg,
+    'AGENDAMENTOCONSULTA',
+    wf.credenciais(cfg) +
+      wf.campos([
+        [
+          'Sdt_fsagendamentoconsultain',
+          {
+            xml: wf.campos([
+              ['Chave', 0],
+              ['VeiculoPlaca', ''],
+              ['DataInicial', dia + 'T00:00:00'],
+              ['DataFinal', dia + 'T23:59:59'],
+              [
+                'Documentos',
+                {
+                  xml: wf.campos([
+                    ['DocumentosItem', { xml: wf.campos([['NroDocumento', documento]]) }],
+                  ]),
+                },
+              ],
+            ]),
+          },
+        ],
+      ]),
+    'fastservice',
+  )
+  if (!res.ok) return { ok: false, erro: res.erro, porCodigo: {} }
+  const porCodigo = {}
+  wf.filhos(wf.achar(res.raiz, 'Sdt_fsagendamentooutlista'), 'SDT_FSAgendamentoOut').forEach(
+    (a) => {
+      const codigo = wf.num(a, 'Chave')
+      if (!codigo) return
+      porCodigo[codigo] = wf.filhos(wf.filho(a, 'Servicos'), 'Servico').map((s) => ({
+        codigo: wf.num(s, 'TMO'),
+        referencia: wf.txt(s, 'TMOReferencia').trim(),
+        descricao: wf.txt(s, 'Descricao').trim(),
+        tipo_os: wf.num(s, 'TipoOS'),
+        tipo_os_sigla: wf.txt(s, 'TipoOSSigla').trim(),
+        tempo: wf.num(s, 'Tempo'),
+        valor: wf.num(s, 'ValorUnitario'),
+        quantidade: wf.num(s, 'Quantidade') || 1,
+        kit_codigo: wf.num(s, 'KitCodigo'),
+        pecas: wf.filhos(wf.filho(s, 'Produtos'), 'Produto').map((p) => ({
+          codigo: wf.num(p, 'Produto'),
+          referencia: wf.txt(p, 'ProdutoReferencia').trim(),
+          descricao: wf.txt(p, 'Descricao').trim(),
+          quantidade: wf.num(p, 'Quantidade') || 1,
+          valor: wf.num(p, 'ValorUnitario'),
+        })),
+      }))
+    },
+  )
+  return { ok: true, erro: '', porCodigo: porCodigo }
+}
+
+/**
+ * PDF da O.S. no modelo de impressão do próprio Dealernet (SOLICITACAOIMPRESSAOOS). Só funciona
+ * com a loja configurada no Dealernet para o modelo de OS do webservice; senão vem a mensagem
+ * dele (ex.: "Empresa não está configurada para utilizar o modelo de OS 39").
+ * → { ok, erro, nome, pdf (base64) }
+ */
+function impressaoOS(cfg, documento, numero, sigla) {
+  const res = wf.chamar(
+    cfg,
+    'SOLICITACAOIMPRESSAOOS',
+    wf.credenciais(cfg) +
+      wf.campos([
+        ['Empresa_documento', documento],
+        ['Os_numero', parseInt(numero, 10) || 0],
+        ['Tipoossigla', String(sigla || '')],
+      ]),
+    'fastservice',
+  )
+  if (!res.ok) return { ok: false, erro: res.erro, nome: '', pdf: '' }
+  const item = wf.filhos(wf.achar(res.raiz, 'Sdt_fsimpressaoosoutlista'), 'SDT_FSImpressaoOSOut')[0]
+  const pdf = item ? wf.txt(item, 'ConteudoBase64').trim() : ''
+  if (!pdf) {
+    return {
+      ok: false,
+      erro: (item && wf.txt(item, 'Mensagem').trim()) || 'O Dealernet não devolveu o PDF da O.S.',
+      nome: '',
+      pdf: '',
+    }
+  }
+  return { ok: true, erro: '', nome: wf.txt(item, 'NomeArquivo').trim() || 'OS.pdf', pdf: pdf }
+}
+
 module.exports = {
+  impressaoOS: impressaoOS,
+  servicosDosAgendamentos: servicosDosAgendamentos,
   documentoDaLoja: documentoDaLoja,
   montarOS: montarOS,
   consultarOS: consultarOS,

@@ -6,6 +6,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Atendimento: seção da etapa atual (EtapasAtendimento) — onde a pessoa deve agir agora. */
+.etapa-atual {
+  outline: 3px solid #2563eb;
+  outline-offset: 4px;
+  border-radius: 1rem;
+  scroll-margin-top: 1rem;
+}
+
 @layer base {
   body {
     font-family:

@@ -16,6 +16,8 @@ import Clientes from './pages/Clientes'
 import Empresas from './pages/Empresas'
 import DePara from './pages/DePara'
 import ChecklistMarca from './pages/ChecklistMarca'
+import Cardapios from './pages/Cardapios'
+import CadastroErp from './pages/CadastroErp'
 import Catalogo from './pages/Catalogo'
 import Integracao from './pages/Integracao'
 import OsDealernet from './pages/OsDealernet'
@@ -86,6 +88,12 @@ const App = () => (
             <Route path="/empresas" element={<Empresas />} />
             <Route path="/de-para" element={<DePara />} />
             <Route path="/checklist-marca" element={<ChecklistMarca />} />
+            <Route path="/cardapios" element={<Cardapios />} />
+            <Route
+              path="/cadastro/servicos"
+              element={<CadastroErp key="servico" tipo="servico" />}
+            />
+            <Route path="/cadastro/pecas" element={<CadastroErp key="peca" tipo="peca" />} />
             <Route path="/integracao" element={<Integracao />} />
             <Route path="/integracao/email" element={<IntegracaoCanal canal="email" />} />
             <Route path="/integracao/sms" element={<IntegracaoCanal canal="sms" />} />

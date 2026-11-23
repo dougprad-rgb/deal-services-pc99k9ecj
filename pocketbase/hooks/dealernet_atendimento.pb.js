@@ -46,6 +46,7 @@ routerAdd(
       enviar_orcamento: 'atendimento',
       assinatura_dealernet: 'atendimento',
       sincronizar_pecas: 'cadastros',
+      erp_trazer: 'cadastros',
     }
     const permissaoAcao = PERMISSAO_DA_ACAO[acao] || 'operacao'
     if (!acesso.pode(e.auth, empresaId, permissaoAcao)) return acesso.semPermissao(e, permissaoAcao)
@@ -512,16 +513,18 @@ routerAdd(
           0,
           { ag: agendamentoLocalId },
         )
-        if (!lista || lista.length === 0) return { osId: '', pendentes: -1, ok: false }
+        if (!lista || lista.length === 0)
+          return { osId: '', pendentes: -1, ok: false, mensagem: '' }
         const itens = JSON.parse(lista[0].getString('itens_checklist') || '[]') || []
         const pendentes = itens.filter((i) => !i || i.status === 'nao_verificado').length
         return {
           osId: lista[0].id,
           pendentes: pendentes,
           ok: itens.length > 0 && pendentes === 0,
+          mensagem: 'Conclua o checklist: ' + pendentes + ' item(ns) sem verificação.',
         }
       } catch (_) {
-        return { osId: '', pendentes: -1, ok: false }
+        return { osId: '', pendentes: -1, ok: false, mensagem: '' }
       }
     }
 
@@ -698,6 +701,43 @@ routerAdd(
      * (têm código e resposta). Se o agendamento já tem vistoria enviada, ela é atualizada.
      * Grava o resultado no agendamento; nunca lança.
      */
+    /** Número da vistoria (walkaround) gravada na O.S. do Dealernet, ou 0. Só leitura. */
+    const vistoriaDaOS = (osCodigo) => {
+      try {
+        const r = wf.chamar(
+          cfg,
+          'VISTORIAGET',
+          wf.campos([
+            [
+              'Sdt_oficina',
+              {
+                xml:
+                  wf.credenciais(cfg) +
+                  wf.campos([
+                    ['Empresa', cfg.empresaWf],
+                    ['Chave', inteiro(osCodigo)],
+                  ]),
+              },
+            ],
+            ['Itemavaliausadouso', 'WAL'],
+            [
+              'Sdt_vistoria',
+              {
+                xml: wf.campos([
+                  ['Vistoria_Codigo', 0],
+                  ['Vistoria_Chave', inteiro(osCodigo)],
+                  ['Vistoria_Origem', 'OS'],
+                ]),
+              },
+            ],
+          ]),
+        )
+        return r.ok ? wf.num(wf.achar(r.raiz, 'Sdt_vistoria'), 'Vistoria_Codigo') : 0
+      } catch (_) {
+        return 0
+      }
+    }
+
     const enviarVistoria = (agLocal, osCodigo, veiculoCodigo, placa) => {
       const resultado = { success: false, vistoria: 0, mensagem: '' }
       try {
@@ -742,7 +782,10 @@ routerAdd(
           ])
         }
 
-        const vistoriaAnterior = inteiro(agLocal.getString('vistoria_dealernet'))
+        // Reenvio atualiza a vistoria que já existe na O.S. (mesmo se a gravação anterior não
+        // ficou registrada aqui), em vez de criar outra.
+        const vistoriaAnterior =
+          inteiro(agLocal.getString('vistoria_dealernet')) || vistoriaDaOS(osCodigo)
         const res = wf.chamar(
           cfg,
           'VISTORIA',
@@ -771,8 +814,11 @@ routerAdd(
           resultado.mensagem = res.erro
         } else {
           const ret = wf.retorno(res.raiz)
-          const codigo = wf.num(wf.achar(res.raiz, 'Sdt_vistoria'), 'Vistoria_Codigo')
-          resultado.success = ret.status === '1' && codigo > 0
+          let codigo = wf.num(wf.achar(res.raiz, 'Sdt_vistoria'), 'Vistoria_Codigo')
+          // O Dealernet grava a vistoria mas devolve o número zerado: relê pela O.S.
+          // (VISTORIAGET) para saber se ficou gravada e com que número.
+          if (!codigo && ret.status !== '0') codigo = vistoriaDaOS(osCodigo)
+          resultado.success = codigo > 0
           resultado.vistoria = codigo
           resultado.mensagem = resultado.success
             ? 'Vistoria ' +
@@ -1016,6 +1062,31 @@ routerAdd(
         })),
       }))
 
+      // Tipo de O.S., kit e peças de cada serviço: só o FastService traz (uma chamada para o
+      // dia). Sem ele, a agenda segue com os serviços do aws_oficina.
+      try {
+        const fs = require(`${__hooks}/lib/fastservice.js`)
+        const loja = fs.documentoDaLoja(cfg)
+        const doDia = loja.documento
+          ? fs.servicosDosAgendamentos(cfg, loja.documento, data)
+          : { ok: false, porCodigo: {} }
+        todos.forEach((a) => {
+          const servicos = doDia.porCodigo[a.codigo]
+          if (!servicos || !servicos.length) return
+          a.tmos = servicos.map((s) => {
+            const daAgenda =
+              a.tmos.filter((t) => t.referencia.toUpperCase() === s.referencia.toUpperCase())[0] ||
+              {}
+            return Object.assign({}, daAgenda, s, {
+              descricao: s.descricao || daAgenda.descricao || '',
+              tempo: s.tempo || daAgenda.tempo || 0,
+            })
+          })
+        })
+      } catch (err) {
+        console.log('[dealernet] peças/tipo de O.S. da agenda (FastService): ' + err)
+      }
+
       // Na agenda do Workflow: CON = confirmado, AGE = agendado ainda sem confirmação,
       // CAN = cancelado. A lista traz os dois primeiros; a tela mostra qual é qual.
       // Com a O.S. aberta o Workflow pode mudar o status do agendamento; ele continua
@@ -1129,6 +1200,8 @@ routerAdd(
           a.checklist_os_id = ck.osId
           a.checklist_pendentes = ck.pendentes
           a.checklist_ok = ck.ok
+          // KM do checklist (ou da abertura da O.S.): a agenda do Dealernet costuma vir com 0.
+          a.km_checklist = kmDoChecklist(ck.osId)
         }
 
         // O que foi cancelado no Dealernet deixa de valer aqui também (o Workflow cancela
@@ -1569,6 +1642,260 @@ routerAdd(
     // Peças por descrição ou referência, direto no PRODUTO do FastService (com estoque). Sem
     // resultado lá, o serviço interno (visao), que guarda o cadastro de produtos do gateway
     // (CONSULTA_PRODUTO) e é renovado quando passa de 24 h.
+    /**
+     * Tipo de Produto e "original" de cada referência, pelo cadastro do Dealernet no serviço
+     * interno (peça sem tipo é consultada pelo código). Falhando, devolve {} (sem selo).
+     */
+    const origemDasReferencias = (referencias) => {
+      const lista = referencias.filter(Boolean)
+      if (!lista.length) return {}
+      try {
+        const r = $http.send({
+          url:
+            ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '') +
+            '/produtos/qualificar',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            referencias: lista,
+            url_gateway: cfg.url.replace(/aws_oficina\.aspx/i, 'aws_gateway.aspx'),
+            usuario: cfg.usuario,
+            senha: cfg.senha,
+            empresa: cfg.empresaWf,
+          }),
+          timeout: 60,
+        })
+        return (r.json && r.json.itens) || {}
+      } catch (_) {
+        return {}
+      }
+    }
+    const comOrigem = (pecas) => {
+      const origem = origemDasReferencias(pecas.map((p) => p.referencia))
+      return pecas.map((p) => {
+        const q = origem[p.referencia] || {}
+        return Object.assign({}, p, {
+          tipo: p.tipo || q.tipo || '',
+          original:
+            typeof p.original === 'boolean'
+              ? p.original
+              : typeof q.original === 'boolean'
+                ? q.original
+                : null,
+        })
+      })
+    }
+
+    // ------------------------------------------------------------------ erp_servicos / erp_pecas
+    // Cadastro › Serviços e Peças: o que o ERP (Dealernet, pelo FastService) tem, só leitura,
+    // com o item do catálogo da loja já ligado a ele (De/Para) quando houver.
+    const ligadosNoCatalogo = (tipo, referencias) => {
+      const mapa = {}
+      if (!referencias.length) return mapa
+      try {
+        $app
+          .findRecordsByFilter(
+            'de_para',
+            "empresa_id = {:e} && tipo = {:t} && registro_id != ''",
+            '',
+            5000,
+            0,
+            { e: empresaId, t: tipo },
+          )
+          .forEach((d) => {
+            const ref = d.getString('codigo_dealernet').trim()
+            if (referencias.indexOf(ref) >= 0 && !mapa[ref])
+              mapa[ref] = { id: d.getString('registro_id'), nome: d.getString('registro_nome') }
+          })
+      } catch (_) {}
+      return mapa
+    }
+    const semRepetir = (lista) => {
+      const vistos = {}
+      return lista.filter((x) => {
+        if (!x.codigo || vistos[x.codigo]) return false
+        vistos[x.codigo] = true
+        return true
+      })
+    }
+    const tmoJson = (t) => ({
+      codigo: t.codigo,
+      referencia: t.referencia,
+      descricao: t.descricao,
+      tempo: t.tempo,
+      valor_hora: t.valor_hora,
+      // Preço do serviço = tempo (horas) x valor da hora no ERP.
+      valor: Math.round((t.tempo || 0) * (t.valor_hora || 0) * 100) / 100,
+      cobrar: t.cobrar,
+    })
+    const pecaJson = (p) => ({
+      codigo: p.codigo,
+      referencia: p.referencia,
+      descricao: p.descricao,
+      marca: p.marca,
+      estoque: p.estoque,
+      publico: p.publico,
+      sugerido: p.sugerido,
+      garantia: p.garantia,
+      reposicao: p.reposicao,
+    })
+
+    if (acao === 'erp_servicos' || acao === 'erp_pecas') {
+      const termo = String(body.termo || '').trim()
+      if (termo.length < 2) return e.json(200, { success: true, itens: [] })
+      const pareceReferencia = !/\s/.test(termo) && /\d/.test(termo)
+      if (acao === 'erp_servicos') {
+        // Com a sigla do Tipo de O.S. (o da tela ou o padrão da Integração) vem o valor da hora.
+        const sigla = (fsTipoDoAtendimento() || {}).sigla || ''
+        const porRef = pareceReferencia
+          ? fsTmos({ referencias: [termo], sigla: sigla })
+          : { ok: true, tmos: [] }
+        const porDesc = fsTmos({ descricao: termo, sigla: sigla })
+        if (!porDesc.ok && !porRef.tmos.length)
+          return e.json(200, { success: false, mensagem: porDesc.erro || 'O ERP não respondeu.' })
+        const itens = semRepetir(porRef.tmos.concat(porDesc.tmos)).slice(0, 60).map(tmoJson)
+        const ligados = ligadosNoCatalogo(
+          'servico',
+          itens.map((t) => t.referencia),
+        )
+        return e.json(200, {
+          success: true,
+          itens: itens.map((t) => Object.assign(t, { catalogo: ligados[t.referencia] || null })),
+        })
+      }
+      const porRef = pareceReferencia
+        ? fsProdutos({ referencias: [termo], limite: 10 })
+        : { ok: true, produtos: [] }
+      const porDesc = fsProdutos({ descricao: termo, limite: 50 })
+      if (!porDesc.ok && !porRef.produtos.length)
+        return e.json(200, { success: false, mensagem: porDesc.erro || 'O ERP não respondeu.' })
+      const itens = comOrigem(
+        semRepetir(porRef.produtos.concat(porDesc.produtos)).slice(0, 60).map(pecaJson),
+      )
+      const refs = itens.map((p) => p.referencia)
+      const ligados = ligadosNoCatalogo('peca', refs)
+      // Sem De/Para: a peça do catálogo com o mesmo código também conta.
+      const semLigacao = refs.filter((r) => r && !ligados[r])
+      if (semLigacao.length) {
+        try {
+          $app
+            .findRecordsByFilter('pecas_catalogo', 'empresa_id = {:e}', '', 5000, 0, {
+              e: empresaId,
+            })
+            .forEach((r) => {
+              const c = r.getString('codigo').trim()
+              if (semLigacao.indexOf(c) >= 0 && !ligados[c])
+                ligados[c] = { id: r.id, nome: r.getString('nome') }
+            })
+        } catch (_) {}
+      }
+      return e.json(200, {
+        success: true,
+        itens: itens.map((p) => Object.assign(p, { catalogo: ligados[p.referencia] || null })),
+      })
+    }
+
+    // ------------------------------------------------------------------ erp_trazer
+    // Traz o serviço ou a peça do ERP para o catálogo da loja (para usar nos kits), com o preço
+    // conferido no ERP de novo, e grava a ligação no De/Para. Nada é gravado no Dealernet
+    // (origem = 'erp' fica fora da fila de envio).
+    if (acao === 'erp_trazer') {
+      const tipo = body.tipo === 'servico' ? 'servico' : 'peca'
+      const ref = String(body.referencia || '').trim()
+      if (!ref) return e.json(400, { success: false, mensagem: 'Informe a referência.' })
+      let doErp = null
+      if (tipo === 'servico') {
+        const r = fsTmos({ referencias: [ref], sigla: (fsTipoDoAtendimento() || {}).sigla || '' })
+        const t = r.tmos.filter((x) => x.referencia === ref)[0]
+        if (t) doErp = tmoJson(t)
+      } else {
+        const r = fsProdutos({ referencias: [ref], limite: 10 })
+        const p = r.produtos.filter((x) => x.referencia === ref)[0]
+        if (p) doErp = pecaJson(p)
+      }
+      if (!doErp)
+        return e.json(404, { success: false, mensagem: 'Não encontrado no ERP: ' + ref + '.' })
+      // O catálogo da loja exige preço: sem preço no ERP, não traz.
+      const precoErp = tipo === 'servico' ? doErp.valor : doErp.publico || doErp.sugerido || 0
+      if (!(precoErp > 0))
+        return e.json(400, {
+          success: false,
+          mensagem:
+            tipo === 'servico'
+              ? 'O ERP não deu preço para este serviço no Tipo de O.S. escolhido. Escolha outro Tipo de O.S.'
+              : 'A peça está sem preço no ERP.',
+        })
+
+      const colecao = tipo === 'servico' ? 'servicos_catalogo' : 'pecas_catalogo'
+      let rec = null
+      const ligado = ligadosNoCatalogo(tipo, [ref])[ref]
+      if (ligado) {
+        try {
+          rec = $app.findRecordById(colecao, ligado.id)
+          if (rec.getString('empresa_id') !== empresaId) rec = null
+        } catch (_) {
+          rec = null
+        }
+      }
+      if (!rec && tipo === 'peca') {
+        try {
+          rec = $app.findFirstRecordByFilter(
+            'pecas_catalogo',
+            'empresa_id = {:e} && codigo = {:c}',
+            { e: empresaId, c: ref },
+          )
+        } catch (_) {}
+      }
+      const novo = !rec
+      if (novo) {
+        rec = new Record($app.findCollectionByNameOrId(colecao))
+        rec.set('empresa_id', empresaId)
+        rec.set('ativo', true)
+      }
+      rec.set('nome', doErp.descricao.slice(0, 200) || ref)
+      rec.set('origem', 'erp')
+      if (tipo === 'servico') {
+        if (novo) rec.set('categoria', 'outros')
+        rec.set('preco', doErp.valor)
+        rec.set('tempo_estimado_minutos', Math.round((doErp.tempo || 0) * 60))
+        rec.set('descricao', 'TMO ' + ref + ' no ERP')
+      } else {
+        rec.set('codigo', ref)
+        rec.set('fabricante', doErp.marca || '')
+        if (novo) rec.set('unidade', 'un')
+        // Preço público do ERP (sem ele, o sugerido).
+        rec.set('preco', doErp.publico || doErp.sugerido || 0)
+        rec.set('estoque', doErp.estoque || 0)
+      }
+      $app.save(rec)
+
+      let dp = null
+      try {
+        dp = $app.findFirstRecordByFilter(
+          'de_para',
+          'empresa_id = {:e} && tipo = {:t} && codigo_dealernet = {:c}',
+          { e: empresaId, t: tipo, c: ref },
+        )
+      } catch (_) {}
+      if (!dp) {
+        dp = new Record($app.findCollectionByNameOrId('de_para'))
+        dp.set('empresa_id', empresaId)
+        dp.set('tipo', tipo)
+        dp.set('codigo_dealernet', ref)
+        dp.set('ativo', true)
+      }
+      dp.set('descricao', doErp.descricao || ref)
+      dp.set('registro_id', rec.id)
+      dp.set('registro_nome', rec.getString('nome'))
+      $app.save(dp)
+
+      return e.json(200, {
+        success: true,
+        novo: novo,
+        registro: { id: rec.id, nome: rec.getString('nome'), preco: rec.getFloat('preco') },
+      })
+    }
+
     if (acao === 'buscar_peca') {
       const termo = String(body.termo || '').trim()
       if (termo.length >= 2) {
@@ -1595,14 +1922,15 @@ routerAdd(
         if (pecas.length) {
           return e.json(200, {
             success: true,
-            pecas: pecas,
+            // Selo de original pelo Tipo de Produto do Dealernet.
+            pecas: comOrigem(pecas),
             fonte: 'fastservice',
             catalogo: { total: pecas.length, atualizado_em: null, sincronizando: false, erro: '' },
           })
         }
       }
     }
-    if (acao === 'buscar_peca' || acao === 'sincronizar_pecas') {
+    if (acao === 'buscar_peca' || acao === 'sincronizar_pecas' || acao === 'qualificar_pecas') {
       const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
       const sincronizar = () => {
         try {
@@ -1627,6 +1955,103 @@ routerAdd(
       if (acao === 'sincronizar_pecas') {
         const s = sincronizar()
         return e.json(200, { success: !(s && s.erro && !s.sincronizando), catalogo: s })
+      }
+
+      // ---------------------------------------------------------------- qualificar_pecas
+      // Original ou não, pelo Tipo de Produto do cadastro do Dealernet (nenhum webservice traz
+      // o ProdutoMarca_Genuino). Recebe as peças do kit ({ peca_id, referencia }); a referência
+      // do De/Para da peça vale no lugar da do catálogo. Só leitura.
+      if (acao === 'qualificar_pecas') {
+        const pecas = (Array.isArray(body.pecas) ? body.pecas : []).slice(0, 300)
+        const refDoDePara = {}
+        const ids = pecas.map((p) => String((p && p.peca_id) || '')).filter(Boolean)
+        if (ids.length) {
+          try {
+            $app
+              .findRecordsByFilter(
+                'de_para',
+                "empresa_id = {:e} && tipo = 'peca' && registro_id != ''",
+                '',
+                5000,
+                0,
+                { e: empresaId },
+              )
+              .forEach((d) => {
+                const id = d.getString('registro_id')
+                if (ids.indexOf(id) >= 0 && !refDoDePara[id])
+                  refDoDePara[id] = d.getString('codigo_dealernet').trim()
+              })
+          } catch (_) {}
+        }
+        const comRef = pecas.map((p) => {
+          const id = String((p && p.peca_id) || '')
+          return {
+            peca_id: id,
+            referencia: refDoDePara[id] || String((p && p.referencia) || '').trim(),
+          }
+        })
+        const referencias = comRef.map((p) => p.referencia).filter(Boolean)
+        let dados = {}
+        if (referencias.length) {
+          try {
+            const r = $http.send({
+              url: visao + '/produtos/qualificar',
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              // Com as credenciais, a peça sem Tipo de Produto é consultada pelo código.
+              body: JSON.stringify({
+                referencias: referencias,
+                url_gateway: cfg.url.replace(/aws_oficina\.aspx/i, 'aws_gateway.aspx'),
+                usuario: cfg.usuario,
+                senha: cfg.senha,
+                empresa: cfg.empresaWf,
+              }),
+              timeout: 90,
+            })
+            dados = r.json || {}
+          } catch (err) {
+            return e.json(200, {
+              success: false,
+              mensagem: 'Serviço de catálogo indisponível: ' + err,
+            })
+          }
+        }
+        const itens = dados.itens || {}
+        // Cadastro vazio, velho ou ainda sem o Tipo de Produto: pede a renovação.
+        const idade = dados.atualizado_em
+          ? Date.now() - new Date(dados.atualizado_em + 'Z').getTime()
+          : Infinity
+        let sincronizando = !!dados.sincronizando
+        // No expediente o Dealernet recusa a exportação completa (fica para a madrugada).
+        const recusadoNoExpediente = /expediente/i.test(String(dados.erro || ''))
+        if (
+          referencias.length &&
+          !sincronizando &&
+          !recusadoNoExpediente &&
+          (!dados.total || !dados.com_tipo || idade > 24 * 3600 * 1000)
+        ) {
+          const s = sincronizar()
+          if (s && s.sincronizando) sincronizando = true
+        }
+        return e.json(200, {
+          success: true,
+          pecas: comRef.map((p) => {
+            const q = itens[p.referencia] || {}
+            return {
+              peca_id: p.peca_id,
+              referencia: p.referencia,
+              encontrada: !!q.encontrada,
+              tipo: q.tipo || '',
+              original: typeof q.original === 'boolean' ? q.original : null,
+            }
+          }),
+          catalogo: {
+            total: dados.total || 0,
+            atualizado_em: dados.atualizado_em || null,
+            sincronizando: sincronizando,
+            com_tipo: !!dados.com_tipo,
+          },
+        })
       }
 
       const termo = String(body.termo || '').trim()
@@ -1665,7 +2090,11 @@ routerAdd(
         const s = sincronizar()
         if (s && s.sincronizando) catalogo.sincronizando = true
       }
-      return e.json(200, { success: true, pecas: dados.itens || [], catalogo: catalogo })
+      return e.json(200, {
+        success: true,
+        pecas: comOrigem(dados.itens || []),
+        catalogo: catalogo,
+      })
     }
 
     // ------------------------------------------------------------------ buscar_tmo
@@ -1816,14 +2245,8 @@ routerAdd(
           .trim()
       } catch (_) {}
       const mesmaMarca = (a, b) =>
-        String(a)
-          .normalize('NFD')
-          .replace(/[̀-ͯ]/g, '')
-          .toUpperCase() ===
-        String(b)
-          .normalize('NFD')
-          .replace(/[̀-ͯ]/g, '')
-          .toUpperCase()
+        String(a).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase() ===
+        String(b).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
       // No FastService a peça sem preço na tabela da loja vem com valor zero.
       const pecaSemPreco =
         lido.fonte === 'fastservice' && kit.tmos.some((t) => t.pecas.some((p) => !(p.valor > 0)))
@@ -2810,7 +3233,7 @@ routerAdd(
           mensagem:
             checklist.osId === ''
               ? 'Faça o checklist de entrada do veículo antes de abrir a O.S.'
-              : 'Conclua o checklist: ' + checklist.pendentes + ' item(ns) sem verificação.',
+              : checklist.mensagem,
         })
       }
 
@@ -2928,6 +3351,14 @@ routerAdd(
             const osLocal = $app.findRecordById('ordens_servico', checklist.osId)
             osLocal.set('os_dealernet', String(numeroOs))
             $app.save(osLocal)
+            // O KM aceito pelo Dealernet na abertura vale para os próximos orçamentos.
+            try {
+              const v = $app.findRecordById('veiculos', osLocal.getString('veiculo_id'))
+              if (inteiro(body.km) > v.getInt('quilometragem')) {
+                v.set('quilometragem', inteiro(body.km))
+                $app.save(v)
+              }
+            } catch (_) {}
           }
         } catch (err) {
           console.log('[dealernet] falha ao gravar vínculo agendamento/O.S.: ' + err)
@@ -3342,9 +3773,6 @@ routerAdd(
             'Veículo sem cadastro no Dealernet para este cliente: cadastre o veículo no Dealernet e atualize a agenda.',
         })
       }
-      if (!inteiro(body.km)) {
-        return e.json(200, { success: false, mensagem: 'Informe o KM atual do veículo.' })
-      }
       const prazoEntrega = inteiro(body.prazo_entrega_dias)
       if (prazoEntrega < 1) {
         return e.json(200, { success: false, mensagem: 'Informe o prazo de entrega (dias).' })
@@ -3357,11 +3785,19 @@ routerAdd(
           mensagem: 'Agendamento não encontrado no sistema. Atualize a agenda e tente de novo.',
         })
       }
-      if (!situacaoChecklist(agLocal.id).ok) {
+      const ckOrc = situacaoChecklist(agLocal.id)
+      if (!ckOrc.ok) {
         return e.json(200, {
           success: false,
-          mensagem: 'Faça o checklist de entrada do veículo antes de gerar o orçamento.',
+          mensagem: ckOrc.osId
+            ? ckOrc.mensagem
+            : 'Faça o checklist de entrada do veículo antes de gerar o orçamento.',
         })
+      }
+      // KM da tela ou, sem ele, o do checklist (que guarda também o KM da abertura da O.S.).
+      if (!inteiro(body.km)) body.km = kmDoChecklist(ckOrc.osId)
+      if (!inteiro(body.km)) {
+        return e.json(200, { success: false, mensagem: 'Informe o KM atual do veículo.' })
       }
       // O primeiro orçamento do atendimento é o principal (vira a O.S.); os seguintes são
       // complementares e, com a O.S. aberta, ficam ligados a ela.
@@ -3380,6 +3816,10 @@ routerAdd(
           mensagem: 'Orçamento ' + repetido.codigo + ' já tinha sido gerado.',
         })
       }
+      // Complementar só quando já existe orçamento no atendimento. A O.S. pode ser aberta sem
+      // orçamento (só o checklist é obrigatório): o primeiro orçamento feito depois dela continua
+      // sendo o principal, mas fica ligado à O.S. e, autorizado, entra nela.
+      const osAberta = recuperarOsDoLog(agLocal)
       const complementar = anteriores.length > 0
       // Orçamento complementar: cada serviço precisa de foto mostrando ao cliente por que o
       // item é necessário (evidências), além do motivo opcional.
@@ -3405,7 +3845,6 @@ routerAdd(
           })
         }
       }
-      const osAberta = recuperarOsDoLog(agLocal)
       const email = emailDoCliente(body.cliente_codigo, body.email)
       const dias = Math.max(1, Math.min(60, inteiro(body.validade_dias) || 7))
       // Horário de Brasília, como na abertura da O.S.
@@ -3544,7 +3983,8 @@ routerAdd(
       )
     }
 
-    // Orçamento complementar autorizado: os itens autorizados entram na O.S. já aberta.
+    // Orçamento autorizado com a O.S. já aberta (complementar, ou o principal feito depois da
+    // O.S.): os itens autorizados entram nela.
     if (acao === 'orcamento_incluir_os') {
       const agLocal = lerAgendamentoLocal(body.agendamento_codigo)
       const orcamento = inteiro(body.orcamento_codigo)
@@ -3555,7 +3995,7 @@ routerAdd(
       if (!osAberta) {
         return e.json(200, {
           success: false,
-          mensagem: 'Abra a O.S. do agendamento antes de incluir o orçamento complementar.',
+          mensagem: 'Abra a O.S. do agendamento antes de incluir o orçamento nela.',
         })
       }
       const item = orcamentosDo(agLocal).filter((o) => String(o.codigo) === String(orcamento))[0]
@@ -3585,7 +4025,7 @@ routerAdd(
         return e.json(200, {
           success: false,
           mensagem:
-            'O cliente ainda não assinou o orçamento complementar ' +
+            'O cliente ainda não assinou o orçamento ' +
             orcamento +
             '. Peça a assinatura (link ou presencial) na prévia do orçamento.',
         })
@@ -3610,7 +4050,7 @@ routerAdd(
       const conv = converterOrcamento(orcamento, c.AUT, body.km, osAberta)
       const sucesso = conv.ret.status === '1' && conv.ret.chave > 0
       const mensagem = sucesso
-        ? 'Orçamento complementar ' +
+        ? (item.complementar ? 'Orçamento complementar ' : 'Orçamento ') +
           orcamento +
           ': ' +
           c.AUT +
@@ -3686,3 +4126,41 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+/**
+ * Cadastro de peças do Dealernet (com o Tipo de Produto, que diz se a peça é original),
+ * renovado de madrugada: a exportação completa do CONSULTA_PRODUTO só é permitida fora do
+ * expediente. Só leitura.
+ */
+cronAdd('produtos_catalogo', '30 2 * * *', () => {
+  const wf = require(`${__hooks}/lib/dealernet.js`)
+  let empresaId = ''
+  try {
+    empresaId = $app.findFirstRecordByFilter('empresas', "codigo_dms != ''").id
+  } catch (_) {
+    return
+  }
+  let cfg
+  try {
+    cfg = wf.carregarConfig(empresaId)
+  } catch (_) {
+    return
+  }
+  const visao = ($os.getenv('VISAO_URL') || 'http://visao:8000').replace(/\/+$/, '')
+  try {
+    $http.send({
+      url: visao + '/produtos/sincronizar',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url_gateway: cfg.url.replace(/aws_oficina\.aspx/i, 'aws_gateway.aspx'),
+        usuario: cfg.usuario,
+        senha: cfg.senha,
+        empresa: cfg.empresaWf,
+      }),
+      timeout: 30,
+    })
+  } catch (err) {
+    console.log('[produtos_catalogo] ' + err)
+  }
+})

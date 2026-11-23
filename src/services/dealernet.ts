@@ -11,6 +11,8 @@ export interface AgendamentoWF {
   tipo: string
   observacao: string
   km: number
+  /** KM do checklist de entrada (ou da abertura da O.S.); a agenda costuma vir com 0. */
+  km_checklist?: number
   cliente_codigo: number
   cliente_nome: string
   prospect_codigo: number
@@ -54,6 +56,17 @@ export interface AgendamentoWF {
     tempo: number
     valor: number
     tipo_os: number
+    tipo_os_sigla?: string
+    quantidade?: number
+    kit_codigo?: number
+    /** Peças já previstas no agendamento (FastService). */
+    pecas?: Array<{
+      codigo: number
+      referencia: string
+      descricao: string
+      quantidade: number
+      valor: number
+    }>
   }>
 }
 
@@ -365,7 +378,15 @@ export const dealernetService = {
   buscarPeca(empresaId: string, termo: string) {
     return chamar<
       Resposta & {
-        pecas: Array<{ codigo: number; referencia: string; descricao: string; marca: string }>
+        pecas: Array<{
+          codigo: number
+          referencia: string
+          descricao: string
+          marca: string
+          /** Tipo de Produto no Dealernet e se é peça original (null = não se sabe). */
+          tipo?: string
+          original?: boolean | null
+        }>
         catalogo: {
           total: number
           atualizado_em: string | null
@@ -374,6 +395,50 @@ export const dealernetService = {
         }
       }
     >('buscar_peca', { empresa_id: empresaId, termo })
+  },
+
+  /**
+   * Original ou não, pelo Tipo de Produto do cadastro do Dealernet ("PEÇAS ORIGINAIS" x
+   * "PECAS NÃO ORIGINAIS"...). A referência do De/Para da peça vale no lugar da informada.
+   * `original` null = não achou a peça (ou o cadastro ainda está sendo baixado).
+   */
+  qualificarPecas(empresaId: string, pecas: Array<{ peca_id?: string; referencia?: string }>) {
+    return chamar<
+      Resposta & {
+        pecas: Array<{
+          peca_id: string
+          referencia: string
+          encontrada: boolean
+          tipo: string
+          original: boolean | null
+        }>
+        catalogo: { total: number; sincronizando: boolean; com_tipo: boolean }
+      }
+    >('qualificar_pecas', { empresa_id: empresaId, pecas })
+  },
+
+  /** Cadastro › Serviços: TMOs do ERP com tempo, valor da hora e preço (só leitura). */
+  erpServicos(empresaId: string, termo: string, tipoOs = 0) {
+    return chamar<Resposta & { itens: ServicoErp[] }>('erp_servicos', {
+      empresa_id: empresaId,
+      termo,
+      tipo_os: tipoOs || undefined,
+    })
+  },
+
+  /** Cadastro › Peças: peças do ERP com estoque, preços e origem (só leitura). */
+  erpPecas(empresaId: string, termo: string) {
+    return chamar<Resposta & { itens: PecaErp[] }>('erp_pecas', { empresa_id: empresaId, termo })
+  },
+
+  /**
+   * Traz o serviço ou a peça do ERP para o catálogo da loja (para usar nos kits), com o preço
+   * do ERP, e liga os dois no De/Para. Não grava nada no Dealernet.
+   */
+  erpTrazer(empresaId: string, tipo: 'servico' | 'peca', referencia: string, tipoOs = 0) {
+    return chamar<
+      Resposta & { novo: boolean; registro: { id: string; nome: string; preco: number } }
+    >('erp_trazer', { empresa_id: empresaId, tipo, referencia, tipo_os: tipoOs || undefined })
   },
 
   /** TMOs do Dealernet pela descrição ou pela referência (busca por semelhança). */
@@ -592,4 +657,39 @@ export const dealernetService = {
       decisoes,
     })
   },
+}
+
+/** Item do catálogo da loja ligado ao item do ERP (De/Para). */
+export interface LigadoNoCatalogo {
+  id: string
+  nome: string
+}
+
+export interface ServicoErp {
+  codigo: number
+  referencia: string
+  descricao: string
+  /** Horas. */
+  tempo: number
+  valor_hora: number
+  /** Tempo x valor da hora. */
+  valor: number
+  cobrar: boolean
+  catalogo: LigadoNoCatalogo | null
+}
+
+export interface PecaErp {
+  codigo: number
+  referencia: string
+  descricao: string
+  marca: string
+  estoque: number
+  publico: number
+  sugerido: number
+  garantia: number
+  reposicao: number
+  /** Tipo de Produto no ERP e se é peça original (null = não se sabe). */
+  tipo: string
+  original: boolean | null
+  catalogo: LigadoNoCatalogo | null
 }

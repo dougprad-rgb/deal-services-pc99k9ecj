@@ -59,6 +59,10 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   '/empresas': 'operacao',
   '/de-para': 'cadastros',
   '/checklist-marca': 'cadastros',
+  '/cardapios': 'cadastros',
+  // Consulta no ERP: todos; trazer para o catálogo é da gestão (conferido na rota).
+  '/cadastro/servicos': 'operacao',
+  '/cadastro/pecas': 'operacao',
   '/integracao': 'integracao',
   '/integracao/email': 'integracao',
   '/integracao/sms': 'integracao',

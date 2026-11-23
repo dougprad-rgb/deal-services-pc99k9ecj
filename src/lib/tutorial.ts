@@ -37,8 +37,8 @@ export const TOPICOS: TopicoTutorial[] = [
     passos: [
       {
         menu: '/',
-        titulo: 'Dashboard',
-        texto: 'É a tela de entrada. Clique em Dashboard (ou em Próximo) para abrir.',
+        titulo: 'Painel',
+        texto: 'É a tela de entrada. Clique em Painel (ou em Próximo) para abrir.',
       },
       {
         rota: '/',

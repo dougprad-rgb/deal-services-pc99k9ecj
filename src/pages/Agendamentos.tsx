@@ -24,6 +24,7 @@ import type { DePara } from '@/types'
 import { formatCurrency } from '@/lib/formatters'
 import { termoDoModelo } from '@/lib/kits'
 import { Placa } from '@/components/Placa'
+import { FaixaLista } from '@/components/FaixaLista'
 import { KitsDoDealernet } from '@/components/KitsDoDealernet'
 import {
   Select,
@@ -58,8 +59,6 @@ import {
   RefreshCw,
   Trash2,
   Wrench,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AutorizacaoOrcamento from '@/components/AutorizacaoOrcamento'
@@ -69,6 +68,7 @@ import { fotoService } from '@/services/fotos'
 import BuscaPeca, { type PecaEscolhida } from '@/components/BuscaPeca'
 import PreviaOrcamento from '@/components/PreviaOrcamento'
 import PreviaOS from '@/components/PreviaOS'
+import { useConfirmacao } from '@/components/Confirmacao'
 import AcoesAssinatura from '@/components/AcoesAssinatura'
 import EtapasAtendimento, { type Etapa } from '@/components/EtapasAtendimento'
 import { assinaturaService, type Assinatura } from '@/services/assinaturas'
@@ -180,18 +180,16 @@ function mesclarKit(
   let mantidos = 0
 
   for (const t of kit.tmos) {
-    const pecasDoKit = t.pecas.map(
-      (p): PecaItem => ({
-        id: novoId(),
-        referencia: p.referencia,
-        codigo: p.codigo,
-        descricao: p.descricao,
-        quantidade: p.quantidade,
-        valor: p.valor,
-        estoque: null,
-        erro: p.valor ? '' : 'Dealernet não precificou esta peça para o kit.',
-      }),
-    )
+    const pecasDoKit = t.pecas.map((p): PecaItem => ({
+      id: novoId(),
+      referencia: p.referencia,
+      codigo: p.codigo,
+      descricao: p.descricao,
+      quantidade: p.quantidade,
+      valor: p.valor,
+      estoque: null,
+      erro: p.valor ? '' : 'Dealernet não precificou esta peça para o kit.',
+    }))
 
     const i = lista.findIndex(
       (s) => (!s.kit_codigo || s.kit_codigo === kit.codigo) && mesmoTmo(s, t),
@@ -256,6 +254,8 @@ export default function Agendamentos() {
   const [carregando, setCarregando] = useState(false)
   const [erroLista, setErroLista] = useState('')
   const [agendamentos, setAgendamentos] = useState<AgendamentoWF[]>([])
+  // Busca na lista do dia: placa (com ou sem hífen) ou nome do cliente.
+  const [busca, setBusca] = useState('')
   const [totalNoDia, setTotalNoDia] = useState(0)
 
   const [selecionado, setSelecionado] = useState<AgendamentoWF | null>(null)
@@ -278,6 +278,7 @@ export default function Agendamentos() {
   >({})
 
   const [confirmarOS, setConfirmarOS] = useState(false)
+  const [confirmar, dialogoConfirmacao] = useConfirmacao()
   const [abrindoOS, setAbrindoOS] = useState(false)
   // Ações que não podem rodar duas vezes ao mesmo tempo (O.S., orçamento, inclusão).
   const emAndamento = useRef<Set<string>>(new Set())
@@ -629,27 +630,42 @@ export default function Agendamentos() {
     setPendencias([])
     setErroCliente('')
     setNovaPeca({})
-    setKmVeiculo(a.km ? String(a.km) : '')
+    const kmConhecido = a.km || a.km_checklist || 0
+    setKmVeiculo(kmConhecido ? String(kmConhecido) : '')
     // Veículo sem cadastro: a marca dos kits já vem com a da loja.
     setMarcaEscolhida(
       marcasDeKit.find((m) => normalizar(m) === marcaLoja) ??
         (marcaLoja ? (marcasDeKit[0] ?? '') : ''),
     )
 
-    // Serviços já previstos na agenda entram como ponto de partida.
+    // Serviços e peças já previstos no agendamento entram como ponto de partida.
     const iniciais: ServicoItem[] = a.tmos.map((t) => ({
       id: novoId(),
       referencia: t.referencia,
       codigo: t.codigo,
       descricao: t.descricao,
-      quantidade: 1,
+      quantidade: t.quantidade || 1,
       tempo: t.tempo,
       valor: t.valor,
       erro: '',
+      kit_codigo: t.kit_codigo || undefined,
       origem: 'agenda',
-      pecas: [],
+      pecas: (t.pecas || []).map((p) => ({
+        id: novoId(),
+        referencia: p.referencia,
+        codigo: p.codigo,
+        descricao: p.descricao,
+        quantidade: p.quantidade || 1,
+        valor: p.valor,
+        estoque: null,
+        erro: '',
+      })),
     }))
     setServicos(iniciais)
+    // Tipo de O.S. amarrado ao serviço do agendamento (TipoOS_Codigo do TMO) vale antes do
+    // padrão da loja; sem ele (o Dealernet manda 0), fica o padrão.
+    const tipoDaAgenda = a.tmos.find((t) => t.tipo_os > 0)?.tipo_os
+    if (tipoDaAgenda) setTipoOs(String(tipoDaAgenda))
 
     if (!a.cliente_codigo) {
       precificar(a, iniciais, { silencioso: true })
@@ -1260,6 +1276,8 @@ export default function Agendamentos() {
 
   const orcamentos: OrcamentoAgendamento[] = selecionado?.orcamentos ?? []
   const orcamentoPrincipal = orcamentos.find((o) => !o.complementar) ?? orcamentos[0] ?? null
+  // Complementar só depois do primeiro orçamento. Com a O.S. aberta sem orçamento, o primeiro
+  // continua sendo o principal e, autorizado, entra na O.S.
   const proximoComplementar = orcamentos.length > 0
 
   const autorizacaoCompleta = (codigo: string) => {
@@ -1329,6 +1347,17 @@ export default function Agendamentos() {
 
   const incluirNaOS = async (codigo: string) => {
     if (!selecionado || !empresaId) return
+    const ok = await confirmar({
+      titulo: 'Incluir o orçamento na O.S.?',
+      texto:
+        'Os itens que o cliente autorizou entram na O.S. aberta no Dealernet. Depois disso, o orçamento não pode ser incluído de novo.',
+      resumo: [
+        `Orçamento complementar ${codigo}`,
+        `O.S. ${selecionado.os_numero || selecionado.os_dealernet || osAberta || ''}`.trim(),
+      ],
+      confirmar: 'Incluir na O.S.',
+    })
+    if (!ok) return
     // Clique duplo: a segunda chamada é ignorada antes mesmo de o botão ficar cinza.
     if (emAndamento.current.has('incluir_os')) return
     emAndamento.current.add('incluir_os')
@@ -1377,7 +1406,7 @@ export default function Agendamentos() {
       )
     if (!parseInt(tipoOs, 10)) pendenciasOrcamento.push('Tipo de O.S. não escolhido.')
     if (servicos.length === 0) pendenciasOrcamento.push('Nenhum serviço, peça ou kit selecionado.')
-    if (!(parseInt(kmVeiculo, 10) || selecionado.km))
+    if (!(parseInt(kmVeiculo, 10) || selecionado.km || selecionado.km_checklist))
       pendenciasOrcamento.push('KM atual do veículo não informado.')
     const semTempo = servicos.filter((x) => !x.kit_codigo && !x.tempo && x.erro)
     if (semTempo.length)
@@ -1437,7 +1466,7 @@ export default function Agendamentos() {
           nome: 'Abrir O.S.',
           alvo: 'secao-finalizar',
           feita: !!osDoAgendamento,
-          dica: 'Confira os itens e clique em "Abrir O.S. no Dealernet".',
+          dica: 'Confira os itens e clique em "Abrir O.S.".',
         },
         {
           id: 'assinatura',
@@ -1449,118 +1478,128 @@ export default function Agendamentos() {
       ]
     : []
 
+  const termoBusca = busca.trim().toUpperCase()
+  const semSinal = (t: string) => t.replace(/[^A-Z0-9]/g, '')
+  const visiveis = termoBusca
+    ? agendamentos.filter(
+        (a) =>
+          (semSinal(termoBusca) && semSinal(a.placa || '').includes(semSinal(termoBusca))) ||
+          (a.cliente_nome || '').toUpperCase().includes(termoBusca),
+      )
+    : agendamentos
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Agendamentos</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Agenda do Dealernet Workflow. Escolha o atendimento para montar e abrir a O.S.
+          <p className="text-base text-slate-700 mt-1">
+            Escolha o dia e toque no cliente. O sistema mostra, passo a passo, o que fazer em cada
+            atendimento.
           </p>
-        </div>
-        {/* No celular os filtros quebram de linha (antes o botão Atualizar saía da tela). */}
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <Label htmlFor="data-agenda" className="text-xs font-bold text-slate-700">
-              Data
-            </Label>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="Dia anterior"
-                onClick={() => setData(somarDias(data, -1))}
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </Button>
-              <Input
-                id="data-agenda"
-                type="date"
-                value={data}
-                onChange={(e) => e.target.value && setData(e.target.value)}
-                className="w-40"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="Próximo dia"
-                onClick={() => setData(somarDias(data, 1))}
-              >
-                <ChevronRight className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="tipo-os" className="text-xs font-bold text-slate-700">
-              Tipo de O.S.
-            </Label>
-            {tiposOs.length > 0 ? (
-              <Select value={tipoOs} onValueChange={setTipoOs}>
-                <SelectTrigger id="tipo-os" className="w-52">
-                  <SelectValue placeholder="Selecione" />
-                </SelectTrigger>
-                <SelectContent>
-                  {tiposOs.map((t) => (
-                    <SelectItem key={t.id} value={t.codigo_dealernet}>
-                      {t.codigo_dealernet} — {t.descricao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : tiposDealernet.length > 0 ? (
-              <Select value={tipoOs} onValueChange={setTipoOs}>
-                <SelectTrigger id="tipo-os" className="w-64 max-w-full">
-                  <SelectValue placeholder="Selecione o tipo de O.S." />
-                </SelectTrigger>
-                <SelectContent>
-                  {/* O tipo que veio da agenda pode não estar ativo na lista da loja. */}
-                  {tipoOs && !tiposDealernet.some((t) => String(t.codigo) === tipoOs) && (
-                    <SelectItem value={tipoOs}>{tipoOs} (da agenda)</SelectItem>
-                  )}
-                  {gruposTipos.map(([grupo, tipos]) => (
-                    <SelectGroup key={grupo}>
-                      <SelectLabel>{grupo}</SelectLabel>
-                      {tipos.map((t) => (
-                        <SelectItem key={t.codigo} value={String(t.codigo)}>
-                          {t.descricao}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <div className="space-y-1">
-                <Input
-                  id="tipo-os"
-                  inputMode="numeric"
-                  placeholder="Número"
-                  aria-describedby="tipo-os-ajuda"
-                  value={tipoOs}
-                  onChange={(e) => setTipoOs(e.target.value.replace(/\D/g, ''))}
-                  className="w-28 font-mono"
-                />
-                <p id="tipo-os-ajuda" className="max-w-[16rem] text-xs text-slate-600">
-                  Para escolher pelo nome, cadastre os tipos em Cadastro &gt; Códigos Dealernet.
-                </p>
-              </div>
-            )}
-          </div>
-          <Button variant="outline" onClick={carregar} disabled={carregando} className="gap-2">
-            <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
-            Atualizar
-          </Button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+      {/* Faixa azul: busca por placa ou cliente, o dia, o tipo de O.S. e Atualizar. */}
+      <FaixaLista
+        busca={{
+          valor: busca,
+          mudar: setBusca,
+          placeholder: 'Pesquisa por placa ou cliente',
+        }}
+        resumo={
+          <>
+            Agendamentos do dia {data.split('-').reverse().join('/')}
+            {!carregando && !erroLista ? ` · ${agendamentos.length} agendado(s)` : ''}
+          </>
+        }
+        anterior={{ onClick: () => setData(somarDias(data, -1)), rotulo: 'Dia anterior' }}
+        proximo={{ onClick: () => setData(somarDias(data, 1)), rotulo: 'Próximo dia' }}
+      >
+        <Label htmlFor="data-agenda" className="sr-only">
+          Data
+        </Label>
+        <Input
+          id="data-agenda"
+          type="date"
+          value={data}
+          onChange={(e) => e.target.value && setData(e.target.value)}
+          className="w-44 bg-white"
+        />
+        <Label htmlFor="tipo-os" className="sr-only">
+          Tipo de O.S.
+        </Label>
+        <div className="[&_button]:bg-white [&_input]:bg-white [&_p]:text-blue-100">
+          {tiposOs.length > 0 ? (
+            <Select value={tipoOs} onValueChange={setTipoOs}>
+              <SelectTrigger id="tipo-os" className="w-52">
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
+              <SelectContent>
+                {tiposOs.map((t) => (
+                  <SelectItem key={t.id} value={t.codigo_dealernet}>
+                    {t.codigo_dealernet} — {t.descricao}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : tiposDealernet.length > 0 ? (
+            <Select value={tipoOs} onValueChange={setTipoOs}>
+              <SelectTrigger id="tipo-os" className="w-64 max-w-full">
+                <SelectValue placeholder="Selecione o tipo de O.S." />
+              </SelectTrigger>
+              <SelectContent>
+                {/* O tipo que veio da agenda pode não estar ativo na lista da loja. */}
+                {tipoOs && !tiposDealernet.some((t) => String(t.codigo) === tipoOs) && (
+                  <SelectItem value={tipoOs}>{tipoOs} (da agenda)</SelectItem>
+                )}
+                {gruposTipos.map(([grupo, tipos]) => (
+                  <SelectGroup key={grupo}>
+                    <SelectLabel>{grupo}</SelectLabel>
+                    {tipos.map((t) => (
+                      <SelectItem key={t.codigo} value={String(t.codigo)}>
+                        {t.descricao}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="space-y-1">
+              <Input
+                id="tipo-os"
+                inputMode="numeric"
+                placeholder="Número"
+                aria-describedby="tipo-os-ajuda"
+                value={tipoOs}
+                onChange={(e) => setTipoOs(e.target.value.replace(/\D/g, ''))}
+                className="w-28 font-mono"
+              />
+              <p id="tipo-os-ajuda" className="max-w-[16rem] text-xs text-slate-600">
+                Para escolher pelo nome, cadastre os tipos em Cadastro &gt; Códigos Dealernet.
+              </p>
+            </div>
+          )}
+        </div>
+        <Button
+          onClick={carregar}
+          disabled={carregando}
+          className="gap-2 bg-[#0A2E5C] text-white hover:bg-[#0d3a75] border border-white/30"
+        >
+          <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+          Atualizar
+        </Button>
+      </FaixaLista>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         {/* Lista do dia */}
         <div className="space-y-3">
           {!carregando && !erroLista && agendamentos.length > 0 && (
             <p className="text-sm font-bold text-slate-700" aria-live="polite">
-              {agendamentos.length} agendado(s) em {data.split('-').reverse().join('/')}
+              {termoBusca
+                ? `${visiveis.length} de ${agendamentos.length} agendado(s) com "${busca.trim()}"`
+                : `${agendamentos.length} agendado(s) em ${data.split('-').reverse().join('/')}`}
             </p>
           )}
           {carregando ? (
@@ -1579,19 +1618,21 @@ export default function Agendamentos() {
               </p>
             </div>
           ) : (
-            agendamentos.map((a) => {
+            visiveis.map((a) => {
               const ativo = selecionado?.codigo === a.codigo
               return (
                 <button
                   key={a.codigo}
                   type="button"
                   onClick={() => selecionar(a)}
-                  className={`w-full text-left bg-white rounded-2xl border p-4 space-y-2 transition-colors ${
-                    ativo ? 'border-[#2563EB] shadow-sm' : 'border-slate-200 hover:border-slate-300'
+                  className={`w-full text-left bg-white rounded-xl border-l-4 border p-4 space-y-2 transition-colors ${
+                    ativo
+                      ? 'border-[#0A2E5C] border-l-[#0A2E5C] bg-blue-50/60 shadow-sm'
+                      : 'border-slate-200 border-l-transparent hover:bg-slate-50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                       {horaDe(a.data)}
                       <span
                         className={`text-xs font-bold rounded-full px-2 py-0.5 ${
@@ -1632,13 +1673,12 @@ export default function Agendamentos() {
                         Checklist ok
                       </span>
                     ) : null}
-                    {a.cadastro_ok === false && (
-                      <span className="text-xs font-bold text-amber-700 flex items-center gap-1 shrink-0">
-                        <AlertTriangle className="w-3 h-3" />
-                        Cadastro
-                      </span>
-                    )}
                   </div>
+                  {a.cadastro_ok === false && (
+                    <p className="rounded-md bg-amber-400 px-3 py-2 text-xs font-semibold text-slate-900">
+                      Veículo ou cliente sem vínculo no agendamento: necessário para abrir a O.S.
+                    </p>
+                  )}
                 </button>
               )
             })
@@ -1930,7 +1970,7 @@ export default function Agendamentos() {
                   onIncluir={(codigo) => void adicionarKit(String(codigo))}
                 />
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex items-end gap-2">
                     <div className="space-y-1 flex-1">
                       <Label htmlFor="codigo-kit" className="text-xs font-bold text-slate-700">
@@ -2178,7 +2218,7 @@ export default function Agendamentos() {
                         >
                           {orcamentoPrincipal
                             ? `Abrir O.S. (converter orçamento ${orcamentoPrincipal.codigo})`
-                            : 'Abrir O.S. no Dealernet'}
+                            : 'Abrir O.S.'}
                         </Button>
                       ))}
                   </div>
@@ -2196,7 +2236,8 @@ export default function Agendamentos() {
                     <>
                       <p className="w-full text-sm font-bold text-emerald-700 flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4" />
-                        O.S. {osDoAgendamento} aberta no Dealernet para este agendamento
+                        O.S. {selecionado.os_numero || osDoAgendamento} aberta no Dealernet para
+                        este agendamento
                       </p>
                       <div className="w-full flex flex-wrap items-center justify-between gap-2 text-sm">
                         {(() => {
@@ -2235,9 +2276,9 @@ export default function Agendamentos() {
                           variant="outline"
                           size="sm"
                           onClick={() => setPreviaOS(true)}
-                          className="gap-1.5"
+                          className="gap-1.5 h-auto min-h-10 whitespace-normal text-left"
                         >
-                          <FileText className="w-3.5 h-3.5" />
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
                           Documento da O.S. · imprimir · assinar
                         </Button>
                       </div>
@@ -2353,7 +2394,7 @@ export default function Agendamentos() {
                               <FileText className="w-3.5 h-3.5" />
                               Visualizar · e-mail · imprimir
                             </Button>
-                            {!convertido && osDoAgendamento && o.complementar && (
+                            {!convertido && osDoAgendamento && (
                               <Button
                                 size="sm"
                                 onClick={() => incluirNaOS(o.codigo)}
@@ -2371,7 +2412,7 @@ export default function Agendamentos() {
                             )}
                           </div>
                         </div>
-                        {!convertido && o.complementar && (
+                        {!convertido && (o.complementar || !!osDoAgendamento) && (
                           <p
                             className={`text-xs font-semibold ${
                               assinaturaDo(o.codigo)?.status === 'assinado'
@@ -2380,7 +2421,9 @@ export default function Agendamentos() {
                             }`}
                           >
                             {assinaturaDo(o.codigo)?.status !== 'assinado'
-                              ? 'Complementar: o cliente precisa ver as fotos e assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
+                              ? o.complementar
+                                ? 'Complementar: o cliente precisa ver as fotos e assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
+                                : 'O cliente precisa assinar. Abra "Visualizar · e-mail · imprimir" e use Assinatura (link ou presencial).'
                               : !autorizacaoCompleta(o.codigo)
                                 ? 'Assinado pelo cliente: confira as respostas abaixo e clique em "Gravar autorização".'
                                 : osDoAgendamento
@@ -2577,7 +2620,9 @@ export default function Agendamentos() {
                     ? ` Como o atendimento já tem o orçamento ${orcamentoPrincipal?.codigo ?? ''}, este será gravado como orçamento complementar${
                         osDoAgendamento ? ` ligado à O.S. ${osDoAgendamento}` : ''
                       }. Inclua na tela só os itens novos.`
-                    : ''}
+                    : osDoAgendamento
+                      ? ` É o primeiro orçamento do atendimento (principal). A O.S. ${osDoAgendamento} já está aberta: depois de autorizado, ele entra nela.`
+                      : ''}
                 </p>
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="space-y-1">
@@ -2718,10 +2763,11 @@ export default function Agendamentos() {
         </AlertDialogContent>
       </AlertDialog>
 
+      {dialogoConfirmacao}
       <AlertDialog open={confirmarOS} onOpenChange={setConfirmarOS}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Abrir O.S. no Dealernet?</AlertDialogTitle>
+            <AlertDialogTitle>Abrir O.S.?</AlertDialogTitle>
             <AlertDialogDescription>
               {orcamentoPrincipal ? (
                 <>

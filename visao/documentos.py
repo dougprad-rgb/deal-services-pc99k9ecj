@@ -123,6 +123,30 @@ def rota_pdf(pedido: PedidoPdf):
     return {"pdf": base64.b64encode(pdf).decode(), "tamanho": len(pdf)}
 
 
+class PedidoHtmlPdf(BaseModel):
+    html: str
+
+
+def _so_embutidos(url: str, timeout: int = 10, ssl_context=None):
+    """O HTML vem da tela: só recursos embutidos (data:), nada de buscar endereços na rede."""
+    from weasyprint import default_url_fetcher
+
+    if not url.startswith("data:"):
+        raise ValueError("recurso externo bloqueado")
+    return default_url_fetcher(url, timeout=timeout, ssl_context=ssl_context)
+
+
+@router.post("/html-pdf")
+def rota_html_pdf(pedido: PedidoHtmlPdf):
+    """Documento da tela (O.S., orçamento, checklist) em PDF, para salvar no dispositivo."""
+    from weasyprint import HTML
+
+    if not pedido.html.strip() or len(pedido.html) > 5_000_000:
+        raise HTTPException(400, "Documento vazio ou grande demais.")
+    pdf = HTML(string=pedido.html, url_fetcher=_so_embutidos).write_pdf()
+    return {"pdf": base64.b64encode(pdf).decode(), "tamanho": len(pdf)}
+
+
 class PedidoDealernet(BaseModel):
     tipo: str  # orcamento | os
     chave: int  # número da O.S. ou do orçamento
@@ -216,3 +240,61 @@ def rota_dealernet(pedido: PedidoDealernet):
     except pymssql.Error as err:
         raise HTTPException(502, f"Banco do Dealernet recusou a gravação: {err}") from err
     return {"codigo": int(codigo), "origem": origem, "chave": pedido.chave, "tipo_documento": int(tipo_doc)}
+
+
+@router.get("/dealernet/modelos")
+def rota_modelos(empresa: int):
+    """
+    Modelos de documento da loja nos parâmetros da oficina do Dealernet (ParametroEmpresaOfc):
+    O.S., checklist, vistoria, orçamento, requisição... Só leitura. As colunas de modelo são
+    descobertas pelo nome (o Dealernet não documenta todas); os nomes vêm do próprio banco e
+    vão entre colchetes; o valor da loja vai como parâmetro.
+    """
+    cfg = _config()
+    if not cfg:
+        raise HTTPException(
+            412,
+            "Leitura do banco do Dealernet não configurada neste servidor (DEALERNET_DB_*).",
+        )
+    import pymssql
+
+    try:
+        with pymssql.connect(
+            server=cfg["host"],
+            port=cfg["port"],
+            user=cfg["user"],
+            password=cfg["password"],
+            database=cfg["database"],
+            login_timeout=15,
+            timeout=30,
+        ) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+                    "WHERE TABLE_NAME = 'ParametroEmpresaOfc'"
+                )
+                colunas = [r[0] for r in cur.fetchall()]
+                if not colunas:
+                    raise HTTPException(404, "Tabela de parâmetros da oficina não encontrada.")
+                modelos = [c for c in colunas if "modelo" in c.lower()]
+                chave = next(
+                    (c for c in colunas if c.lower() in ("empresa_codigo", "parametroempresaofc_empresacod")),
+                    next((c for c in colunas if "empresa" in c.lower() and "cod" in c.lower()), None),
+                )
+                if not modelos or not chave:
+                    return {"modelos": {}}
+                lista = ", ".join(f"[{c}]" for c in modelos)
+                cur.execute(
+                    f"SELECT TOP 1 {lista} FROM ParametroEmpresaOfc WHERE [{chave}] = %s",
+                    (empresa,),
+                )
+                linha = cur.fetchone()
+    except pymssql.Error as err:
+        raise HTTPException(502, f"Não foi possível ler os parâmetros no Dealernet: {err}")
+    if not linha:
+        return {"modelos": {}}
+    return {
+        "modelos": {
+            c: ("" if v is None else str(v).strip()) for c, v in zip(modelos, linha)
+        }
+    }

@@ -27,6 +27,9 @@
  *    - id, nome, categoria, preco
  *      -> codigo_servico_externo, descricao, categoria_servico, valor_mao_de_obra
  *
+ * Peça e serviço com origem = 'erp' vieram do Dealernet (Cadastro › Serviços/Peças): não
+ * entram na fila (nada volta para o ERP).
+ *
  * 3. Kit (kits_catalogo):
  *    - id, nome, categoria, itens_servicos[], itens_pecas[], preco_total
  *      -> codigo_kit_externo, descricao, categoria_kit, itens[], valor_total
@@ -35,7 +38,8 @@
 onRecordAfterCreateSuccess((e) => {
   const peca = e.record
   const empresaId = peca.getString('empresa_id')
-  if (empresaId) {
+  // Item trazido do ERP (Cadastro › Serviços/Peças) não volta para o Dealernet.
+  if (empresaId && e.record.getString('origem') !== 'erp') {
     try {
       const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
@@ -78,7 +82,8 @@ onRecordAfterCreateSuccess((e) => {
 onRecordAfterUpdateSuccess((e) => {
   const peca = e.record
   const empresaId = peca.getString('empresa_id')
-  if (empresaId) {
+  // Item trazido do ERP (Cadastro › Serviços/Peças) não volta para o Dealernet.
+  if (empresaId && e.record.getString('origem') !== 'erp') {
     try {
       const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
@@ -121,7 +126,8 @@ onRecordAfterUpdateSuccess((e) => {
 onRecordAfterCreateSuccess((e) => {
   const servico = e.record
   const empresaId = servico.getString('empresa_id')
-  if (empresaId) {
+  // Item trazido do ERP (Cadastro › Serviços/Peças) não volta para o Dealernet.
+  if (empresaId && e.record.getString('origem') !== 'erp') {
     try {
       const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}
@@ -162,7 +168,8 @@ onRecordAfterCreateSuccess((e) => {
 onRecordAfterUpdateSuccess((e) => {
   const servico = e.record
   const empresaId = servico.getString('empresa_id')
-  if (empresaId) {
+  // Item trazido do ERP (Cadastro › Serviços/Peças) não volta para o Dealernet.
+  if (empresaId && e.record.getString('origem') !== 'erp') {
     try {
       const config = require(`${__hooks}/lib/dealernet.js`).configDaIntegracao()
       const eventos = config ? JSON.parse(config.getString('eventos_habilitados') || '{}') : {}

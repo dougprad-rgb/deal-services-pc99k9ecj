@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
+import { useTotaisDealernet } from '@/hooks/use-totais-dealernet'
 import { useRealtime } from '@/hooks/use-realtime'
 import type {
   OrdemServico,
@@ -27,7 +28,6 @@ import {
 } from '@/components/ui/select'
 import {
   FileSpreadsheet,
-  Search,
   Filter,
   CheckCircle2,
   XCircle,
@@ -43,6 +43,8 @@ import {
   Layers,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { FaixaLista } from '@/components/FaixaLista'
+import { Placa } from '@/components/Placa'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -68,6 +70,8 @@ const ItemStatusBadge: React.FC<{ status?: 'pendente' | 'aprovado' | 'recusado' 
 
 export const Orcamentos: React.FC = () => {
   const { empresaAtiva } = useAuth()
+  // O.S. aberta no Dealernet: o valor está lá (aqui a O.S. do checklist fica em R$ 0,00).
+  const { valorDe } = useTotaisDealernet(empresaAtiva?.id)
 
   const [ordens, setOrdens] = useState<OrdemServico[]>([])
   const [loading, setLoading] = useState(true)
@@ -314,10 +318,11 @@ export const Orcamentos: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
             <FileSpreadsheet className="w-7 h-7 text-[#2563EB]" />
-            Orçamentos & Ordens de Serviço
+            Orçamentos
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Gestão de propostas, envio via WhatsApp, controle de aprovação e impressão.
+          <p className="text-base text-slate-700 mt-1">
+            Os orçamentos enviados aos clientes e a resposta de cada um. Toque em um para ver,
+            reenviar ou imprimir.
           </p>
         </div>
 
@@ -334,44 +339,38 @@ export const Orcamentos: React.FC = () => {
         </div>
       </div>
 
-      {/* Barra de Filtros e Busca */}
-      <div className="bg-white p-4 rounded-2xl border border-[#E3E8EF] shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-        {/* Input de busca */}
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-          <Input
-            placeholder="Buscar por placa, cliente ou modelo..."
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            className="pl-9 text-xs border-slate-200 rounded-xl"
-          />
-        </div>
-
-        {/* Filtro por Status */}
-        {/* No celular os filtros quebram de linha: todos ficam visíveis, sem rolagem escondida. */}
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 w-full md:w-auto">
+      {/* Faixa azul: busca por placa, cliente ou modelo e a situação do orçamento. */}
+      <FaixaLista
+        busca={{
+          valor: busca,
+          mudar: setBusca,
+          placeholder: 'Pesquisa por placa, cliente ou modelo',
+        }}
+        resumo={`Orçamentos · ${ordensFiltradas.length} na lista`}
+      >
+        <label className="sr-only" htmlFor="filtro-situacao">
+          Situação do orçamento
+        </label>
+        <select
+          id="filtro-situacao"
+          value={statusFiltro}
+          onChange={(e) => setStatusFiltro(e.target.value)}
+          className="h-11 min-w-[12rem] rounded-lg border-0 bg-[#0A2E5C] px-3 text-sm font-semibold text-white"
+        >
           {[
             { id: 'todos', label: 'Todos' },
             { id: 'aguardando_aprovacao', label: 'Aguardando' },
             { id: 'aprovado', label: 'Aprovados' },
-            { id: 'parcialmente_aprovado', label: 'Parcialmente Aprovados' },
+            { id: 'parcialmente_aprovado', label: 'Parcialmente aprovados' },
             { id: 'recusado', label: 'Recusados' },
             { id: 'concluido', label: 'Concluídos' },
           ].map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setStatusFiltro(f.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                statusFiltro === f.id
-                  ? 'bg-[#1B2430] text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
+            <option key={f.id} value={f.id}>
               {f.label}
-            </button>
+            </option>
           ))}
-        </div>
-      </div>
+        </select>
+      </FaixaLista>
 
       {/* Tabela de Orçamentos */}
       <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
@@ -382,129 +381,190 @@ export const Orcamentos: React.FC = () => {
             Nenhum orçamento encontrado com os filtros selecionados.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
-                <tr>
-                  <th className="py-3 px-4">O.S. / Veículo</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Cliente</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Valor Total</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Status</th>
-                  <th className="py-3 px-4 hidden md:table-cell">WhatsApp</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Data Envio</th>
-                  <th className="py-3 px-4 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E3E8EF]">
-                {ordensFiltradas.map((os) => {
-                  const veiculo = os.expand?.veiculo_id
-                  const cliente = os.expand?.cliente_id
-                  const badge = getStatusBadgeInfo(os.status)
-
-                  return (
-                    <tr key={os.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="font-mono text-xs font-bold text-[#2563EB]">
-                          {veiculo?.placa || 'PLACA'}
-                        </div>
-                        <div className="font-bold text-slate-900 text-xs sm:text-sm">
+          <>
+            {/* Celular: um cartão por orçamento, com as ações escritas (sem só ícones). */}
+            <ul className="md:hidden divide-y divide-[#E3E8EF]">
+              {ordensFiltradas.map((os) => {
+                const veiculo = os.expand?.veiculo_id
+                const cliente = os.expand?.cliente_id
+                const badge = getStatusBadgeInfo(os.status)
+                return (
+                  <li key={os.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <Placa placa={veiculo?.placa} />
+                        <div className="font-bold text-slate-900 text-base">
                           {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          #{os.id.slice(0, 8).toUpperCase()}
-                        </div>
-                        {/* Celular: cliente, total e situação aqui; as colunas ficam ocultas e
-                            as ações continuam visíveis sem rolar a tabela. */}
-                        <div className="md:hidden mt-1 space-y-1">
-                          <div className="text-xs text-slate-600">
-                            {cliente?.nome || 'Cliente'} · {formatCurrency(os.valor_total || 0)}
-                          </div>
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.color}`}
-                          >
-                            {badge.label}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-4 hidden md:table-cell">
-                        <div className="font-semibold text-slate-800 text-xs sm:text-sm">
-                          {cliente?.nome || 'Cliente'}
-                        </div>
-                        <div className="text-xs text-slate-500">{cliente?.telefone || '-'}</div>
-                      </td>
-
-                      <td className="py-3 px-4 font-extrabold text-slate-900 hidden md:table-cell">
-                        {formatCurrency(os.valor_total || 0)}
-                      </td>
-
-                      <td className="py-3 px-4 hidden md:table-cell">
+                        <div className="text-sm text-slate-700">{cliente?.nome || 'Cliente'}</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-lg font-extrabold text-slate-900">{valorDe(os)}</div>
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.color}`}
+                          className={`inline-block mt-1 px-2.5 py-1 rounded-full text-xs font-semibold border ${badge.color}`}
                         >
                           {badge.label}
                         </span>
-                      </td>
-
-                      <td className="py-3 px-4 hidden md:table-cell">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            os.status_envio_whatsapp === 'enviado' ||
-                            os.status_envio_whatsapp === 'entregue'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : os.status_envio_whatsapp === 'lido'
-                                ? 'bg-blue-100 text-blue-800'
-                                : os.status_envio_whatsapp === 'falha'
-                                  ? 'bg-red-100 text-red-800'
-                                  : 'bg-slate-100 text-slate-600'
-                          }`}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => handleAbrirDetalhes(os)}
+                        className="h-11"
+                      >
+                        <Eye className="w-4 h-4 mr-1.5" />
+                        Ver detalhes
+                      </Button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          variant="outline"
+                          onClick={() => handleReenviarWhatsApp(os)}
+                          className="h-11 text-emerald-700"
                         >
-                          <MessageCircle className="w-3 h-3" />
-                          {os.status_envio_whatsapp}
-                        </span>
-                      </td>
+                          <Send className="w-4 h-4 mr-1.5" />
+                          WhatsApp
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => void handleBaixarPdf(os.id)}
+                          className="h-11"
+                        >
+                          <Download className="w-4 h-4 mr-1.5" />
+                          PDF
+                        </Button>
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
+                  <tr>
+                    <th className="py-3 px-4">O.S. / Veículo</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Cliente</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Valor Total</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Status</th>
+                    <th className="py-3 px-4 hidden md:table-cell">WhatsApp</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Data Envio</th>
+                    <th className="py-3 px-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8EF]">
+                  {ordensFiltradas.map((os) => {
+                    const veiculo = os.expand?.veiculo_id
+                    const cliente = os.expand?.cliente_id
+                    const badge = getStatusBadgeInfo(os.status)
 
-                      <td className="py-3 px-4 text-xs text-slate-500 hidden md:table-cell">
-                        {formatDate(os.created)}
-                      </td>
+                    return (
+                      <tr key={os.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <Placa placa={veiculo?.placa} />
+                          <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                            {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            #{os.id.slice(0, 8).toUpperCase()}
+                          </div>
+                          {/* Celular: cliente, total e situação aqui; as colunas ficam ocultas e
+                            as ações continuam visíveis sem rolar a tabela. */}
+                          <div className="md:hidden mt-1 space-y-1">
+                            <div className="text-xs text-slate-600">
+                              {cliente?.nome || 'Cliente'} · {valorDe(os)}
+                            </div>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.color}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+                        </td>
 
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleAbrirDetalhes(os)}
-                            className="h-8 text-xs font-semibold rounded-lg"
+                        <td className="py-3 px-4 hidden md:table-cell">
+                          <div className="font-semibold text-slate-800 text-xs sm:text-sm">
+                            {cliente?.nome || 'Cliente'}
+                          </div>
+                          <div className="text-xs text-slate-500">{cliente?.telefone || '-'}</div>
+                        </td>
+
+                        <td className="py-3 px-4 font-extrabold text-slate-900 hidden md:table-cell">
+                          {valorDe(os)}
+                        </td>
+
+                        <td className="py-3 px-4 hidden md:table-cell">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.color}`}
                           >
-                            <Eye className="w-3.5 h-3.5 mr-1" />
-                            Detalhes
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleReenviarWhatsApp(os)}
-                            title="Reenviar pelo WhatsApp"
-                            className="h-8 text-xs text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                            {badge.label}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-4 hidden md:table-cell">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              os.status_envio_whatsapp === 'enviado' ||
+                              os.status_envio_whatsapp === 'entregue'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : os.status_envio_whatsapp === 'lido'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : os.status_envio_whatsapp === 'falha'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-slate-100 text-slate-600'
+                            }`}
                           >
-                            <Send className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleBaixarPdf(os.id)}
-                            title="Baixar PDF do Orçamento"
-                            className="h-8 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                            <MessageCircle className="w-3 h-3" />
+                            {os.status_envio_whatsapp}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-4 text-xs text-slate-500 hidden md:table-cell">
+                          {formatDate(os.created)}
+                        </td>
+
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleAbrirDetalhes(os)}
+                              className="h-8 text-xs font-semibold rounded-lg"
+                            >
+                              <Eye className="w-3.5 h-3.5 mr-1" />
+                              Detalhes
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleReenviarWhatsApp(os)}
+                              title="Reenviar pelo WhatsApp"
+                              aria-label="Reenviar pelo WhatsApp"
+                              className="h-8 text-xs text-emerald-700 hover:bg-emerald-50 rounded-lg"
+                            >
+                              <Send className="w-3.5 h-3.5 2xl:mr-1" />
+                              <span className="hidden 2xl:inline">WhatsApp</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void handleBaixarPdf(os.id)}
+                              title="Baixar PDF do Orçamento"
+                              aria-label="Baixar PDF do orçamento"
+                              className="h-8 text-xs text-slate-700 hover:bg-slate-100 rounded-lg"
+                            >
+                              <Download className="w-3.5 h-3.5 2xl:mr-1" />
+                              <span className="hidden 2xl:inline">PDF</span>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

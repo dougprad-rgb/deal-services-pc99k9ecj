@@ -3,7 +3,8 @@
  * entender a tela inteira. Cada etapa leva até a seção dela. Etapas opcionais (orçamento e
  * aprovação) não travam o caminho.
  */
-import { Check } from 'lucide-react'
+import { useEffect } from 'react'
+import { ArrowDown, Check } from 'lucide-react'
 
 export interface Etapa {
   id: string
@@ -19,8 +20,26 @@ export interface Etapa {
 export default function EtapasAtendimento({ etapas }: { etapas: Etapa[] }) {
   // Atual = primeira etapa obrigatória ainda não feita.
   const atual = etapas.findIndex((e) => !e.feita && !e.opcional)
-  const ir = (alvo: string) =>
-    document.getElementById(alvo)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const ir = (alvo: string) => {
+    const el = document.getElementById(alvo)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // Leva o foco junto (teclado e leitor de tela começam na etapa).
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+    el.focus({ preventScroll: true })
+  }
+  const obrigatorias = etapas.filter((e) => !e.opcional)
+  const feitas = obrigatorias.filter((e) => e.feita).length
+  const alvoAtual = atual >= 0 ? etapas[atual].alvo : ''
+
+  // A seção da etapa atual fica destacada na tela (borda azul): a pessoa vê onde agir.
+  useEffect(() => {
+    if (!alvoAtual) return
+    const el = document.getElementById(alvoAtual)
+    if (!el) return
+    el.classList.add('etapa-atual')
+    return () => el.classList.remove('etapa-atual')
+  }, [alvoAtual])
 
   return (
     <nav
@@ -68,10 +87,30 @@ export default function EtapasAtendimento({ etapas }: { etapas: Etapa[] }) {
           )
         })}
       </ol>
-      {atual >= 0 && etapas[atual].dica && (
-        <p className="text-base text-slate-800">
-          <b>Próximo passo:</b> {etapas[atual].dica}
-        </p>
+      <p className="text-sm font-semibold text-slate-700">
+        {atual >= 0
+          ? `Etapa ${Math.min(feitas + 1, obrigatorias.length)} de ${obrigatorias.length}`
+          : `${obrigatorias.length} de ${obrigatorias.length} etapas feitas`}
+      </p>
+      {atual >= 0 && (
+        <div className="rounded-xl border-2 border-[#2563EB] bg-blue-50 p-4 space-y-3">
+          <p className="text-lg text-slate-900">
+            <b>Próximo passo: {etapas[atual].nome}</b>
+            {etapas[atual].dica ? (
+              <span className="block text-base font-normal text-slate-800 mt-1">
+                {etapas[atual].dica}
+              </span>
+            ) : null}
+          </p>
+          <button
+            type="button"
+            onClick={() => ir(etapas[atual].alvo)}
+            className="w-full sm:w-auto h-12 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold inline-flex items-center justify-center gap-2"
+          >
+            <ArrowDown className="h-5 w-5" aria-hidden />
+            Ir para: {etapas[atual].nome}
+          </button>
+        </div>
       )}
       {atual < 0 && <p className="text-base font-bold text-emerald-700">Atendimento concluído.</p>}
     </nav>

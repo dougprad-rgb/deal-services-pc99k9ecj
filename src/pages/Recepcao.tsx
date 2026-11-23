@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { offlineSync } from '@/services/offlineSync'
-import { agendamentoService } from '@/services/agendamento'
+import { agendamentoService, osDoChecklist, type OsDoChecklist } from '@/services/agendamento'
 import type { ChecklistItem, OrdemServico, Veiculo } from '@/types'
 import { formatDocumento, formatPhone, formatPlaca } from '@/lib/formatters'
 import {
@@ -465,6 +465,31 @@ export const Recepcao: React.FC = () => {
   // Fotos gerais do veículo (frente, laterais, painel, km...), fora dos itens do checklist.
   const [fotosVeiculo, setFotosVeiculo] = useState<Array<{ foto: string; em: string }>>([])
 
+  // "Rever checklist" do agendamento: abre as respostas já gravadas e, ao salvar, atualiza a
+  // mesma O.S. (antes abria um checklist novo, todo em "sim", e salvar criava outra O.S.).
+  const [osDoAgendamento, setOsDoAgendamento] = useState<OsDoChecklist | null>(null)
+  useEffect(() => {
+    if (!agendamentoDaAgenda || !empresaAtiva) return
+    let cancelado = false
+    void osDoChecklist(empresaAtiva.id, agendamentoDaAgenda).then((os) => {
+      if (cancelado || !os) return
+      setOsDoAgendamento(os)
+      if (os.itens.length) {
+        setChecklist(os.itens)
+        setWalkaroundDealernet(os.itens.some((i) => !!i.codigo_dealernet))
+      }
+      setFotosVeiculo(os.fotos)
+      toast.info(
+        os.editavel
+          ? 'Checklist já feito: estas são as respostas gravadas. Ao salvar, ele é atualizado.'
+          : 'O orçamento deste agendamento já foi enviado: o checklist fica só para consulta.',
+      )
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [agendamentoDaAgenda, empresaAtiva])
+
   // ------------------------------------------------------------------ rascunho automático
   // O checklist em andamento fica gravado no aparelho a cada alteração: recarregar a página,
   // fechar a aba ou acabar a bateria não perde o trabalho. Some quando é salvo.
@@ -917,7 +942,33 @@ export const Recepcao: React.FC = () => {
         veiculoId = novoV.id
       }
 
-      // 3. Cria Ordem de Serviço
+      // 3. Um agendamento, uma O.S.: o checklist revisto atualiza a que já existe (mesma regra
+      // do app). Confere de novo na hora de salvar, caso a O.S. tenha sido criada nesse meio.
+      const jaFeito = agendamentoId
+        ? await osDoChecklist(empresaAtiva.id, agendamentoId)
+        : osDoAgendamento
+      if (jaFeito) {
+        if (!jaFeito.editavel) {
+          toast.error(
+            'O orçamento deste agendamento já foi enviado: o checklist não pode mais ser alterado.',
+          )
+          return
+        }
+        await pb.collection('ordens_servico').update(jaFeito.id, {
+          veiculo_id: veiculoId,
+          cliente_id: clienteId,
+          itens_checklist: checklist,
+          fotos_veiculo: fotosVeiculo,
+          consultor_nome: consultorNome || undefined,
+        })
+        toast.success('Checklist atualizado.')
+        resetForm()
+        await carregarHoje()
+        if (voltarPara && voltarPara.startsWith('/')) navigate(voltarPara)
+        return
+      }
+
+      // 4. Cria Ordem de Serviço
       const randomToken =
         Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
       await pb.collection('ordens_servico').create({
@@ -989,10 +1040,11 @@ export const Recepcao: React.FC = () => {
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight">
-          Recepção do Veículo & Checklist
+          Recepção
         </h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Entrada ágil, verificação inteligente com registro de avarias e fotos.
+        <p className="text-base text-slate-700 mt-1">
+          Digite a placa para começar. Depois confira o carro com o cliente e marque o que estiver
+          avariado.
         </p>
       </div>
 
@@ -1340,7 +1392,7 @@ export const Recepcao: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex border-b border-slate-200">
+              <div className="grid grid-cols-3 border-b border-slate-200">
                 {ETAPAS.map((cat) => {
                   const isActive = activeTabCat === cat
                   const countInCat = checklist.filter((i) => i.categoria === cat).length
@@ -1353,7 +1405,7 @@ export const Recepcao: React.FC = () => {
                       key={cat}
                       type="button"
                       onClick={() => setActiveTabCat(cat)}
-                      className={`py-2 px-4 font-semibold text-xs sm:text-sm border-b-2 transition-all flex items-center gap-2 ${
+                      className={`py-2 px-1 sm:px-4 font-semibold text-xs sm:text-sm border-b-2 transition-all flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 ${
                         isActive
                           ? 'border-[#2563EB] text-[#2563EB]'
                           : 'border-transparent text-slate-600 hover:text-slate-800'

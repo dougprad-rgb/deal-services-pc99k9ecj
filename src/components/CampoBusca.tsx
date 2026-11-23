@@ -11,6 +11,8 @@ export interface OpcaoBusca {
   chave: string
   titulo: string
   subtitulo?: string
+  /** Selo ao lado (ex.: peça original ou não). */
+  selo?: { texto: string; tom: 'verde' | 'ambar' }
 }
 
 interface Props {
@@ -123,6 +125,17 @@ export default function CampoBusca({
               >
                 <span className="font-mono font-bold text-slate-800">{o.titulo}</span>
                 {o.subtitulo && <span className="text-slate-600"> · {o.subtitulo}</span>}
+                {o.selo ? (
+                  <span
+                    className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                      o.selo.tom === 'verde'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {o.selo.texto}
+                  </span>
+                ) : null}
               </button>
             ))
           )}

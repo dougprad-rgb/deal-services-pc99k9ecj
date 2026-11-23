@@ -375,8 +375,8 @@ export default function Integracao() {
                 Dealernet Workflow
               </h1>
               <p className="text-sm text-slate-600">
-                Conectividade bidirecional, mensageria assíncrona com retentativas e monitoramento
-                de logs
+                Ligação com o sistema da concessionária: o que vai e vem do Dealernet, o que ainda
+                falta enviar e o histórico
               </p>
             </div>
           </div>
@@ -416,10 +416,10 @@ export default function Integracao() {
                 Adaptador Homologado
               </Badge>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-              Camada de integração preparada para sincronização de Ordens de Serviço, Clientes e
-              Veículos com a concessionária. A fila garante tolerância a falhas com retentativas
-              automáticas e auditoria completa de payloads.
+            <p className="text-sm text-slate-200 leading-relaxed max-w-2xl">
+              Agenda, clientes, veículos, orçamentos e O.S. passam entre o Dealsys e o Dealernet.
+              Se a conexão falhar, o envio fica na fila e é refeito sozinho; tudo fica registrado
+              no histórico.
             </p>
           </div>
         </div>
@@ -467,7 +467,8 @@ export default function Integracao() {
             className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#2563EB] data-[state=active]:text-white data-[state=active]:shadow-sm"
           >
             <History className="w-3.5 h-3.5 mr-1.5" />
-            Logs de Sincronização
+            <span className="sm:hidden">Logs</span>
+            <span className="hidden sm:inline">Logs de Sincronização</span>
           </TabsTrigger>
         </TabsList>
 

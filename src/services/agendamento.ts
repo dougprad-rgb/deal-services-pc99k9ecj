@@ -1,6 +1,40 @@
 import pb from '@/lib/pocketbase/client'
-import type { Agendamento } from '@/types'
+import type { Agendamento, ChecklistItem } from '@/types'
 import { toPocketBaseFilterDate } from '@/lib/formatters'
+
+/** O.S. em que ficou o checklist de um agendamento. */
+export interface OsDoChecklist {
+  id: string
+  /** O checklist ainda pode mudar: o orçamento não saiu de rascunho/em andamento. */
+  editavel: boolean
+  itens: ChecklistItem[]
+  fotos: Array<{ foto: string; em: string }>
+}
+
+/** Checklist já feito para o agendamento (o mais recente), ou null. */
+export async function osDoChecklist(
+  empresaId: string,
+  agendamentoId: string,
+): Promise<OsDoChecklist | null> {
+  try {
+    const os = await pb.collection('ordens_servico').getFirstListItem<{
+      id: string
+      status: string
+      itens_checklist?: ChecklistItem[] | null
+      fotos_veiculo?: Array<{ foto: string; em: string }> | null
+    }>(pb.filter('empresa_id = {:e} && agendamento_id = {:a}', { e: empresaId, a: agendamentoId }), {
+      sort: '-created',
+    })
+    return {
+      id: os.id,
+      editavel: os.status === 'rascunho' || os.status === 'em_andamento',
+      itens: Array.isArray(os.itens_checklist) ? os.itens_checklist : [],
+      fotos: Array.isArray(os.fotos_veiculo) ? os.fotos_veiculo : [],
+    }
+  } catch {
+    return null
+  }
+}
 
 export const agendamentoService = {
   /** Acha o agendamento de hoje pra essa placa (vindo do ERP via integração), se existir.
