@@ -369,7 +369,7 @@ export default function AssinarDocumento() {
       )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 text-base">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="nome" className="text-base">
               Nome completo

@@ -4,6 +4,7 @@
  *   listar       O.S. da loja (período de até 31 dias, placa ou número) — consulta
  *   detalhe      uma O.S. (pela chave) com notas e apontamentos — consulta
  *   apoio        mecânicos (PRD) da loja, motivos de parada e condições de pagamento — consulta
+ *   impressao    PDF da O.S. no modelo de impressão do Dealernet (SOLICITACAOIMPRESSAOOS) — consulta
  *   iniciar      começa o apontamento: abre a marcação no Dealernet (OFICINAMARCACAO sem fim)
  *   parar        pausa ou finaliza: o período completo vai ao Dealernet (OFICINAMARCACAO)
  *   reenviar     tenta de novo um apontamento que deu erro
@@ -191,6 +192,46 @@ routerAdd(
         os: os,
         notas: notas.notas,
         apontamentos: apontamentosDa(os.chave),
+      })
+    }
+
+    // PDF da O.S. no modelo de impressão do Dealernet (FastService). Pela chave (descobre o
+    // número e o Tipo de O.S.) ou pelo número + sigla. Consulta: não grava nada.
+    if (acao === 'impressao') {
+      let numero = inteiro(body.numero)
+      let sigla = String(body.tipo_os_sigla || '').trim()
+      if (!numero || !sigla) {
+        const r = fs.consultarOS(cfg, loja.documento, { chave: inteiro(body.chave) })
+        const os = r.ok ? r.lista[0] : null
+        if (!os) {
+          return e.json(200, { success: false, mensagem: r.erro || 'O.S. não encontrada.' })
+        }
+        numero = numero || os.numero
+        sigla = sigla || ((os.tipos || [])[0] || {}).sigla || ''
+      }
+      const p = fs.impressaoOS(cfg, loja.documento, numero, sigla)
+      // App: o PDF abre no navegador do aparelho, que não leva o login. Fica guardado por 5
+      // minutos atrás de um link de uso único (GET /backend/v1/dealernet/os-pdf?chave=).
+      if (p.ok && body.link) {
+        const chave = $security.randomString(40)
+        $app
+          .store()
+          .set(
+            'ospdf:' + chave,
+            JSON.stringify({ nome: p.nome, pdf: p.pdf, expira: Date.now() + 300000 }),
+          )
+        return e.json(200, {
+          success: true,
+          mensagem: '',
+          nome: p.nome,
+          url: '/backend/v1/dealernet/os-pdf?chave=' + chave,
+        })
+      }
+      return e.json(200, {
+        success: p.ok,
+        mensagem: p.ok ? '' : p.erro,
+        nome: p.nome,
+        pdf: p.pdf,
       })
     }
 
@@ -538,3 +579,39 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// PDF da O.S. no modelo do Dealernet, pelo link de uso único da ação `impressao` (link: true).
+routerAdd('GET', '/backend/v1/dealernet/os-pdf', (e) => {
+  const chave = String(e.requestInfo().query.chave || '')
+  let guardado = null
+  try {
+    guardado = JSON.parse($app.store().get('ospdf:' + chave) || 'null')
+  } catch (_) {}
+  $app.store().remove('ospdf:' + chave)
+  if (!chave || !guardado || Date.now() > guardado.expira) {
+    return e.html(410, '<p>Link expirado. Abra o PDF de novo pelo sistema.</p>')
+  }
+  e.response.header().set('Content-Type', 'application/pdf')
+  e.response
+    .header()
+    .set(
+      'Content-Disposition',
+      'inline; filename="' + String(guardado.nome || 'OS.pdf').replace(/"/g, '') + '"',
+    )
+  e.response.header().set('Cache-Control', 'no-store')
+  // Base64 -> bytes (o JSVM não tem atob).
+  const tabela = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  const txt = String(guardado.pdf || '').replace(/[^A-Za-z0-9+/]/g, '')
+  const bytes = []
+  for (let i = 0; i + 1 < txt.length; i += 4) {
+    const n =
+      (tabela.indexOf(txt[i]) << 18) |
+      (tabela.indexOf(txt[i + 1]) << 12) |
+      ((i + 2 < txt.length ? tabela.indexOf(txt[i + 2]) : 0) << 6) |
+      (i + 3 < txt.length ? tabela.indexOf(txt[i + 3]) : 0)
+    bytes.push((n >> 16) & 255)
+    if (i + 2 < txt.length) bytes.push((n >> 8) & 255)
+    if (i + 3 < txt.length) bytes.push(n & 255)
+  }
+  return e.blob(200, 'application/pdf', bytes)
+})

@@ -127,10 +127,10 @@ export const Clientes: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
             <Users className="w-7 h-7 text-[#2563EB]" />
-            Clientes & Frota
+            Clientes
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Base de clientes cadastrados, histórico de ordens de serviço e veículos.
+          <p className="text-base text-slate-700 mt-1">
+            Procure o cliente pelo nome, telefone ou placa para ver os carros e os atendimentos dele.
           </p>
         </div>
 

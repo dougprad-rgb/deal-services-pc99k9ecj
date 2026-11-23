@@ -300,6 +300,26 @@ const PADRAO = {
       'WS_FastServiceApi',
     )
   },
+  // FastService: serviços dos agendamentos do dia, com Tipo de O.S. e peças (o
+  // AGENDAMENTOCONSULTAR do aws_oficina não traz nenhum dos dois). Formato do HML.
+  AGENDAMENTOCONSULTA: (corpo) => {
+    if (!/<deal:NroDocumento>11222333000181</.test(corpo)) {
+      return envelope('AGENDAMENTOCONSULTA', '<Sdt_fsagendamentooutlista />', 'WS_FastServiceApi')
+    }
+    return envelope(
+      'AGENDAMENTOCONSULTA',
+      '<Sdt_fsagendamentooutlista><SDT_FSAgendamentoOut xmlns="DealerNet"><Chave>9001</Chave>' +
+        '<VeiculoPlaca>ABC1D10</VeiculoPlaca><Servicos>' +
+        '<Servico><Chave>1</Chave><TipoOS>70</TipoOS><TipoOSSigla>V1</TipoOSSigla><TMO>1</TMO>' +
+        '<TMOReferencia>REV10</TMOReferencia><Descricao>REVISAO 10 MIL</Descricao><Tempo>1.50</Tempo>' +
+        '<ValorUnitario>420.0000</ValorUnitario><Quantidade>1.00</Quantidade><KitCodigo>0</KitCodigo>' +
+        '<Produtos><Produto><Chave>9</Chave><TipoOS>70</TipoOS><Produto>608465</Produto>' +
+        '<ProdutoReferencia>52141158</ProdutoReferencia><Descricao>RADIADOR OLEO C</Descricao>' +
+        '<ValorUnitario>4219.8600</ValorUnitario><Quantidade>2.00</Quantidade></Produto></Produtos>' +
+        '</Servico></Servicos></SDT_FSAgendamentoOut></Sdt_fsagendamentooutlista>',
+      'WS_FastServiceApi',
+    )
+  },
   ORDEMSERVICOCONSULTA: (corpo) => {
     const chave = Number(campo(corpo, 'Chave') || 0)
     const numero = Number(campo(corpo, 'NumeroOS') || 0)

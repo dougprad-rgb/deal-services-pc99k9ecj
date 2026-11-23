@@ -235,9 +235,9 @@ export default function DeParaPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">De/Para</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Relaciona os códigos do Dealernet com o que existe no sistema. É daqui que o menu
-            Agendamentos tira os tipos de O.S. e os kits sugeridos para cada veículo.
+          <p className="text-base text-slate-700 mt-1">
+            Ligue cada código do Dealernet ao que existe no Dealsys. É daqui que a agenda tira os tipos
+            de O.S. e os kits sugeridos.
           </p>
         </div>
         <Button

@@ -55,6 +55,16 @@ import {
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import { CardapioModelos } from '@/components/catalogo/CardapioModelos'
+import { GradeDoKit, linhasDoKit } from '@/components/catalogo/GradeDoKit'
+import {
+  COLUNAS_KIT,
+  ROTULO_NIVEL,
+  nivelDoItem,
+  nivelPelaOrigem,
+  ordenarPorNivel,
+  totaisDoKit,
+} from '@/lib/niveisKit'
+import { dealernetService } from '@/services/dealernet'
 
 const CATEGORIAS_SERVICO: { id: CategoriaServico; label: string }[] = [
   { id: 'revisao', label: 'Revisão Periódica' },
@@ -348,6 +358,49 @@ export const Catalogo: React.FC = () => {
       itens_pecas: item.itens_pecas || [],
     })
     setModalKitOpen(true)
+    void qualificarPecas(item.itens_pecas || [], 'nao')
+  }
+
+  /**
+   * Origem das peças do kit pelo Tipo de Produto do Dealernet. `separar`: 'nao' só marca o
+   * selo; 'sim' também põe a original na Fábrica e tira a não original da Fábrica.
+   */
+  const [qualificando, setQualificando] = useState(false)
+  const qualificarPecas = async (alvos: KitItemPeca[], separar: 'sim' | 'nao') => {
+    if (!empresaAtiva || !alvos.length) return
+    setQualificando(true)
+    try {
+      const r = await dealernetService.qualificarPecas(
+        empresaAtiva.id,
+        alvos.map((it) => ({
+          peca_id: it.peca_id,
+          referencia: pecas.find((p) => p.id === it.peca_id)?.codigo || '',
+        })),
+      )
+      if (!r.success) throw new Error(r.mensagem || 'Não foi possível consultar o Dealernet.')
+      const por = new Map(r.pecas.map((x) => [x.peca_id, x]))
+      setKitForm((prev) => ({
+        ...prev,
+        itens_pecas: prev.itens_pecas.map((it) => {
+          const q = it.peca_id ? por.get(it.peca_id) : undefined
+          if (!q) return it
+          return {
+            ...it,
+            original: q.original,
+            tipo_produto: q.tipo,
+            nivel: separar === 'sim' ? nivelPelaOrigem(q.original, nivelDoItem(it)) : it.nivel,
+          }
+        }),
+      }))
+      if (r.catalogo.sincronizando)
+        toast.info(
+          'O cadastro de peças do Dealernet está sendo atualizado. Em alguns minutos, use “Separar pelos originais” de novo para as peças sem origem.',
+        )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setQualificando(false)
+    }
   }
 
   // Cálculos do Kit em edição
@@ -386,7 +439,7 @@ export const Catalogo: React.FC = () => {
         ...prev,
         itens_servicos: [
           ...prev.itens_servicos,
-          { servico_id: s.id, nome: s.nome, preco: s.preco, quantidade: 1 },
+          { servico_id: s.id, nome: s.nome, preco: s.preco, quantidade: 1, nivel: 'fabrica' },
         ],
       }
     })
@@ -402,6 +455,12 @@ export const Catalogo: React.FC = () => {
   const handleAdicionarPecaAoKit = (pecaId: string) => {
     const p = pecas.find((item) => item.id === pecaId)
     if (!p) return
+    // Peça nova: original vai para a Fábrica; não original, para o Básico.
+    if (!kitForm.itens_pecas.some((it) => it.peca_id === p.id))
+      void qualificarPecas(
+        [{ peca_id: p.id, nome: p.nome, preco: p.preco, quantidade: 1, nivel: 'fabrica' }],
+        'sim',
+      )
     setKitForm((prev) => {
       const existe = prev.itens_pecas.find((it) => it.peca_id === p.id)
       if (existe) {
@@ -416,7 +475,7 @@ export const Catalogo: React.FC = () => {
         ...prev,
         itens_pecas: [
           ...prev.itens_pecas,
-          { peca_id: p.id, nome: p.nome, preco: p.preco, quantidade: 1 },
+          { peca_id: p.id, nome: p.nome, preco: p.preco, quantidade: 1, nivel: 'fabrica' },
         ],
       }
     })
@@ -451,8 +510,9 @@ export const Catalogo: React.FC = () => {
           desconto_percentual: percDescontoKit,
           preco_total: totalCalculadoKit,
           ativo: kitForm.ativo,
-          itens_servicos: kitForm.itens_servicos,
-          itens_pecas: kitForm.itens_pecas,
+          // Itens da fábrica nas primeiras posições.
+          itens_servicos: ordenarPorNivel(kitForm.itens_servicos),
+          itens_pecas: ordenarPorNivel(kitForm.itens_pecas),
         })
         setKits((prev) => prev.map((k) => (k.id === atualizado.id ? atualizado : k)))
         toast.success('Kit atualizado com sucesso!')
@@ -464,8 +524,9 @@ export const Catalogo: React.FC = () => {
           desconto_percentual: percDescontoKit,
           preco_total: totalCalculadoKit,
           ativo: kitForm.ativo,
-          itens_servicos: kitForm.itens_servicos,
-          itens_pecas: kitForm.itens_pecas,
+          // Itens da fábrica nas primeiras posições.
+          itens_servicos: ordenarPorNivel(kitForm.itens_servicos),
+          itens_pecas: ordenarPorNivel(kitForm.itens_pecas),
           empresa_id: empresaAtiva.id,
         })
         setKits((prev) => [...prev, novo])
@@ -595,11 +656,11 @@ export const Catalogo: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
             <BookOpen className="w-7 h-7 text-[#2563EB]" />
-            Cardápio de Serviços & Peças (Catálogo)
+            Catálogo
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Cadastre sua tabela de mão de obra padrão, peças frequentes e kits prontos para orçar em
-            segundos.
+          <p className="text-base text-slate-700 mt-1">
+            Toque num modelo de carro para ver os pacotes de revisão e os preços. Use para montar o
+            orçamento junto com o cliente.
           </p>
         </div>
 
@@ -1108,6 +1169,26 @@ export const Catalogo: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Total de cada nível do kit. */}
+                    <dl className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {(() => {
+                        const t = totaisDoKit(
+                          [...(k.itens_servicos || []), ...(k.itens_pecas || [])],
+                          k.desconto_percentual || 0,
+                        )
+                        return COLUNAS_KIT.map((n) => (
+                          <div key={n} className="rounded-lg bg-slate-100 px-2 py-1.5 text-center">
+                            <dt className="text-[10px] font-bold uppercase text-slate-600">
+                              {ROTULO_NIVEL[n]}
+                            </dt>
+                            <dd className="text-xs font-extrabold text-slate-900">
+                              {formatCurrency(t[n])}
+                            </dd>
+                          </div>
+                        ))
+                      })()}
+                    </dl>
+
                     {/* Footer card */}
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
                       <span className="text-xs text-slate-500">
@@ -1387,7 +1468,7 @@ export const Catalogo: React.FC = () => {
 
       {/* ===================== MODAL KIT (MONTAGEM VISUAL) ===================== */}
       <Dialog open={modalKitOpen} onOpenChange={setModalKitOpen}>
-        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl p-6">
+        <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl p-6">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-slate-900">
               {kitEditando ? 'Editar Kit de Serviços & Peças' : 'Montar Novo Kit / Pacote'}
@@ -1638,6 +1719,58 @@ export const Catalogo: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Níveis do kit: o que é Fábrica, Básico, Intermediário e Recomendado. */}
+            {kitForm.itens_servicos.length + kitForm.itens_pecas.length ? (
+              <section className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-900">Níveis do kit</h3>
+                <p className="text-xs text-slate-600">
+                  Escolha o nível de cada item. Fábrica entra em todos os níveis (e fica nas
+                  primeiras posições); Básico entra em Básico, Intermediário e Recomendado;
+                  Intermediário em Intermediário e Recomendado; Recomendado só nele.
+                </p>
+                {kitForm.itens_pecas.length ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={qualificando}
+                      onClick={() => void qualificarPecas(kitForm.itens_pecas, 'sim')}
+                    >
+                      {qualificando ? 'Consultando o Dealernet…' : 'Separar pelos originais'}
+                    </Button>
+                    <span className="text-xs text-slate-600">
+                      Peça original (Tipo de Produto no Dealernet) vai para Fábrica; não original
+                      sai da Fábrica para Básico.
+                    </span>
+                  </div>
+                ) : null}
+                <GradeDoKit
+                  itens={linhasDoKit(kitForm.itens_servicos, kitForm.itens_pecas)}
+                  desconto={percDescontoKit}
+                  onNivel={(chave, nivel) => {
+                    const [tipo, i] = chave.split(':')
+                    const idx = Number(i)
+                    setKitForm((prev) =>
+                      tipo === 'servico'
+                        ? {
+                            ...prev,
+                            itens_servicos: prev.itens_servicos.map((x, j) =>
+                              j === idx ? { ...x, nivel } : x,
+                            ),
+                          }
+                        : {
+                            ...prev,
+                            itens_pecas: prev.itens_pecas.map((x, j) =>
+                              j === idx ? { ...x, nivel } : x,
+                            ),
+                          },
+                    )
+                  }}
+                />
+              </section>
+            ) : null}
 
             {/* Painel de Fechamento / Preço Final */}
             <div className="bg-[#1B2430] text-white p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">

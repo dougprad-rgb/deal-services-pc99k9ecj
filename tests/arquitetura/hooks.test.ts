@@ -37,6 +37,8 @@ const ROTAS_PUBLICAS: Record<string, string> = {
   'POST /backend/v1/whatsapp/webhook': 'eventos da Meta',
   'POST /backend/v1/integracao/receber': 'Dealernet envia eventos (chave de API no cabeçalho X-API-Key)',
   'GET /backend/v1/orcamento/{id}/pdf': 'link de uso único (5 min) gerado com login em .../pdf-link',
+  'GET /backend/v1/dealernet/os-pdf':
+    'PDF da O.S. do Dealernet: link de uso único (5 min) gerado com login (impressao, link: true)',
 }
 
 function rotas() {

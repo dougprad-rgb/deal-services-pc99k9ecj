@@ -29,12 +29,41 @@ routerAdd(
     const tipo = body.tipo === 'os' ? 'os' : 'orcamento'
     const modo = body.modo === 'presencial' ? 'presencial' : 'remoto'
     const referencia = String(body.referencia || '').trim()
-    const html = String(body.documento_html || '')
+    let html = String(body.documento_html || '')
+    let conteudoHash = ''
     const acesso = require(`${__hooks}/lib/acesso.js`)
     if (!acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (!acesso.pode(e.auth, empresaId, 'atendimento')) return acesso.semPermissao(e, 'atendimento')
+
+    // Assinatura da O.S.: o checklist de entrada do agendamento vai junto (as condições do
+    // veículo na chegada, com as avarias), montado aqui do checklist gravado.
+    let checklistOsId = ''
+    if (tipo === 'os' && body.agendamento_codigo && html) {
+      try {
+        const ag = $app.findFirstRecordByFilter(
+          'agendamentos',
+          'empresa_id = {:empresa} && codigo_externo = {:codigo}',
+          { empresa: empresaId, codigo: String(body.agendamento_codigo) },
+        )
+        const ck = $app.findRecordsByFilter(
+          'ordens_servico',
+          'agendamento_id = {:ag}',
+          '-created',
+          1,
+          0,
+          { ag: ag.id },
+        )[0]
+        const itensCk = ck ? JSON.parse(ck.getString('itens_checklist') || '[]') || [] : []
+        if (itensCk.length) {
+          const doc = require(`${__hooks}/lib/checklist_documento.js`)
+          html = doc.juntar(html, itensCk)
+          conteudoHash = doc.hash(ck)
+          checklistOsId = ck.id
+        }
+      } catch (_) {}
+    }
     if (!empresaId || !referencia || !html) {
       return e.json(400, { mensagem: 'Empresa, documento e conteúdo são obrigatórios.' })
     }
@@ -106,6 +135,8 @@ routerAdd(
     rec.set('provedor', 'interno')
     rec.set('documento_html', html)
     rec.set('documento_hash', $security.sha256(html))
+    if (conteudoHash) rec.set('conteudo_hash', conteudoHash)
+    if (checklistOsId) rec.set('checklist_os_id', checklistOsId)
     rec.set('itens', Array.isArray(body.itens) ? body.itens : [])
     rec.set('signatario_nome', String(signatario.nome || '').slice(0, 200))
     rec.set('signatario_documento', String(signatario.documento || '').replace(/\D/g, ''))
@@ -183,9 +214,20 @@ routerAdd('GET', '/backend/v1/assinatura-publica/{token}', (e) => {
     itens = JSON.parse(rec.getString('itens') || '[]') || []
     decisoes = JSON.parse(rec.getString('decisoes') || '[]') || []
   } catch (_) {}
+  // Checklist de entrada que vai junto da O.S., em dados, para o app mostrar sem HTML.
+  let checklist = null
+  if (rec.getString('checklist_os_id')) {
+    try {
+      const os = $app.findRecordById('ordens_servico', rec.getString('checklist_os_id'))
+      checklist = require(`${__hooks}/lib/checklist_documento.js`).resumo(
+        JSON.parse(os.getString('itens_checklist') || '[]') || [],
+      )
+    } catch (_) {}
+  }
   return e.json(200, {
     status: p.status,
     tipo: rec.getString('tipo'),
+    checklist: checklist,
     referencia: rec.getString('referencia'),
     loja: loja,
     documento_html: rec.getString('documento_html'),

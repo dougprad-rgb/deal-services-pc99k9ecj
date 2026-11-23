@@ -11,6 +11,13 @@
  *   modelo_salvar  nome, termo de busca da foto e "ocultar" do modelo — gestão
  *   pacote_salvar  cria ou altera um pacote (até 30 kits) — gestão
  *   pacote_excluir apaga um pacote — gestão
+ *   cardapios        cardápios da loja (vários modelos com os mesmos pacotes) — gestão
+ *   cardapio_salvar  cria ou altera um cardápio (nome, modelos/versões, pacotes, preços,
+ *                    revisões e itens da montadora por modelo) — gestão
+ *   cardapio_excluir apaga um cardápio — gestão
+ *
+ * Modelo que está num cardápio ativo usa os pacotes dele (com o preço do modelo); os pacotes
+ * por modelo valem para os modelos fora de qualquer cardápio.
  *
  * Consultas: todos os perfis. Gestão: administrador e gerente ("cadastros").
  * Nada é gravado no Dealernet nem no Commons. O nome do modelo e a escolha da foto seguem
@@ -39,6 +46,9 @@ routerAdd(
       'modelo_salvar',
       'pacote_salvar',
       'pacote_excluir',
+      'cardapios',
+      'cardapio_salvar',
+      'cardapio_excluir',
     ]
     if (CONSULTAS.indexOf(acao) < 0 && GESTAO.indexOf(acao) < 0) {
       return e.json(400, { success: false, mensagem: 'Ação inválida.' })
@@ -112,6 +122,34 @@ routerAdd(
 
     const sincronizar = () => cardapio.sincronizarLoja(empresaId, marca, 25000)
 
+    // Cardápios (vários modelos com os mesmos pacotes).
+    const grupos = require(`${__hooks}/lib/cardapio_grupos.js`)
+    const cardapioJson = (r) => ({
+      id: r.id,
+      nome: r.getString('nome'),
+      ativo: r.getBool('ativo'),
+      modelos: lerJson(r, 'modelos', []),
+      pacotes: lerJson(r, 'pacotes', []),
+      precos: lerJson(r, 'precos', {}),
+      revisoes: lerJson(r, 'revisoes', []),
+      fabrica: lerJson(r, 'fabrica', {}),
+    })
+    const cardapiosDaLoja = () =>
+      $app
+        .findRecordsByFilter('cardapios', 'empresa_id = {:e}', 'nome', 200, 0, { e: empresaId })
+        .map(cardapioJson)
+    /**
+     * Pacotes e revisões (com os itens da montadora do modelo) do cardápio que atende o modelo
+     * (e a versão, se informada), ou null.
+     */
+    const pacotesDoCardapio = (lista, chave, versao) => {
+      for (const c of lista) {
+        const p = grupos.paraModelo(c, chave, versao)
+        if (p) return { pacotes: p, revisoes: grupos.revisoesParaModelo(c, chave) }
+      }
+      return null
+    }
+
     // ------------------------------------------------------------------ modelos
     if (acao === 'modelos') {
       if (!marca) {
@@ -149,6 +187,16 @@ routerAdd(
         const c = p.getString('modelo_chave')
         contagem[c] = (contagem[c] || 0) + 1
       })
+      // Modelo num cardápio: conta os pacotes do cardápio (são os que valem para ele).
+      const noCardapio = {}
+      cardapiosDaLoja().forEach((c) => {
+        if (!c.ativo) return
+        c.modelos.forEach((m) => {
+          if (noCardapio[m.chave]) return
+          noCardapio[m.chave] = { id: c.id, nome: c.nome }
+          contagem[m.chave] = c.pacotes.length
+        })
+      })
       const gestor = acesso.pode(e.auth, empresaId, 'cadastros')
       // Só os modelos com versão cadastrada nos últimos 2 anos (corte em código do Dealernet),
       // a não ser que peçam todos; modelo com pacote aparece sempre.
@@ -169,6 +217,7 @@ routerAdd(
         .filter((m) => gestor || !m.getBool('oculto'))
         .map((m) => {
           const j = modeloJson(m, contagem[m.getString('chave')])
+          j.cardapio = noCardapio[j.chave] || null
           if (corte) j.versoes = j.versoes.filter((v) => v.codigo >= corte)
           return j
         })
@@ -194,6 +243,19 @@ routerAdd(
 
     // ------------------------------------------------------------------ pacotes
     if (acao === 'pacotes') {
+      if (body.modelo_chave) {
+        const doCardapio = pacotesDoCardapio(
+          cardapiosDaLoja(),
+          String(body.modelo_chave),
+          body.versao_codigo,
+        )
+        if (doCardapio)
+          return e.json(200, {
+            success: true,
+            pacotes: doCardapio.pacotes,
+            revisoes: doCardapio.revisoes,
+          })
+      }
       const filtro = body.modelo_chave
         ? 'empresa_id = {:e} && modelo_chave = {:c}'
         : 'empresa_id = {:e}'
@@ -203,6 +265,7 @@ routerAdd(
           e: empresaId,
           c: String(body.modelo_chave || ''),
         }).map(pacoteJson),
+        revisoes: [],
       })
     }
 
@@ -247,6 +310,76 @@ routerAdd(
         feitas: feitas,
         restantes: Math.max(0, pendentes.length - feitas),
       })
+    }
+
+    // ------------------------------------------------------------------ cardápios
+    if (acao === 'cardapios') {
+      const nomesModelos = {}
+      modelosDaLoja().forEach((m) => {
+        nomesModelos[m.getString('chave')] = {
+          nome: m.getString('nome'),
+          versoes: lerJson(m, 'versoes', []),
+        }
+      })
+      return e.json(200, {
+        success: true,
+        marca: marca,
+        loja: empresa.getString('nome'),
+        cardapios: cardapiosDaLoja(),
+        modelos: Object.keys(nomesModelos)
+          .map((k) => ({
+            chave: k,
+            nome: nomesModelos[k].nome,
+            versoes: nomesModelos[k].versoes,
+            mais_recente: nomes.maisRecente(nomesModelos[k].versoes),
+          }))
+          .sort((a, b) => a.nome.localeCompare(b.nome)),
+      })
+    }
+
+    if (acao === 'cardapio_salvar' || acao === 'cardapio_excluir') {
+      let rec = null
+      if (body.id) {
+        try {
+          rec = $app.findRecordById('cardapios', String(body.id))
+        } catch (_) {}
+        if (!rec || rec.getString('empresa_id') !== empresaId) {
+          return e.json(404, { success: false, mensagem: 'Cardápio não encontrado.' })
+        }
+      }
+      if (acao === 'cardapio_excluir') {
+        if (!rec) return e.json(404, { success: false, mensagem: 'Cardápio não encontrado.' })
+        $app.delete(rec)
+        return e.json(200, { success: true })
+      }
+      const validos = {}
+      modelosDaLoja().forEach((m) => {
+        validos[m.getString('chave')] = lerJson(m, 'versoes', []).map((v) => inteiro(v.codigo))
+      })
+      const ocupados = {}
+      cardapiosDaLoja().forEach((c) => {
+        if (rec && c.id === rec.id) return
+        c.modelos.forEach((m) => (ocupados[m.chave] = c.nome))
+      })
+      const r = grupos.normalizar(body, rec ? cardapioJson(rec) : null, {
+        modelos: validos,
+        ocupados: ocupados,
+        novaChave: () => $security.randomString(8),
+      })
+      if (r.erro) return e.json(400, { success: false, mensagem: r.erro })
+      if (!rec) {
+        rec = new Record($app.findCollectionByNameOrId('cardapios'))
+        rec.set('empresa_id', empresaId)
+      }
+      rec.set('nome', r.cardapio.nome)
+      rec.set('ativo', r.cardapio.ativo)
+      rec.set('modelos', r.cardapio.modelos)
+      rec.set('pacotes', r.cardapio.pacotes)
+      rec.set('precos', r.cardapio.precos)
+      rec.set('revisoes', r.cardapio.revisoes)
+      rec.set('fabrica', r.cardapio.fabrica)
+      $app.save(rec)
+      return e.json(200, { success: true, cardapio: cardapioJson(rec) })
     }
 
     const modelo = modeloPelaChave(body.modelo_chave)

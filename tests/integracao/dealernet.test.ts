@@ -28,6 +28,41 @@ describe('agenda do dia', () => {
     expect(lista[0]).toMatchObject({ cliente_nome: 'CLIENTE CELULAR OK', consultor_nome: 'CONSULTOR TESTE' })
   })
 
+  it('serviços do agendamento com Tipo de O.S. e peças (FastService)', async () => {
+    const r = await dealernet(token, 'agendamentos', { empresa_id: lojaA, data: '2026-10-28' })
+    const a = (r.dados.agendamentos as { codigo: number; tmos: Record<string, unknown>[] }[])[0]
+    expect(a.codigo).toBe(9001)
+    expect(a.tmos).toEqual([
+      expect.objectContaining({
+        referencia: 'REV10',
+        tipo_os: 70,
+        tipo_os_sigla: 'V1',
+        tempo: 1.5,
+        pecas: [
+          {
+            codigo: 608465,
+            referencia: '52141158',
+            descricao: 'RADIADOR OLEO C',
+            quantidade: 2,
+            valor: 4219.86,
+          },
+        ],
+      }),
+    ])
+    // Uma consulta só para o dia inteiro.
+    const chamadas = (await falso.chamadas()).filter((c) => c.operacao === 'AGENDAMENTOCONSULTA')
+    expect(chamadas).toHaveLength(1)
+  })
+
+  it('FastService fora do ar: a agenda vem com os serviços do aws_oficina', async () => {
+    await falso.resposta('AGENDAMENTOCONSULTA', 'isto não é xml')
+    const r = await dealernet(token, 'agendamentos', { empresa_id: lojaA, data: '2026-10-28' })
+    expect(r.dados.success).toBe(true)
+    const a = (r.dados.agendamentos as { tmos: Record<string, unknown>[] }[])[0]
+    expect(a.tmos).toEqual([expect.objectContaining({ referencia: 'REV10' })])
+    expect(a.tmos[0].pecas).toBeUndefined()
+  })
+
   it('agenda completa (app): traz também o que mudou de situação, como o cancelado', async () => {
     const r = await dealernet(token, 'agendamentos', {
       empresa_id: lojaA,

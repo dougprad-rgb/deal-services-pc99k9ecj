@@ -43,7 +43,19 @@ interface FormularioEmpresa {
   codigo_dms: string
   marca: string
   parcelas_sem_juros: string
+  modelo_os_dms: string
+  modelo_checklist_dms: string
+  modelo_orcamento_dms: string
+  modelo_requisicao_dms: string
 }
+
+/** Modelos de documento da loja no Dealernet (campo do formulário e rótulo). */
+const MODELOS = [
+  ['modelo_os_dms', 'Modelo da O.S.', 'O.S.'],
+  ['modelo_checklist_dms', 'Modelo do checklist', 'Checklist'],
+  ['modelo_orcamento_dms', 'Modelo do orçamento', 'Orçamento'],
+  ['modelo_requisicao_dms', 'Modelo da requisição', 'Requisição'],
+] as const
 
 const VAZIO: FormularioEmpresa = {
   nome: '',
@@ -53,6 +65,10 @@ const VAZIO: FormularioEmpresa = {
   codigo_dms: '',
   marca: '',
   parcelas_sem_juros: '',
+  modelo_os_dms: '',
+  modelo_checklist_dms: '',
+  modelo_orcamento_dms: '',
+  modelo_requisicao_dms: '',
 }
 
 /** Slug entra na URL pública de aprovação: sem acento, sem espaço, sem surpresa. */
@@ -118,6 +134,44 @@ export default function Empresas() {
 
   const abrirNova = () => setForm({ ...VAZIO })
 
+  const [buscandoModelos, setBuscandoModelos] = useState(false)
+  const buscarModelos = async () => {
+    if (!form?.id) return
+    setBuscandoModelos(true)
+    try {
+      const r = await pb.send<{
+        success: boolean
+        mensagem?: string
+        modelos?: { os: string; checklist: string; orcamento: string; requisicao: string }
+      }>('/backend/v1/integracao/parametros', { method: 'POST', body: { empresa_id: form.id } })
+      if (r.success && r.modelos) {
+        const m = r.modelos
+        setForm((f) =>
+          f
+            ? {
+                ...f,
+                modelo_os_dms: m.os || f.modelo_os_dms,
+                modelo_checklist_dms: m.checklist || f.modelo_checklist_dms,
+                modelo_orcamento_dms: m.orcamento || f.modelo_orcamento_dms,
+                modelo_requisicao_dms: m.requisicao || f.modelo_requisicao_dms,
+              }
+            : f,
+        )
+        toast.success(r.mensagem || 'Modelos lidos do Dealernet.')
+      } else {
+        toast.warning('Não foi possível buscar no Dealernet', {
+          description: r.mensagem || 'Digite os modelos no cadastro da loja.',
+        })
+      }
+    } catch {
+      toast.warning('Não foi possível buscar no Dealernet', {
+        description: 'Digite os modelos no cadastro da loja.',
+      })
+    } finally {
+      setBuscandoModelos(false)
+    }
+  }
+
   const abrirEdicao = (e: Empresa) =>
     setForm({
       id: e.id,
@@ -128,6 +182,10 @@ export default function Empresas() {
       codigo_dms: e.codigo_dms ?? '',
       marca: e.marca ?? '',
       parcelas_sem_juros: e.parcelas_sem_juros ? String(e.parcelas_sem_juros) : '',
+      modelo_os_dms: e.modelo_os_dms ?? '',
+      modelo_checklist_dms: e.modelo_checklist_dms ?? '',
+      modelo_orcamento_dms: e.modelo_orcamento_dms ?? '',
+      modelo_requisicao_dms: e.modelo_requisicao_dms ?? '',
     })
 
   const salvar = async () => {
@@ -157,6 +215,10 @@ export default function Empresas() {
         codigo_dms: form.codigo_dms.trim(),
         marca: form.marca.trim().toUpperCase(),
         parcelas_sem_juros: Math.min(24, parseInt(form.parcelas_sem_juros, 10) || 0),
+        modelo_os_dms: form.modelo_os_dms.trim(),
+        modelo_checklist_dms: form.modelo_checklist_dms.trim(),
+        modelo_orcamento_dms: form.modelo_orcamento_dms.trim(),
+        modelo_requisicao_dms: form.modelo_requisicao_dms.trim(),
       }
 
       if (form.id) {
@@ -178,31 +240,27 @@ export default function Empresas() {
     }
   }
 
-  /** Relê do Dealernet o modelo de checklist que esta loja tem configurado. */
+  /** Busca no Dealernet os modelos de documento da loja e grava os que vierem. */
   const lerParametros = async (empresa: Empresa) => {
     setLendoParametro(empresa.id)
     try {
-      const resposta = await pb.send<{
-        success: boolean
-        modelo_checklist?: string | null
-        modelo_vistoria?: string | null
-        mensagem?: string
-      }>('/backend/v1/integracao/parametros', {
-        method: 'POST',
-        body: { empresa_id: empresa.id },
-      })
-
+      const resposta = await pb.send<{ success: boolean; mensagem?: string }>(
+        '/backend/v1/integracao/parametros',
+        { method: 'POST', body: { empresa_id: empresa.id } },
+      )
       if (resposta.success) {
-        toast.success(
-          `Lido do Dealernet: checklist "${resposta.modelo_checklist || '(vazio)'}", vistoria "${resposta.modelo_vistoria || '(vazio)'}".`,
-        )
+        toast.success(resposta.mensagem || 'Modelos lidos do Dealernet.')
         await carregar()
       } else {
-        toast.error(resposta.mensagem || 'Não foi possível ler os parâmetros.')
+        toast.warning('Não foi possível buscar no Dealernet', {
+          description: resposta.mensagem || 'Digite os modelos em "Editar e usuários".',
+        })
       }
     } catch (err) {
-      console.error('Erro ao ler parâmetros do DMS:', err)
-      toast.error('Falha ao falar com o Dealernet. Verifique a configuração da integração.')
+      console.error('Erro ao buscar modelos no Dealernet:', err)
+      toast.warning('Não foi possível buscar no Dealernet', {
+        description: 'Digite os modelos em "Editar e usuários".',
+      })
     } finally {
       setLendoParametro(null)
     }
@@ -213,8 +271,9 @@ export default function Empresas() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Empresas</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Lojas do grupo. Cada uma tem a sua integração e o seu modelo de checklist no DMS.
+          <p className="text-base text-slate-700 mt-1">
+            As lojas do grupo. Toque em uma loja para mudar os dados ou as pessoas que usam o
+            sistema.
           </p>
         </div>
         {podeCriar && (
@@ -245,10 +304,10 @@ export default function Empresas() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {filtradas.map((empresa) => {
             const ativa = empresaAtiva?.id === empresa.id
-            const temModelo = !!empresa.modelo_checklist_dms
+            const temModelo = MODELOS.every(([campo]) => !!empresa[campo])
             // Editar, ler parâmetros do DMS e gerenciar usuários: só o administrador da loja.
             const administra = pode('usuarios', empresa.id)
 
@@ -295,7 +354,7 @@ export default function Empresas() {
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                      Modelo de checklist no DMS
+                      Modelos no Dealernet
                     </span>
                     {temModelo ? (
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -304,20 +363,22 @@ export default function Empresas() {
                     )}
                   </div>
 
-                  <p className="text-sm font-bold text-slate-900">
-                    {empresa.modelo_checklist_dms || 'não lido'}
-                    {empresa.modelo_vistoria_dms && (
-                      <span className="ml-2 text-xs font-medium text-slate-600">
-                        vistoria {empresa.modelo_vistoria_dms}
-                      </span>
-                    )}
-                  </p>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    {MODELOS.map(([campo, , curto]) => (
+                      <div key={campo} className="min-w-0">
+                        <dt className="text-xs text-slate-600">{curto}</dt>
+                        <dd className="font-bold text-slate-900 truncate">
+                          {empresa[campo] || <span className="font-normal text-slate-600">—</span>}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs text-slate-600">
                       {empresa.modelo_sincronizado_em
                         ? `lido em ${new Date(empresa.modelo_sincronizado_em).toLocaleString('pt-BR')}`
-                        : 'nunca sincronizado'}
+                        : 'nunca buscado'}
                     </span>
                     <Button
                       variant="ghost"
@@ -330,7 +391,7 @@ export default function Empresas() {
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${lendoParametro === empresa.id ? 'animate-spin' : ''}`}
                       />
-                      Ler do DMS
+                      Buscar no Dealernet
                     </Button>
                   </div>
                 </div>
@@ -345,7 +406,7 @@ export default function Empresas() {
           <DialogHeader>
             <DialogTitle>{form?.id ? 'Editar loja' : 'Nova loja'}</DialogTitle>
             <DialogDescription>
-              O modelo de checklist não entra aqui: ele é lido do Dealernet pelo botão "Ler do DMS".
+              Dados da loja, modelos de documento do Dealernet e as pessoas que usam o sistema.
             </DialogDescription>
           </DialogHeader>
 
@@ -449,6 +510,45 @@ export default function Empresas() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Modelos de documento no Dealernet: buscados dos parâmetros da oficina ou digitados. */}
+          {form && (
+            <fieldset className="border-t border-slate-200 pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="font-bold text-slate-900">Modelos no Dealernet</legend>
+                {form.id ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void buscarModelos()}
+                    disabled={buscandoModelos}
+                    className="gap-1.5"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${buscandoModelos ? 'animate-spin' : ''}`} />
+                    Buscar no Dealernet
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-sm text-slate-700">
+                Os modelos de documento que a loja usa no Dealernet. Use “Buscar no Dealernet” para
+                preencher; o que não vier, digite.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {MODELOS.map(([campo, rotulo]) => (
+                  <div key={campo} className="space-y-1.5">
+                    <Label htmlFor={campo}>{rotulo}</Label>
+                    <Input
+                      id={campo}
+                      value={form[campo]}
+                      onChange={(e) => setForm({ ...form, [campo]: e.target.value })}
+                      placeholder="Ex.: 39"
+                    />
+                  </div>
+                ))}
+              </div>
+            </fieldset>
           )}
 
           {/* Multiempresa: usuários e perfis desta loja (só para loja já cadastrada). */}

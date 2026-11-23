@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { dealernetService } from '@/services/dealernet'
+import { dealernetOsService } from '@/services/dealernetOs'
 import { assinaturaService } from '@/services/assinaturas'
 import { formatCurrency } from '@/lib/formatters'
 import { dataBr, escapar, ESTILO_FOLHA, imprimirFolha } from '@/lib/documentoImpressao'
@@ -19,7 +20,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Loader2, Printer } from 'lucide-react'
+import { FileText, Loader2 } from 'lucide-react'
+import { BotoesImpressao } from '@/components/BotoesImpressao'
 import { toast } from 'sonner'
 
 /**
@@ -58,6 +60,7 @@ export default function PreviaOS({
   onAssinaturaCriada,
 }: Props) {
   const [dados, setDados] = useState<DadosOS | null>(null)
+  const [abrindoPdf, setAbrindoPdf] = useState(false)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
 
@@ -267,17 +270,39 @@ export default function PreviaOS({
           />
         )}
 
-        <DialogFooter>
+        <DialogFooter className="gap-2">
+          {/* O mesmo modelo de O.S. que a loja imprime no Dealernet (quando a loja estiver
+              configurada lá para o modelo do webservice; senão vale o documento abaixo). */}
           <Button
-            onClick={() => {
+            variant="outline"
+            disabled={!os || abrindoPdf}
+            onClick={async () => {
+              setAbrindoPdf(true)
+              const erro = await dealernetOsService.abrirImpressao(empresaId, os)
+              setAbrindoPdf(false)
+              if (erro)
+                toast.warning('PDF do Dealernet indisponível', {
+                  description: `${erro} Use "Imprimir" para o documento do Dealsys.`,
+                })
+            }}
+            className="gap-1.5"
+          >
+            {abrindoPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileText className="w-4 h-4" />
+            )}
+            PDF do Dealernet
+          </Button>
+          <BotoesImpressao
+            imprimir={() => {
               if (!imprimirFolha(montarHtml()))
                 toast.error('O navegador bloqueou a janela de impressão. Libere pop-ups.')
             }}
-            disabled={!dados}
-            className="gap-1.5 bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
-          >
-            <Printer className="w-4 h-4" /> Imprimir
-          </Button>
+            htmlDoPdf={montarHtml}
+            nome={`OS_${os}`}
+            desabilitado={!dados}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -159,11 +159,10 @@ export const RelatorioVendas: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
             <BarChart3 className="w-7 h-7 text-[#2563EB]" />
-            Relatório de Vendas Perdidas
+            Relatório de vendas
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Ticket médio de orçamentos aprovados e recusados, motivos de perda e produtos não
-            autorizados pelos clientes.
+          <p className="text-base text-slate-700 mt-1">
+            Quanto os clientes aprovaram e recusaram no período, e por quê. Escolha o período ao lado.
           </p>
         </div>
 
@@ -176,7 +175,7 @@ export const RelatorioVendas: React.FC = () => {
             <button
               key={p.id}
               onClick={() => setPeriodo(p.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 periodo === p.id
                   ? 'bg-[#1B2430] text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -303,7 +302,7 @@ export const RelatorioVendas: React.FC = () => {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#2563EB]" />
-                  Vendas Perdidas por Consultor
+                  Vendas perdidas por consultor
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">

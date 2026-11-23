@@ -150,6 +150,31 @@ export const dealernetOsService = {
       { chave, forcar: true },
     )
   },
+  /** PDF da O.S. no modelo de impressão do Dealernet (o mesmo que a loja imprime lá). */
+  impressao(empresaId: string, chave: number) {
+    return chamar<Resposta & { nome?: string; pdf?: string }>('impressao', empresaId, { chave })
+  },
+
+  /**
+   * Abre o PDF da O.S. no modelo do Dealernet numa nova aba. Devolve a mensagem do Dealernet
+   * quando não há PDF (ex.: loja não configurada para o modelo de O.S. do webservice).
+   */
+  async abrirImpressao(empresaId: string, chave: number): Promise<string> {
+    // A aba abre já no clique (senão o navegador bloqueia) e recebe o PDF quando chegar.
+    const aba = window.open('', '_blank')
+    const r = await dealernetOsService.impressao(empresaId, chave)
+    if (!r.success || !r.pdf) {
+      aba?.close()
+      return r.mensagem || 'O Dealernet não devolveu o PDF da O.S.'
+    }
+    const bytes = Uint8Array.from(atob(r.pdf), (c) => c.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+    if (aba) aba.location.href = url
+    else window.open(url, '_blank')
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+    return ''
+  },
+
   apoio(empresaId: string) {
     return chamar<
       Resposta & {

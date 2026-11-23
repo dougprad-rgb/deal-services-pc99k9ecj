@@ -27,6 +27,8 @@ export interface ModeloCardapio {
   foto: FotoModelo | null
   foto_situacao: 'pendente' | 'automatica' | 'confirmada' | 'sem_foto'
   pacotes: number
+  /** Cardápio que atende o modelo (os pacotes vêm dele). */
+  cardapio?: { id: string; nome: string } | null
 }
 
 export interface ItemPacote {
@@ -45,6 +47,68 @@ export interface PacoteCardapio {
   tipo_os: number
   descricao: string
   itens: ItemPacote[]
+  /** Pacote de cardápio: preço do pacote para o modelo (0 = soma dos kits). */
+  preco?: number
+  /** Cor da coluna do nível (ver CORES_NIVEL). */
+  cor?: CorNivel | ''
+  /** Parcelas sem juros do nível (0 = as da loja). */
+  parcelas?: number
+  cardapio?: { id: string; nome: string }
+}
+
+export type CorNivel = 'ciano' | 'verde' | 'amarelo' | 'laranja' | 'roxo' | 'cinza'
+export const CORES_NIVEL: CorNivel[] = ['ciano', 'verde', 'amarelo', 'laranja', 'roxo', 'cinza']
+
+/** Aba do cardápio (Manutenção, 10.000 km ou 12 meses…) com os itens da montadora do modelo. */
+export interface RevisaoDoModelo {
+  chave: string
+  nome: string
+  ordem: number
+  fabrica: ItemPacote[]
+}
+
+/** Aba do cardápio, como é gravada (os itens da montadora ficam em Cardapio.fabrica). */
+export interface RevisaoCardapio {
+  chave?: string
+  nome: string
+  ordem: number
+}
+
+/** Pacote dentro de um cardápio (Cadastro › Cardápios). */
+export interface PacoteDoCardapio {
+  chave?: string
+  nome: string
+  ordem: number
+  tipo_os: number
+  descricao: string
+  itens: ItemPacote[]
+  /** Preço do pacote (0 = soma dos kits no Dealernet). */
+  preco: number
+  cor?: CorNivel | ''
+  parcelas?: number
+}
+
+/** Vários modelos com os mesmos pacotes; o preço pode mudar por modelo. */
+export interface Cardapio {
+  id: string
+  nome: string
+  ativo: boolean
+  /** versoes vazio = todas as versões do modelo. */
+  modelos: { chave: string; versoes: number[] }[]
+  pacotes: PacoteDoCardapio[]
+  /** { modelo: { pacote: preço } } */
+  precos: Record<string, Record<string, number>>
+  /** Abas: serviços e revisões por km/tempo (vazio = sem abas). */
+  revisoes: RevisaoCardapio[]
+  /** Itens da montadora: { modelo | '*': { revisão: [kits] } } ('*' = todos os modelos). */
+  fabrica: Record<string, Record<string, ItemPacote[]>>
+}
+
+export interface ModeloParaCardapio {
+  chave: string
+  nome: string
+  versoes: VersaoModelo[]
+  mais_recente: number
 }
 
 export interface FotoCandidata extends FotoModelo {
@@ -91,10 +155,13 @@ export const cardapioService = {
       antigos: number
     }>('modelos', empresaId, { atualizar, todos })
   },
+  /** Níveis (pacotes) e abas de revisão do modelo (revisões vazio = cardápio sem abas). */
   pacotes(empresaId: string, modeloChave: string) {
-    return chamar<{ pacotes: PacoteCardapio[] }>('pacotes', empresaId, {
-      modelo_chave: modeloChave,
-    }).then((r) => r.pacotes)
+    return chamar<{ pacotes: PacoteCardapio[]; revisoes?: RevisaoDoModelo[] }>(
+      'pacotes',
+      empresaId,
+      { modelo_chave: modeloChave },
+    ).then((r) => ({ pacotes: r.pacotes, revisoes: r.revisoes || [] }))
   },
   /** Busca fotos no Wikimedia Commons para os modelos sem foto (parte por vez). */
   buscarFotos(empresaId: string) {
@@ -129,5 +196,23 @@ export const cardapioService = {
   },
   excluirPacote(empresaId: string, id: string) {
     return chamar<object>('pacote_excluir', empresaId, { id })
+  },
+  /** Cardápios da loja e os modelos que podem entrar neles. */
+  cardapios(empresaId: string) {
+    return chamar<{
+      marca: string
+      loja: string
+      cardapios: Cardapio[]
+      modelos: ModeloParaCardapio[]
+    }>('cardapios', empresaId)
+  },
+  /** Cria ou altera; os campos ausentes ficam como estão. */
+  salvarCardapio(empresaId: string, dados: Partial<Omit<Cardapio, 'id'>> & { id?: string }) {
+    return chamar<{ cardapio: Cardapio }>('cardapio_salvar', empresaId, dados).then(
+      (r) => r.cardapio,
+    )
+  },
+  excluirCardapio(empresaId: string, id: string) {
+    return chamar<object>('cardapio_excluir', empresaId, { id })
   },
 }

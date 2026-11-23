@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  ChevronLeft,
-  ChevronRight,
-  EyeOff,
-  ImageOff,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-} from 'lucide-react'
+import { EyeOff, ImageOff, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,22 +12,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { formatCurrency } from '@/lib/formatters'
-import {
-  filtrarModelos,
-  filtrarVersoes,
-  proximo,
-  totalDoPacote,
-  valorDaParcela,
-} from '@/lib/cardapio'
+import { filtrarModelos, filtrarVersoes } from '@/lib/cardapio'
 import {
   cardapioService,
   type FotoCandidata,
   type ItemPacote,
   type ModeloCardapio,
   type PacoteCardapio,
+  type RevisaoDoModelo,
+  type CorNivel,
+  CORES_NIVEL,
 } from '@/services/cardapio'
+import { OfertaComparada, corDoNivel } from '@/components/catalogo/OfertaComparada'
+import { KitsDoDealernet } from '@/components/catalogo/KitsDoDealernet'
 import { dealernetService } from '@/services/dealernet'
+import { FaixaLista } from '@/components/FaixaLista'
 
 type Props = { empresaId: string; podeEditar: boolean }
 
@@ -125,22 +114,20 @@ export function CardapioModelos({ empresaId, podeEditar }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white p-4 rounded-b-2xl border border-t-0 border-[#E3E8EF] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" aria-hidden />
-          <Input
-            placeholder="Buscar modelo, versão ou código da montadora..."
-            aria-label="Buscar modelo, versão ou código da montadora"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            className="pl-9 text-sm border-slate-200 rounded-xl"
-          />
-        </div>
+      <FaixaLista
+        busca={{
+          valor: busca,
+          mudar: setBusca,
+          placeholder: 'Pesquise um modelo, versão ou código da montadora',
+        }}
+        resumo="Escolha um modelo"
+      >
         {podeEditar ? (
-          <div className="flex flex-wrap items-center gap-2 justify-end">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+          <>
+            <label className="flex items-center gap-2 rounded-lg bg-[#0A2E5C] px-3 h-11 text-sm font-semibold text-white">
               <input
                 type="checkbox"
+                className="h-4 w-4"
                 checked={verOcultos}
                 onChange={(e) => setVerOcultos(e.target.checked)}
               />
@@ -150,7 +137,7 @@ export function CardapioModelos({ empresaId, podeEditar }: Props) {
               variant="outline"
               onClick={() => void buscarFotos()}
               disabled={buscandoFotos || !semFoto}
-              className="rounded-xl"
+              className="bg-white"
             >
               {buscandoFotos ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
@@ -163,14 +150,14 @@ export function CardapioModelos({ empresaId, podeEditar }: Props) {
               variant="outline"
               onClick={() => void carregar(true)}
               disabled={atualizando}
-              className="rounded-xl"
+              className="bg-white"
             >
               <RefreshCw className={`w-4 h-4 mr-1.5 ${atualizando ? 'animate-spin' : ''}`} />
               Atualizar do Dealernet
             </Button>
-          </div>
+          </>
         ) : null}
-      </div>
+      </FaixaLista>
 
       {aviso ? (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
@@ -201,20 +188,27 @@ export function CardapioModelos({ empresaId, podeEditar }: Props) {
               </Button>
             ) : null}
           </div>
-          <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+          {/* Fotos grandes, o nome numa etiqueta azul por cima (reconhece-se o carro de longe). */}
+          <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             {visiveis.map((m) => (
               <li key={m.chave}>
                 <button
                   type="button"
                   onClick={() => setAberto(m)}
-                  className={`w-full text-left bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden hover:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                  className={`group relative w-full text-left bg-white rounded-xl shadow-sm overflow-hidden focus:outline-none focus:ring-4 focus:ring-[#2563EB] ${
                     m.oculto ? 'opacity-60' : ''
                   }`}
                 >
-                  <FotoDoModelo modelo={m} className="h-28" />
-                  <div className="p-3 space-y-1">
-                    <p className="font-bold text-sm text-[#1B2430] leading-tight">{m.nome}</p>
-                    <p className="text-xs text-slate-600">
+                  <FotoDoModelo
+                    modelo={m}
+                    className="h-48 sm:h-56 transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <span className="absolute left-3 top-3 rounded-md bg-[#0A2E5C]/90 px-3 py-1.5 text-base font-semibold uppercase tracking-wide text-white shadow">
+                    {m.nome.replace(/^\S+\s+/, '') || m.nome}
+                  </span>
+                  <div className="px-3 py-2.5 space-y-0.5">
+                    <p className="sr-only">{m.nome}</p>
+                    <p className="text-sm text-slate-700">
                       {m.versoes.length} versão(ões)
                       {m.pacotes ? ` · ${m.pacotes} pacote(s)` : ''}
                     </p>
@@ -292,8 +286,8 @@ function DetalheModelo(p: {
 }) {
   const { modelo, empresaId } = p
   const [pacotes, setPacotes] = useState<PacoteCardapio[]>([])
+  const [revisoes, setRevisoes] = useState<RevisaoDoModelo[]>([])
   const [precos, setPrecos] = useState<Record<string, number>>({})
-  const [indice, setIndice] = useState(0)
   const [carregando, setCarregando] = useState(true)
   const [editando, setEditando] = useState<PacoteCardapio | 'novo' | null>(null)
   const [escolhendoFoto, setEscolhendoFoto] = useState(false)
@@ -308,15 +302,21 @@ function DetalheModelo(p: {
   const carregarPacotes = useCallback(async () => {
     setCarregando(true)
     try {
-      const lista = await cardapioService.pacotes(empresaId, modelo.chave)
+      const { pacotes: lista, revisoes: abas } = await cardapioService.pacotes(
+        empresaId,
+        modelo.chave,
+      )
       setPacotes(lista)
-      setIndice((i) => Math.min(i, Math.max(0, lista.length - 1)))
-      // Preço atual dos kits no Dealernet, no Tipo de O.S. de cada pacote.
+      setRevisoes(abas)
+      // Preço atual dos kits no Dealernet, no Tipo de O.S. de cada pacote (os itens da
+      // montadora das revisões entram junto).
+      const daMontadora = abas.flatMap((r) => r.fabrica.map((i) => i.codigo))
       const porTipo = new Map<number, number[]>()
       lista.forEach((x) =>
         porTipo.set(x.tipo_os, [
           ...(porTipo.get(x.tipo_os) || []),
           ...x.itens.map((i) => i.codigo),
+          ...daMontadora,
         ]),
       )
       const atuais: Record<string, number> = {}
@@ -361,7 +361,6 @@ function DetalheModelo(p: {
       await cardapioService.excluirPacote(empresaId, pac.id)
       const resto = pacotes.filter((x) => x.id !== pac.id)
       setPacotes(resto)
-      setIndice(0)
       p.onPacotes(resto.length)
       toast.success('Pacote excluído.')
     } catch (err) {
@@ -369,16 +368,16 @@ function DetalheModelo(p: {
     }
   }
 
-  const pacote = pacotes[indice]
-  const conta = pacote ? totalDoPacote(pacote.itens, precos) : null
-  const parcela = conta ? valorDaParcela(conta.total, p.parcelas) : null
+  // Modelo num cardápio: os pacotes vêm de lá e são editados em Cadastro › Cardápios.
+  const doCardapio = modelo.cardapio || pacotes[0]?.cardapio || null
+  const editaAqui = p.podeEditar && !doCardapio
   const versoes = filtrarVersoes(modelo.versoes, buscaVersao)
 
   return (
     <Dialog open onOpenChange={(v) => !v && p.onFechar()}>
-      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0">
+      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto p-0">
         <FotoDoModelo modelo={modelo} className="h-56 sm:h-72" />
-        <div className="p-5 space-y-5">
+        <div className="min-w-0 p-5 space-y-5">
           <DialogHeader>
             <DialogTitle className="text-2xl">{modelo.nome}</DialogTitle>
             <DialogDescription>
@@ -398,6 +397,86 @@ function DetalheModelo(p: {
             </DialogDescription>
           </DialogHeader>
 
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-[#1B2430]">Ofertas</h3>
+              {editaAqui ? (
+                <Button onClick={() => setEditando('novo')}>
+                  <Plus className="w-4 h-4 mr-1.5" /> Novo pacote
+                </Button>
+              ) : null}
+            </div>
+            {doCardapio ? (
+              <p className="text-sm text-slate-700">
+                Pacotes do cardápio <strong>{doCardapio.nome}</strong>
+                {p.podeEditar ? ' (altere em Cadastro › Cardápios).' : '.'}
+              </p>
+            ) : null}
+            {carregando ? (
+              <p className="text-sm text-slate-600">Carregando pacotes e preços…</p>
+            ) : null}
+            {!carregando && !pacotes.length ? (
+              <p className="text-sm text-slate-600">
+                Nenhum pacote para este modelo.
+                {p.podeEditar
+                  ? ' Monte níveis como Essencial, Recomendado e Completo com os kits do Dealernet.'
+                  : ' O gestor cadastra os pacotes.'}
+              </p>
+            ) : null}
+
+            {/* Abas das revisões e os níveis lado a lado, com ✓/✗ em cada item. */}
+            {pacotes.length ? (
+              <OfertaComparada
+                revisoes={revisoes}
+                pacotes={pacotes}
+                precos={precos}
+                parcelasLoja={p.parcelas}
+                acoes={
+                  editaAqui
+                    ? (pac) => (
+                        <>
+                          <Button variant="outline" size="sm" onClick={() => setEditando(pac)}>
+                            Editar
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-red-700"
+                            aria-label={`Excluir ${pac.nome}`}
+                            onClick={() => void excluir(pac)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )
+                    : undefined
+                }
+              />
+            ) : null}
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="font-bold text-[#1B2430]">Versões ({modelo.versoes.length})</h3>
+            <Input
+              placeholder="Buscar versão..."
+              aria-label="Buscar versão"
+              value={buscaVersao}
+              onChange={(e) => setBuscaVersao(e.target.value)}
+            />
+            <ul className="max-h-60 overflow-y-auto divide-y divide-slate-200 rounded-xl border border-slate-200">
+              {versoes.slice(0, 300).map((v) => (
+                <li key={v.codigo} className="px-3 py-2 text-sm flex justify-between gap-3">
+                  <span>{v.descricao}</span>
+                  {v.codigo_montadora ? (
+                    <span className="text-slate-600 whitespace-nowrap">{v.codigo_montadora}</span>
+                  ) : null}
+                </li>
+              ))}
+              {!versoes.length ? (
+                <li className="px-3 py-2 text-sm text-slate-600">Nenhuma versão encontrada.</li>
+              ) : null}
+            </ul>
+          </section>
           {p.podeEditar ? (
             <section className="space-y-3 rounded-2xl border border-slate-200 p-4">
               <h3 className="font-bold text-[#1B2430]">Modelo e foto</h3>
@@ -452,134 +531,6 @@ function DetalheModelo(p: {
               </Button>
             </section>
           ) : null}
-
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-[#1B2430]">Pacotes</h3>
-              {p.podeEditar ? (
-                <Button onClick={() => setEditando('novo')}>
-                  <Plus className="w-4 h-4 mr-1.5" /> Novo pacote
-                </Button>
-              ) : null}
-            </div>
-            {carregando ? (
-              <p className="text-sm text-slate-600">Carregando pacotes e preços…</p>
-            ) : null}
-            {!carregando && !pacotes.length ? (
-              <p className="text-sm text-slate-600">
-                Nenhum pacote para este modelo.
-                {p.podeEditar
-                  ? ' Monte níveis como Essencial, Recomendado e Completo com os kits do Dealernet.'
-                  : ' O gestor cadastra os pacotes.'}
-              </p>
-            ) : null}
-            {pacote && conta ? (
-              <div className="rounded-2xl border-2 border-[#2563EB] p-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Pacote anterior"
-                    disabled={pacotes.length < 2}
-                    onClick={() => setIndice((i) => proximo(i, pacotes.length, -1))}
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </Button>
-                  <div className="flex-1 text-center">
-                    <p className="text-xl font-extrabold text-[#2563EB]">{pacote.nome}</p>
-                    <p className="text-xs text-slate-600">
-                      {indice + 1} de {pacotes.length}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Próximo pacote"
-                    disabled={pacotes.length < 2}
-                    onClick={() => setIndice((i) => proximo(i, pacotes.length, 1))}
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </Button>
-                </div>
-                {pacote.descricao ? (
-                  <p className="text-sm text-slate-700">{pacote.descricao}</p>
-                ) : null}
-                <ul className="divide-y divide-slate-200">
-                  {pacote.itens.map((i) => {
-                    const atual = precos[String(i.codigo)]
-                    return (
-                      <li key={i.codigo} className="flex justify-between gap-3 py-2 text-sm">
-                        <span>{i.descricao}</span>
-                        <span className="font-bold whitespace-nowrap">
-                          {formatCurrency(typeof atual === 'number' && atual > 0 ? atual : i.valor)}
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
-                <div className="rounded-xl bg-blue-50 p-3 text-center">
-                  {parcela ? (
-                    <>
-                      <p className="text-2xl font-extrabold text-[#1B2430]">
-                        {p.parcelas}x de {formatCurrency(parcela)}{' '}
-                        <span className="text-base font-semibold text-emerald-700">sem juros</span>
-                      </p>
-                      <p className="text-sm text-slate-700">
-                        ou {formatCurrency(conta.total)} à vista
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-2xl font-extrabold text-[#1B2430]">
-                      {formatCurrency(conta.total)}
-                    </p>
-                  )}
-                </div>
-                {conta.desatualizados ? (
-                  <p className="text-xs text-amber-800">
-                    {conta.desatualizados} kit(s) sem preço atual do Dealernet: mostrando o preço de
-                    quando o pacote foi montado.
-                  </p>
-                ) : null}
-                {p.podeEditar ? (
-                  <div className="flex gap-2 justify-end">
-                    <Button variant="outline" onClick={() => setEditando(pacote)}>
-                      Editar
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="text-red-700"
-                      onClick={() => void excluir(pacote)}
-                    >
-                      <Trash2 className="w-4 h-4 mr-1.5" /> Excluir
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </section>
-
-          <section className="space-y-2">
-            <h3 className="font-bold text-[#1B2430]">Versões ({modelo.versoes.length})</h3>
-            <Input
-              placeholder="Buscar versão..."
-              aria-label="Buscar versão"
-              value={buscaVersao}
-              onChange={(e) => setBuscaVersao(e.target.value)}
-            />
-            <ul className="max-h-60 overflow-y-auto divide-y divide-slate-200 rounded-xl border border-slate-200">
-              {versoes.slice(0, 300).map((v) => (
-                <li key={v.codigo} className="px-3 py-2 text-sm flex justify-between gap-3">
-                  <span>{v.descricao}</span>
-                  {v.codigo_montadora ? (
-                    <span className="text-slate-600 whitespace-nowrap">{v.codigo_montadora}</span>
-                  ) : null}
-                </li>
-              ))}
-              {!versoes.length ? (
-                <li className="px-3 py-2 text-sm text-slate-600">Nenhuma versão encontrada.</li>
-              ) : null}
-            </ul>
-          </section>
         </div>
 
         {escolhendoFoto ? (
@@ -603,7 +554,7 @@ function DetalheModelo(p: {
             onSalvo={async () => {
               setEditando(null)
               await carregarPacotes()
-              const lista = await cardapioService.pacotes(empresaId, modelo.chave)
+              const { pacotes: lista } = await cardapioService.pacotes(empresaId, modelo.chave)
               p.onPacotes(lista.length)
             }}
           />
@@ -717,75 +668,49 @@ function EscolherFoto(p: {
 
 const NIVEIS = ['Essencial', 'Recomendado', 'Completo']
 
-function EditarPacote(p: {
+export type DadosPacote = Pick<
+  PacoteCardapio,
+  'nome' | 'ordem' | 'tipo_os' | 'descricao' | 'itens' | 'cor' | 'parcelas'
+>
+
+/**
+ * Editor de pacote com kits do Dealernet. Sem `aoSalvar`, grava o pacote do modelo; com ele,
+ * quem chama decide onde guardar (ex.: o pacote de um cardápio). `nivel`: mostra a cor da
+ * coluna e as parcelas, e aceita nível sem kits (o "Fábrica": só os itens da montadora).
+ */
+export function EditarPacote(p: {
   empresaId: string
-  modeloChave: string
-  pacote: PacoteCardapio | null
+  modeloChave?: string
+  pacote: DadosPacote | null
   ordemSugerida: number
+  niveis?: string[]
+  nivel?: boolean
+  aoSalvar?: (dados: DadosPacote) => Promise<void>
   onFechar: () => void
   onSalvo: () => void | Promise<void>
 }) {
-  const [nome, setNome] = useState(p.pacote?.nome || NIVEIS[p.ordemSugerida - 1] || '')
+  const niveis = p.niveis || NIVEIS
+  const [nome, setNome] = useState(p.pacote?.nome || niveis[p.ordemSugerida - 1] || '')
   const [descricao, setDescricao] = useState(p.pacote?.descricao || '')
   const [ordem, setOrdem] = useState(p.pacote?.ordem ?? p.ordemSugerida)
   const [tipoOs, setTipoOs] = useState(p.pacote?.tipo_os || 0)
-  const [tipos, setTipos] = useState<{ codigo: number; descricao: string }[]>([])
   const [itens, setItens] = useState<ItemPacote[]>(p.pacote?.itens || [])
-  const [termo, setTermo] = useState('')
-  const [kits, setKits] = useState<{ codigo: number; descricao: string; valor: number }[]>([])
-  const [buscando, setBuscando] = useState(false)
+  const [cor, setCor] = useState<CorNivel | ''>(p.pacote?.cor || '')
+  const [parcelas, setParcelas] = useState(p.pacote?.parcelas || 0)
   const [salvando, setSalvando] = useState(false)
 
-  useEffect(() => {
-    void dealernetService.tiposOs(p.empresaId).then((r) => {
-      if (!r.success) return
-      setTipos(r.tipos)
-      setTipoOs((t) => t || r.padrao || r.tipos[0]?.codigo || 0)
-    })
-  }, [p.empresaId])
-
-  const buscarKits = async () => {
-    if (!tipoOs) return toast.error('Escolha o Tipo de O.S.')
-    setBuscando(true)
-    try {
-      const r = await dealernetService.kitsDaLoja(
-        {
-          empresa_id: p.empresaId,
-          tipo_os: tipoOs,
-          cliente_codigo: 0,
-          veiculo_codigo: 0,
-          modelo_codigo: 0,
-        },
-        termo.trim(),
-      )
-      if (!r.success) throw new Error(r.mensagem || 'O Dealernet não respondeu.')
-      setKits(
-        r.kits.map((k) => ({
-          codigo: k.codigo,
-          descricao: k.descricao,
-          valor: k.preco_fechado ? k.valor : k.valor_somado || k.valor,
-        })),
-      )
-    } catch (err) {
-      toast.error(msg(err))
-    } finally {
-      setBuscando(false)
-    }
-  }
-
-  const total = itens.reduce((n, i) => n + i.valor, 0)
   const salvar = async () => {
     setSalvando(true)
     try {
-      await cardapioService.salvarPacote(p.empresaId, {
-        id: p.pacote?.id,
-        modelo_chave: p.modeloChave,
-        nome,
-        ordem,
-        tipo_os: tipoOs,
-        descricao,
-        itens,
-      })
+      const dados: DadosPacote = { nome, ordem, tipo_os: tipoOs, descricao, itens }
+      if (p.nivel) Object.assign(dados, { cor, parcelas })
+      if (p.aoSalvar) await p.aoSalvar(dados)
+      else
+        await cardapioService.salvarPacote(p.empresaId, {
+          id: (p.pacote as PacoteCardapio | null)?.id,
+          modelo_chave: p.modeloChave || '',
+          ...dados,
+        })
       toast.success('Pacote salvo.')
       await p.onSalvo()
     } catch (err) {
@@ -801,8 +726,9 @@ function EditarPacote(p: {
         <DialogHeader>
           <DialogTitle>{p.pacote ? 'Editar pacote' : 'Novo pacote'}</DialogTitle>
           <DialogDescription>
-            Monte o pacote com kits do Dealernet. O preço mostrado ao cliente é sempre o atual do
-            Dealernet.
+            {p.nivel
+              ? 'Os kits extras deste nível. Os itens da montadora de cada revisão entram em todos os níveis; um nível sem extras mostra só os da montadora (Fábrica).'
+              : 'Monte o pacote com kits do Dealernet. O preço mostrado ao cliente é sempre o atual do Dealernet.'}
           </DialogDescription>
         </DialogHeader>
         <div className="grid sm:grid-cols-3 gap-3">
@@ -815,7 +741,7 @@ function EditarPacote(p: {
               onChange={(e) => setNome(e.target.value)}
             />
             <div className="flex gap-1 flex-wrap">
-              {NIVEIS.map((n) => (
+              {niveis.map((n) => (
                 <button
                   key={n}
                   type="button"
@@ -838,22 +764,41 @@ function EditarPacote(p: {
             />
           </div>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="pacote-tipo">Tipo de O.S. (preço dos kits)</Label>
-          <select
-            id="pacote-tipo"
-            value={tipoOs}
-            onChange={(e) => setTipoOs(parseInt(e.target.value, 10) || 0)}
-            className="w-full h-10 rounded-md border border-slate-200 px-3 text-sm bg-white"
-          >
-            {!tipos.length ? <option value={tipoOs}>Carregando…</option> : null}
-            {tipos.map((t) => (
-              <option key={t.codigo} value={t.codigo}>
-                {t.descricao}
-              </option>
-            ))}
-          </select>
-        </div>
+        {p.nivel ? (
+          <div className="grid sm:grid-cols-3 gap-3">
+            <fieldset className="space-y-1 sm:col-span-2">
+              <legend className="text-sm font-medium">Cor da coluna</legend>
+              <div className="flex flex-wrap gap-2">
+                {(['', ...CORES_NIVEL] as const).map((c, i) => (
+                  <button
+                    key={c || 'auto'}
+                    type="button"
+                    aria-pressed={cor === c}
+                    onClick={() => setCor(c)}
+                    className={`h-10 rounded-lg px-3 text-xs font-bold uppercase ring-offset-2 ${
+                      c ? corDoNivel(c, i) : 'bg-slate-100 text-slate-700'
+                    } ${cor === c ? 'ring-2 ring-[#0A2E5C]' : ''}`}
+                  >
+                    {c || 'Pela ordem'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <div className="space-y-1">
+              <Label htmlFor="pacote-parcelas">Parcelas sem juros (0 = as da loja)</Label>
+              <Input
+                id="pacote-parcelas"
+                type="number"
+                min={0}
+                max={24}
+                value={parcelas}
+                onChange={(e) =>
+                  setParcelas(Math.min(24, Math.max(0, parseInt(e.target.value, 10) || 0)))
+                }
+              />
+            </div>
+          </div>
+        ) : null}
         <div className="space-y-1">
           <Label htmlFor="pacote-descricao">Descrição para o cliente (opcional)</Label>
           <Textarea
@@ -864,85 +809,15 @@ function EditarPacote(p: {
           />
         </div>
 
-        <section className="space-y-2">
-          <h3 className="font-bold text-[#1B2430]">Kits do pacote ({itens.length})</h3>
-          {!itens.length ? <p className="text-sm text-slate-600">Nenhum kit ainda.</p> : null}
-          <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
-            {itens.map((i) => (
-              <li key={i.codigo} className="flex items-center gap-3 px-3 py-2 text-sm">
-                <span className="flex-1">{i.descricao}</span>
-                <span className="font-bold">{formatCurrency(i.valor)}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-red-700"
-                  onClick={() => setItens((l) => l.filter((x) => x.codigo !== i.codigo))}
-                >
-                  Tirar
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <p className="text-right font-bold">Total: {formatCurrency(total)}</p>
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="font-bold text-[#1B2430]">Adicionar kit do Dealernet</h3>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void buscarKits()
-            }}
-          >
-            <Input
-              placeholder="Descrição do kit (ao menos 4 letras) ou vazio para a lista"
-              aria-label="Buscar kit do Dealernet"
-              value={termo}
-              onChange={(e) => setTermo(e.target.value)}
-            />
-            <Button
-              type="submit"
-              disabled={buscando || (!!termo.trim() && termo.trim().length < 4)}
-            >
-              {buscando ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Buscar'}
-            </Button>
-          </form>
-          {buscando ? (
-            <p className="text-sm text-slate-600">
-              Consultando o Dealernet (a lista completa pode levar alguns segundos)…
-            </p>
-          ) : null}
-          <ul className="max-h-64 overflow-y-auto divide-y divide-slate-200 rounded-xl border border-slate-200">
-            {kits.map((k) => {
-              const ja = itens.some((i) => i.codigo === k.codigo)
-              return (
-                <li key={k.codigo} className="flex items-center gap-3 px-3 py-2 text-sm">
-                  <span className="flex-1">{k.descricao}</span>
-                  <span className="font-bold">{formatCurrency(k.valor)}</span>
-                  <Button
-                    size="sm"
-                    variant={ja ? 'outline' : 'default'}
-                    disabled={ja || itens.length >= 30}
-                    onClick={() =>
-                      setItens((l) => [
-                        ...l,
-                        {
-                          tipo: 'kit',
-                          codigo: k.codigo,
-                          descricao: k.descricao,
-                          valor: k.valor,
-                        },
-                      ])
-                    }
-                  >
-                    {ja ? 'Incluído' : 'Incluir'}
-                  </Button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
+        <KitsDoDealernet
+          empresaId={p.empresaId}
+          tipoOs={tipoOs}
+          onTipoOs={setTipoOs}
+          itens={itens}
+          onItens={setItens}
+          titulo={p.nivel ? 'Kits extras do nível' : 'Kits do pacote'}
+          idBase="pacote"
+        />
 
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={p.onFechar}>
@@ -950,7 +825,7 @@ function EditarPacote(p: {
           </Button>
           <Button
             onClick={() => void salvar()}
-            disabled={salvando || !nome.trim() || !itens.length}
+            disabled={salvando || !nome.trim() || (!p.nivel && !itens.length)}
           >
             {salvando ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
             Salvar pacote

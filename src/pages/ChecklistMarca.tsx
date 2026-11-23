@@ -163,7 +163,7 @@ export default function ChecklistMarcaPage() {
           <ListChecks className="w-6 h-6 text-[#2563EB]" />
           Checklist por marca
         </h1>
-        <p className="text-sm text-slate-600 mt-1">
+        <p className="text-base text-slate-700 mt-1">
           Escolha quais itens do walkaround do Dealernet entram no checklist de cada marca. A
           Recepção usa o da marca da loja{marcaLoja ? ` (${marcaLoja})` : ''}; marca sem
           configuração mostra todos os itens.
@@ -254,7 +254,7 @@ export default function ChecklistMarcaPage() {
           Lendo o walkaround do Dealernet...
         </p>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {grupos.map((g) => {
             const marcados = g.itens.filter((i) => selecionados.has(i.codigo)).length
             return (

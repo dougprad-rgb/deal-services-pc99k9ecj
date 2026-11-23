@@ -291,7 +291,7 @@ export default function IntegracaoCanal({ canal }: { canal: Canal }) {
                         />
                       </div>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="smtp_usuario">Usuário</Label>
                         <Input
@@ -312,7 +312,7 @@ export default function IntegracaoCanal({ canal }: { canal: Canal }) {
                         onRemover={setRemoverSegredo}
                       />
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="smtp_auth">Autenticação</Label>
                         <Select
@@ -339,7 +339,7 @@ export default function IntegracaoCanal({ canal }: { canal: Canal }) {
                         />
                       </div>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="remetente_email">E-mail do remetente</Label>
                         <Input

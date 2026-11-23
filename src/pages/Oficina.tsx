@@ -1,4 +1,5 @@
 import { Placa } from '@/components/Placa'
+import { FaixaLista } from '@/components/FaixaLista'
 import React, { useState, useEffect, useMemo } from 'react'
 import { DetalheOS } from '@/components/osDealernet/DetalheOS'
 import { dealernetOsService, type OSDealernet } from '@/services/dealernetOs'
@@ -224,6 +225,26 @@ export const Oficina: React.FC = () => {
       ),
     [ordens, doDealernet],
   )
+  // Busca no quadro: placa (com ou sem hífen), número da O.S. ou cliente.
+  const [busca, setBusca] = useState('')
+  const termo = busca.trim().toUpperCase()
+  const cardsVisiveis = termo
+    ? cards.filter((c) => {
+        const d = c.dealernet
+        const o = c.local
+        const texto = [
+          d?.placa,
+          d?.numero,
+          d?.cliente_nome,
+          o?.expand?.veiculo_id?.placa,
+          o?.expand?.cliente_id?.nome,
+        ]
+          .map((t) => String(t ?? '').toUpperCase())
+          .join(' ')
+        const sem = (t: string) => t.replace(/[^A-Z0-9 ]/g, '')
+        return texto.includes(termo) || sem(texto).includes(sem(termo))
+      })
+    : cards
 
   const handleUpdateStatus = async (ordemId: string, novoStatus: OSStatus) => {
     // Atualização otimista local
@@ -504,11 +525,11 @@ export const Oficina: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
             <Wrench className="w-7 h-7 text-[#2563EB]" />
-            Oficina Digital
+            Oficina
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Fila de veículos unida às O.S. do Dealernet, catálogo de peças, mão de obra e disparo de
-            orçamentos.{' '}
+          <p className="text-base text-slate-700 mt-1">
+            Os carros que estão na oficina, separados pela etapa do serviço. Toque em um carro para
+            ver os detalhes.{' '}
             <Link to="/os-dealernet" className="font-semibold text-[#2563EB] hover:underline">
               Buscar O.S. no Dealernet
             </Link>
@@ -521,13 +542,22 @@ export const Oficina: React.FC = () => {
         </div>
       </div>
 
+      <FaixaLista
+        busca={{
+          valor: busca,
+          mudar: setBusca,
+          placeholder: 'Pesquisa por placa, O.S. ou cliente',
+        }}
+        resumo={`Carros na oficina · ${cardsVisiveis.length}`}
+      />
+
       {/* Kanban Board (4 Colunas) */}
       <div
         data-tutorial="oficina-quadro"
         className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
       >
         {KANBAN_COLUMNS.map((col) => {
-          const colOrdens = cards.filter((c) => c.coluna === col.id)
+          const colOrdens = cardsVisiveis.filter((c) => c.coluna === col.id)
 
           return (
             <div

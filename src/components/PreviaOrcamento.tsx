@@ -23,7 +23,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Loader2, Mail, MessageCircle, Printer, Smartphone } from 'lucide-react'
+import { Loader2, Mail, MessageCircle, Smartphone } from 'lucide-react'
+import { BotoesImpressao } from '@/components/BotoesImpressao'
+import { useConfirmacao } from '@/components/Confirmacao'
 import { assinaturaService, type ItemAssinatura } from '@/services/assinaturas'
 import { fotoService, useTokenArquivos } from '@/services/fotos'
 import { dataBr, escapar } from '@/lib/documentoImpressao'
@@ -74,6 +76,7 @@ export default function PreviaOrcamento({
   evidencias = [],
 }: Props) {
   const tokenArquivos = useTokenArquivos()
+  const [confirmar, dialogoConfirmacao] = useConfirmacao()
   const [dados, setDados] = useState<ItensOrcamentoWF | null>(null)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
@@ -306,8 +309,20 @@ export default function PreviaOrcamento({
       toast.error('Informe o celular do cliente com DDD.')
       return
     }
-    // WhatsApp sem API abre o link: a janela precisa ser aberta no clique (antes da resposta)
-    // para o navegador não bloquear.
+    // Confirma antes de falar com o cliente: para quem vai e por onde.
+    const nomeCanal = { email: 'e-mail', sms: 'SMS', whatsapp: 'WhatsApp' }[canal]
+    const ok = await confirmar({
+      titulo: `Enviar o orçamento por ${nomeCanal}?`,
+      texto: 'O cliente recebe o link para ver o orçamento, marcar o que autoriza e assinar.',
+      resumo: [
+        `Orçamento ${orcamentoCodigo}`,
+        `Para: ${canal === 'email' ? email.trim() : telefone}`,
+      ],
+      confirmar: `Enviar por ${nomeCanal}`,
+    })
+    if (!ok) return
+    // WhatsApp sem API abre o link: a janela abre ainda no clique de confirmar (antes da
+    // resposta) para o navegador não bloquear.
     const janela = canal === 'whatsapp' ? window.open('', '_blank') : null
     setEnviando(canal)
     try {
@@ -399,224 +414,225 @@ export default function PreviaOrcamento({
   }
 
   return (
-    <Dialog open={aberto} onOpenChange={(a) => !a && onFechar()}>
-      <DialogContent className="bg-white sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>
-            Orçamento {orcamentoCodigo}
-            {cab?.complementar ? ' (complementar)' : ''}
-          </DialogTitle>
-          <DialogDescription>
-            Prévia do orçamento gravado no Dealernet. O envio ao cliente por e-mail, SMS ou WhatsApp
-            sai pelo Dealsys; ou imprima.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      {dialogoConfirmacao}
+      <Dialog open={aberto} onOpenChange={(a) => !a && onFechar()}>
+        <DialogContent className="bg-white sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              Orçamento {orcamentoCodigo}
+              {cab?.complementar ? ' (complementar)' : ''}
+            </DialogTitle>
+            <DialogDescription>
+              Prévia do orçamento gravado no Dealernet. O envio ao cliente por e-mail, SMS ou
+              WhatsApp sai pelo Dealsys; ou imprima.
+            </DialogDescription>
+          </DialogHeader>
 
-        {carregando ? (
-          <p className="text-sm text-slate-600 flex items-center gap-2 py-6">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Lendo o orçamento no Dealernet...
-          </p>
-        ) : erro ? (
-          <p className="text-sm text-rose-700 py-4">{erro}</p>
-        ) : dados ? (
-          <div className="space-y-4 text-sm">
-            <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-3">
-              <div>
-                <p className="font-bold text-slate-900">{nomeLoja}</p>
-                <p className="text-slate-600">
-                  {cab?.cliente_nome}
-                  {cab?.cliente_documento ? ` · ${cab.cliente_documento}` : ''}
-                </p>
-                <p className="text-slate-600">
-                  {cab?.modelo} · <span className="font-mono">{cab?.placa}</span>
-                  {cab?.km ? ` · ${cab.km.toLocaleString('pt-BR')} km` : ''}
-                </p>
-              </div>
-              <div className="text-right text-slate-600">
-                <p>Emissão: {dataBr(cab?.data || '')}</p>
-                <p>Validade: {dataBr(cab?.validade || '')}</p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-slate-600 border-b border-slate-200">
-                    <th className="py-1.5 pr-2">Referência</th>
-                    <th className="py-1.5 pr-2">Descrição</th>
-                    <th className="py-1.5 pr-2 text-right">Qtde</th>
-                    <th className="py-1.5 pr-2 text-right">Unitário</th>
-                    <th className="py-1.5 pr-2 text-right">Desconto</th>
-                    <th className="py-1.5 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {linhas.map((l, i) => (
-                    <tr
-                      key={i}
-                      className={`border-b border-slate-100 ${
-                        l.status === 'CAN' ? 'text-slate-600 line-through' : 'text-slate-700'
-                      }`}
-                    >
-                      <td
-                        className={`py-1.5 pr-2 font-mono ${l.tipo === 'Peça' ? 'pl-4' : 'font-bold'}`}
-                      >
-                        {l.referencia}
-                      </td>
-                      <td className="py-1.5 pr-2">
-                        {l.descricao}
-                        {temStatus && l.status !== 'PEN' && (
-                          <span className="ml-1 text-xs uppercase text-slate-600 no-underline">
-                            ({rotuloStatus(l.status)})
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-1.5 pr-2 text-right">
-                        {l.quantidade.toLocaleString('pt-BR')}
-                      </td>
-                      <td className="py-1.5 pr-2 text-right">{formatCurrency(l.unitario)}</td>
-                      <td className="py-1.5 pr-2 text-right">
-                        {l.desconto ? formatCurrency(l.desconto) : '—'}
-                      </td>
-                      <td className="py-1.5 text-right">{formatCurrency(l.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="ml-auto w-64 space-y-0.5 text-slate-700">
-              <p className="flex justify-between">
-                <span>Mão de obra</span>
-                <span>{formatCurrency(maoDeObra)}</span>
-              </p>
-              <p className="flex justify-between">
-                <span>Peças</span>
-                <span>{formatCurrency(pecas)}</span>
-              </p>
-              <p className="flex justify-between border-t border-slate-300 pt-1 text-base font-extrabold text-slate-900">
-                <span>Total</span>
-                <span>{formatCurrency(total)}</span>
-              </p>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2">
-          <div className="flex gap-2">
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="e-mail do cliente"
-              aria-label="E-mail do cliente"
-              className="h-9 flex-1"
-            />
-            <Button
-              variant="outline"
-              onClick={() => enviar('email')}
-              disabled={!!enviando || !dados}
-              className="gap-1.5"
-            >
-              <Mail className="w-4 h-4" />
-              {enviando === 'email' ? 'Enviando...' : 'E-mail'}
-            </Button>
-          </div>
-          {avisoTelefone && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-              {avisoTelefone}
+          {carregando ? (
+            <p className="text-sm text-slate-600 flex items-center gap-2 py-6">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Lendo o orçamento no Dealernet...
             </p>
-          )}
-          {telefoneDealernet && telefone.replace(/\D/g, '') !== telefoneDealernet && (
-            <p className="text-xs text-slate-500">
-              O número novo fica salvo no Dealsys para este cliente. Atualize também o cadastro no
-              Dealernet: o webservice dele não permite alterar o telefone pelo sistema.
-            </p>
-          )}
-          <div className="flex gap-2">
-            <Input
-              value={telefone}
-              onChange={(e) => setTelefone(e.target.value)}
-              placeholder="celular com DDD"
-              aria-label="Celular do cliente"
-              inputMode="tel"
-              className="h-9 flex-1"
-            />
-            <Button
-              variant="outline"
-              onClick={() => enviar('sms')}
-              disabled={!!enviando || !dados}
-              className="gap-1.5"
-            >
-              <Smartphone className="w-4 h-4" />
-              {enviando === 'sms' ? 'Enviando...' : 'SMS'}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => enviar('whatsapp')}
-              disabled={!!enviando || !dados}
-              className="gap-1.5"
-            >
-              <MessageCircle className="w-4 h-4" />
-              {enviando === 'whatsapp' ? 'Enviando...' : 'WhatsApp'}
-            </Button>
-          </div>
-        </div>
-        {dados && evidencias.length > 0 && (
-          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
-            <p className="text-sm font-bold text-slate-900">
-              Por que estes itens são necessários (vai para o cliente)
-            </p>
-            {evidencias.map((ev) => (
-              <div key={ev.referencia} className="rounded-lg bg-white p-2 text-sm">
-                <p className="text-slate-900">
-                  <b className="font-mono">{ev.referencia}</b> {ev.descricao}
-                </p>
-                {ev.motivo && <p className="text-slate-700">{ev.motivo}</p>}
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {ev.fotos.map((f) => (
-                    <a
-                      key={f}
-                      href={fotoService.url(f, tokenArquivos)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <img
-                        src={fotoService.url(f, tokenArquivos, true)}
-                        alt={`Foto do item ${ev.referencia}`}
-                        className="h-20 w-20 rounded-lg border border-slate-200 object-cover"
-                      />
-                    </a>
-                  ))}
+          ) : erro ? (
+            <p className="text-sm text-rose-700 py-4">{erro}</p>
+          ) : dados ? (
+            <div className="space-y-4 text-sm">
+              <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <p className="font-bold text-slate-900">{nomeLoja}</p>
+                  <p className="text-slate-600">
+                    {cab?.cliente_nome}
+                    {cab?.cliente_documento ? ` · ${cab.cliente_documento}` : ''}
+                  </p>
+                  <p className="text-slate-600">
+                    {cab?.modelo} · <span className="font-mono">{cab?.placa}</span>
+                    {cab?.km ? ` · ${cab.km.toLocaleString('pt-BR')} km` : ''}
+                  </p>
+                </div>
+                <div className="text-right text-slate-600">
+                  <p>Emissão: {dataBr(cab?.data || '')}</p>
+                  <p>Validade: {dataBr(cab?.validade || '')}</p>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
 
-        {dados && (
-          <PainelAssinatura
-            criar={criarAssinatura}
-            mensagem={(link) =>
-              `${nomeLoja ? nomeLoja + ': ' : ''}seu orçamento ${orcamentoCodigo} está pronto para assinatura digital. Confira os itens, marque o que autoriza e assine pelo link: ${link}`
-            }
-            assunto={`Orçamento ${orcamentoCodigo} para assinatura`}
-            telefone={telefone}
-            email={email}
-          />
-        )}
-        <DialogFooter className="gap-2">
-          <Button
-            onClick={imprimir}
-            disabled={!dados}
-            className="gap-1.5 bg-[#2563EB] hover:bg-[#1d4ed8] text-white"
-          >
-            <Printer className="w-4 h-4" />
-            Imprimir
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-slate-600 border-b border-slate-200">
+                      <th className="py-1.5 pr-2">Referência</th>
+                      <th className="py-1.5 pr-2">Descrição</th>
+                      <th className="py-1.5 pr-2 text-right">Qtde</th>
+                      <th className="py-1.5 pr-2 text-right">Unitário</th>
+                      <th className="py-1.5 pr-2 text-right">Desconto</th>
+                      <th className="py-1.5 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {linhas.map((l, i) => (
+                      <tr
+                        key={i}
+                        className={`border-b border-slate-100 ${
+                          l.status === 'CAN' ? 'text-slate-600 line-through' : 'text-slate-700'
+                        }`}
+                      >
+                        <td
+                          className={`py-1.5 pr-2 font-mono ${l.tipo === 'Peça' ? 'pl-4' : 'font-bold'}`}
+                        >
+                          {l.referencia}
+                        </td>
+                        <td className="py-1.5 pr-2">
+                          {l.descricao}
+                          {temStatus && l.status !== 'PEN' && (
+                            <span className="ml-1 text-xs uppercase text-slate-600 no-underline">
+                              ({rotuloStatus(l.status)})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right">
+                          {l.quantidade.toLocaleString('pt-BR')}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right">{formatCurrency(l.unitario)}</td>
+                        <td className="py-1.5 pr-2 text-right">
+                          {l.desconto ? formatCurrency(l.desconto) : '—'}
+                        </td>
+                        <td className="py-1.5 text-right">{formatCurrency(l.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="ml-auto w-64 space-y-0.5 text-slate-700">
+                <p className="flex justify-between">
+                  <span>Mão de obra</span>
+                  <span>{formatCurrency(maoDeObra)}</span>
+                </p>
+                <p className="flex justify-between">
+                  <span>Peças</span>
+                  <span>{formatCurrency(pecas)}</span>
+                </p>
+                <p className="flex justify-between border-t border-slate-300 pt-1 text-base font-extrabold text-slate-900">
+                  <span>Total</span>
+                  <span>{formatCurrency(total)}</span>
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2">
+            <div className="flex gap-2">
+              <Input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="e-mail do cliente"
+                aria-label="E-mail do cliente"
+                className="h-9 flex-1"
+              />
+              <Button
+                variant="outline"
+                onClick={() => enviar('email')}
+                disabled={!!enviando || !dados}
+                className="gap-1.5"
+              >
+                <Mail className="w-4 h-4" />
+                {enviando === 'email' ? 'Enviando...' : 'E-mail'}
+              </Button>
+            </div>
+            {avisoTelefone && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                {avisoTelefone}
+              </p>
+            )}
+            {telefoneDealernet && telefone.replace(/\D/g, '') !== telefoneDealernet && (
+              <p className="text-xs text-slate-500">
+                O número novo fica salvo no Dealsys para este cliente. Atualize também o cadastro no
+                Dealernet: o webservice dele não permite alterar o telefone pelo sistema.
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Input
+                value={telefone}
+                onChange={(e) => setTelefone(e.target.value)}
+                placeholder="celular com DDD"
+                aria-label="Celular do cliente"
+                inputMode="tel"
+                className="h-9 flex-1"
+              />
+              <Button
+                variant="outline"
+                onClick={() => enviar('sms')}
+                disabled={!!enviando || !dados}
+                className="gap-1.5"
+              >
+                <Smartphone className="w-4 h-4" />
+                {enviando === 'sms' ? 'Enviando...' : 'SMS'}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => enviar('whatsapp')}
+                disabled={!!enviando || !dados}
+                className="gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {enviando === 'whatsapp' ? 'Enviando...' : 'WhatsApp'}
+              </Button>
+            </div>
+          </div>
+          {dados && evidencias.length > 0 && (
+            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm font-bold text-slate-900">
+                Por que estes itens são necessários (vai para o cliente)
+              </p>
+              {evidencias.map((ev) => (
+                <div key={ev.referencia} className="rounded-lg bg-white p-2 text-sm">
+                  <p className="text-slate-900">
+                    <b className="font-mono">{ev.referencia}</b> {ev.descricao}
+                  </p>
+                  {ev.motivo && <p className="text-slate-700">{ev.motivo}</p>}
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {ev.fotos.map((f) => (
+                      <a
+                        key={f}
+                        href={fotoService.url(f, tokenArquivos)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <img
+                          src={fotoService.url(f, tokenArquivos, true)}
+                          alt={`Foto do item ${ev.referencia}`}
+                          className="h-20 w-20 rounded-lg border border-slate-200 object-cover"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {dados && (
+            <PainelAssinatura
+              criar={criarAssinatura}
+              mensagem={(link) =>
+                `${nomeLoja ? nomeLoja + ': ' : ''}seu orçamento ${orcamentoCodigo} está pronto para assinatura digital. Confira os itens, marque o que autoriza e assine pelo link: ${link}`
+              }
+              assunto={`Orçamento ${orcamentoCodigo} para assinatura`}
+              telefone={telefone}
+              email={email}
+            />
+          )}
+          <DialogFooter className="gap-2">
+            <BotoesImpressao
+              imprimir={imprimir}
+              htmlDoPdf={async () => montarHtml(false, await fotosEmbutidas())}
+              nome={`Orcamento_${orcamentoCodigo}`}
+              desabilitado={!dados}
+            />
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

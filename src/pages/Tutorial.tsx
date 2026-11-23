@@ -22,7 +22,7 @@ export default function Tutorial() {
           <GraduationCap className="w-7 h-7 text-[#2563EB]" />
           Tutorial
         </h1>
-        <p className="text-sm text-slate-600 mt-1">
+        <p className="text-base text-slate-700 mt-1">
           Aprenda o básico do sistema passo a passo. A tela escurece, o tutorial ilumina cada item e
           explica o que fazer.
         </p>

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Copy,
+  FileText,
   Loader2,
   Pause,
   Play,
@@ -130,6 +131,7 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
   const [motivos, setMotivos] = useState<MotivoParada[]>([])
   const [condicoes, setCondicoes] = useState<CondicaoPagamento[]>([])
   const [carregando, setCarregando] = useState(false)
+  const [abrindoPdf, setAbrindoPdf] = useState(false)
   const [ocupado, setOcupado] = useState('')
   const [mudou, setMudou] = useState(false)
   const [filtroMecanico, setFiltroMecanico] = useState('')
@@ -318,6 +320,26 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                 </Badge>
               ))}
               <Badge variant="outline">Total {formatCurrency(os.total)}</Badge>
+              {/* A O.S. no modelo de impressão do Dealernet (o mesmo que a loja imprime lá). */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-6 gap-1 px-2 text-xs"
+                disabled={abrindoPdf}
+                onClick={async () => {
+                  setAbrindoPdf(true)
+                  const erro = await dealernetOsService.abrirImpressao(empresaId, os.chave)
+                  setAbrindoPdf(false)
+                  if (erro) toast.warning('PDF do Dealernet indisponível', { description: erro })
+                }}
+              >
+                {abrindoPdf ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <FileText className="w-3 h-3" />
+                )}
+                PDF do Dealernet
+              </Button>
             </div>
             {os.observacao && <p className="text-sm text-slate-700">{os.observacao}</p>}
             {carregando && (
@@ -329,7 +351,7 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
             {/* Mecânico do apontamento */}
             <section className="rounded-xl border border-slate-200 p-3 space-y-2">
               <p className="text-sm font-bold text-slate-900">Mecânico</p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="filtro-mecanico" className="text-xs text-slate-700">
                     Buscar pelo nome
@@ -540,7 +562,7 @@ export function DetalheOS({ empresaId, os: osDaLista, gestao, onFechar }: Props)
                       Todos os serviços estão encerrados no Dealernet: pode encerrar o Tipo de O.S.
                     </p>
                   )}
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="tipo-encerrar" className="text-xs text-slate-700">
                       Tipo de O.S.

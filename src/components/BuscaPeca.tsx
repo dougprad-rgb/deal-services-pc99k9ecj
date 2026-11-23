@@ -11,6 +11,9 @@ export interface PecaEscolhida {
   referencia: string
   codigo?: number
   descricao?: string
+  /** Original pelo Tipo de Produto do Dealernet (null = não se sabe). */
+  original?: boolean | null
+  tipo?: string
 }
 
 interface Props {
@@ -52,8 +55,25 @@ export default function BuscaPeca({
         setOpcoes(
           (r.pecas || []).map((p) => {
             const chave = `${p.codigo}-${p.referencia}`
-            mapa[chave] = { referencia: p.referencia, codigo: p.codigo, descricao: p.descricao }
-            return { chave, titulo: p.referencia, subtitulo: p.descricao }
+            mapa[chave] = {
+              referencia: p.referencia,
+              codigo: p.codigo,
+              descricao: p.descricao,
+              original: p.original ?? null,
+              tipo: p.tipo || '',
+            }
+            return {
+              chave,
+              titulo: p.referencia,
+              subtitulo: p.descricao,
+              // Selo pelo Tipo de Produto do Dealernet.
+              selo:
+                typeof p.original === 'boolean'
+                  ? p.original
+                    ? { texto: 'Original', tom: 'verde' as const }
+                    : { texto: 'Não original', tom: 'ambar' as const }
+                  : undefined,
+            }
           }),
         )
         setPecas(mapa)

@@ -20,6 +20,10 @@ export interface Empresa extends RecordModel {
   modelo_checklist_dms?: string
   /** ParametroEmpresaOfc_ModeloVistoria. Lido, mas nessa base não diferencia nada. */
   modelo_vistoria_dms?: string
+  /** Modelos de documento no Dealernet (lidos dos parâmetros da oficina ou digitados). */
+  modelo_os_dms?: string
+  modelo_orcamento_dms?: string
+  modelo_requisicao_dms?: string
   modelo_sincronizado_em?: string
 }
 
@@ -303,6 +307,8 @@ export interface KitItemServico {
   nome: string
   preco: number
   quantidade: number
+  /** Nível do item no kit (sem nível = fábrica): ver src/lib/niveisKit.ts. */
+  nivel?: 'fabrica' | 'basico' | 'intermediario' | 'recomendado'
 }
 
 export interface KitItemPeca {
@@ -310,6 +316,12 @@ export interface KitItemPeca {
   nome: string
   preco: number
   quantidade: number
+  /** Nível do item no kit (sem nível = fábrica): ver src/lib/niveisKit.ts. */
+  nivel?: 'fabrica' | 'basico' | 'intermediario' | 'recomendado'
+  /** Peça original pelo Tipo de Produto do Dealernet (null = não achada no cadastro). */
+  original?: boolean | null
+  /** Tipo de Produto no Dealernet (ex.: "PEÇAS ORIGINAIS"). */
+  tipo_produto?: string
 }
 
 export interface KitCatalogo extends RecordModel {
