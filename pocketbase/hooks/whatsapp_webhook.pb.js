@@ -4,10 +4,14 @@ routerAdd('GET', '/backend/v1/whatsapp/webhook', (e) => {
   const token = query['hub.verify_token']
   const challenge = query['hub.challenge']
 
-  const webhookVerifyToken =
-    $os.getenv('WHATSAPP_WEBHOOK_VERIFY_TOKEN') || 'oficina_webhook_token_123'
+  // Sem token configurado: recusa (fail closed). Antes havia um padrão fixo no código, que
+  // qualquer um podia ler no repositório e usar para registrar o próprio webhook na Meta.
+  const webhookVerifyToken = ($os.getenv('WHATSAPP_WEBHOOK_VERIFY_TOKEN') || '').trim()
+  if (!webhookVerifyToken) {
+    return e.json(503, { error: 'Webhook do WhatsApp não configurado neste servidor.' })
+  }
 
-  if (mode === 'subscribe' && token === webhookVerifyToken) {
+  if (mode === 'subscribe' && $security.equal(String(token || ''), webhookVerifyToken)) {
     return e.string(200, challenge || '')
   }
 
