@@ -417,6 +417,104 @@ export const dealernetService = {
     >('qualificar_pecas', { empresa_id: empresaId, pecas })
   },
 
+  /** Recepção: veículo no ERP pela placa ou chassi, com o proprietário (só leitura). */
+  erpVeiculo(empresaId: string, filtro: { placa?: string; chassi?: string }) {
+    return chamar<
+      Resposta & { encontrado?: boolean; veiculo?: VeiculoErp; cliente?: ClienteErp | null }
+    >('erp_veiculo', { empresa_id: empresaId, ...filtro })
+  },
+
+  /** Marca no ERP a situação do veículo (U usado, N novo): grava no Dealernet. */
+  erpVeiculoSituacao(
+    empresaId: string,
+    filtro: { placa?: string; chassi?: string },
+    situacao: 'N' | 'U',
+  ) {
+    return chamar<Resposta & { situacao?: 'N' | 'U'; veiculo?: number }>('erp_veiculo_situacao', {
+      empresa_id: empresaId,
+      ...filtro,
+      situacao,
+    })
+  },
+
+  /** Cliente no ERP pelo CPF/CNPJ (só leitura). */
+  erpPessoa(empresaId: string, documento: string) {
+    return chamar<Resposta & { encontrado?: boolean; cliente?: ClienteErp | null }>('erp_pessoa', {
+      empresa_id: empresaId,
+      documento,
+    })
+  },
+
+  /** Modelos da marca no ERP (para ligar a escolha da FIPE ao modelo do ERP). */
+  erpModelos(empresaId: string, marca: string, termo = '') {
+    return chamar<Resposta & { modelos: { codigo: number; descricao: string; marca: string }[] }>(
+      'erp_modelos',
+      { empresa_id: empresaId, marca, termo },
+    )
+  },
+
+  /** Cores do ERP: as da descrição do modelo e as que batem com o digitado (só externas). */
+  erpCores(empresaId: string, termo: string, modeloDescricao = '') {
+    type Cor = { codigo: number; descricao: string; tipo: string }
+    return chamar<Resposta & { do_modelo: Cor[]; cores: Cor[] }>('erp_cores', {
+      empresa_id: empresaId,
+      termo,
+      modelo_descricao: modeloDescricao,
+    })
+  },
+
+  /** Anos do modelo na tabela FIPE (FIPE API), do mais novo ao mais antigo. */
+  fipeAnos(empresaId: string, marca: string, modelo: string) {
+    return chamar<Resposta & { anos: { codigo: string; ano: number; nome: string }[] }>(
+      'fipe_anos',
+      { empresa_id: empresaId, tipo: 'carros', marca, modelo },
+    )
+  },
+
+  /** Tabela FIPE (Brasil API): marcas ou modelos de uma marca. */
+  fipe(empresaId: string, marca?: string) {
+    return chamar<Resposta & { itens: { codigo: string; nome: string }[] }>(
+      marca ? 'fipe_modelos' : 'fipe_marcas',
+      { empresa_id: empresaId, tipo: 'carros', marca },
+    )
+  },
+
+  /**
+   * Cadastra no ERP o cliente (se o CPF/CNPJ não existir lá) e o veículo. Grava no Dealernet:
+   * só pelo clique do consultor.
+   */
+  erpCadastrarVeiculo(
+    empresaId: string,
+    dados: {
+      cliente: { nome: string; documento: string; telefone?: string; email?: string }
+      veiculo: {
+        placa?: string
+        chassi?: string
+        modelo_codigo: number
+        ano_fabricacao?: number
+        ano_modelo: number
+        cor?: string
+        km?: number
+      }
+      /** O ERP recusou a cor para o modelo e o consultor escolheu cadastrar sem ela. */
+      sem_cor?: boolean
+    },
+  ) {
+    return chamar<
+      Resposta & {
+        cliente?: ClienteErp
+        cliente_novo?: boolean
+        veiculo?: VeiculoErp
+        /** 'cor': o ERP não aceita a cor para o modelo. */
+        corrigir?: string
+        /** Situação gravada no ERP: N novo, U usado (ano anterior ao atual). */
+        situacao?: 'N' | 'U'
+        /** Cadastrado, mas não foi possível marcar como usado. */
+        aviso?: string
+      }
+    >('erp_cadastrar_veiculo', { empresa_id: empresaId, ...dados })
+  },
+
   /** Cadastro › Serviços: TMOs do ERP com tempo, valor da hora e preço (só leitura). */
   erpServicos(empresaId: string, termo: string, tipoOs = 0) {
     return chamar<Resposta & { itens: ServicoErp[] }>('erp_servicos', {
@@ -692,4 +790,36 @@ export interface PecaErp {
   tipo: string
   original: boolean | null
   catalogo: LigadoNoCatalogo | null
+}
+
+/** Veículo no ERP (FastService VEICULO). */
+export interface VeiculoErp {
+  codigo: number
+  placa: string
+  chassi: string
+  marca: string
+  familia: string
+  modelo: string
+  modelo_codigo: number
+  ano_codigo: number
+  ano_fabricacao: number
+  ano_modelo: number
+  cor: string
+  km: number
+  combustivel: string
+  cliente_codigo: number
+  cliente_nome: string
+}
+
+/** Cliente (pessoa) no ERP (FastService PESSOA). */
+export interface ClienteErp {
+  codigo: number
+  nome: string
+  tipo?: string
+  documento: string
+  email: string
+  /** DDD + número, só dígitos. */
+  telefone: string
+  cidade?: string
+  uf?: string
 }

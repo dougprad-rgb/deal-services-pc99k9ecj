@@ -84,9 +84,16 @@ export const CLIENTES = {
 
 const cliente = (codigo) => {
   const c = CLIENTES[codigo]
-  if (!c) return envelope('GETDADOSCLIENTE', '<Sdt_cliente><Codigo>0</Codigo></Sdt_cliente>' + retorno(0, 'Cliente não encontrado'))
+  if (!c)
+    return envelope(
+      'GETDADOSCLIENTE',
+      '<Sdt_cliente><Codigo>0</Codigo></Sdt_cliente>' + retorno(0, 'Cliente não encontrado'),
+    )
   const contatos = c.contatos
-    .map(([tipo, ddd, fone]) => `<ContatosItem><DDD>${ddd}</DDD><Fone>${fone}</Fone><TipoTelefone>${tipo}</TipoTelefone></ContatosItem>`)
+    .map(
+      ([tipo, ddd, fone]) =>
+        `<ContatosItem><DDD>${ddd}</DDD><Fone>${fone}</Fone><TipoTelefone>${tipo}</TipoTelefone></ContatosItem>`,
+    )
     .join('')
   return envelope(
     'GETDADOSCLIENTE',
@@ -102,19 +109,78 @@ const cliente = (codigo) => {
   )
 }
 
+/**
+ * Veículos e pessoas do FastService (VEICULO e PESSOA com Acao LST/INC/ALT), como no HML:
+ * Acao vazia ou desconhecida devolve "Ação Inválida (INC - Incluir, ALT - Alterar, LST - Listar)".
+ * Os incluídos no teste ficam em memória até o reinício.
+ */
+const VEICULOS_FS_BASE = [
+  {
+    codigo: 389264,
+    placa: 'TED0E44',
+    chassi: 'LC0C76C47S0023214',
+    ano: 91,
+    modelo: 9349,
+    modeloDesc: 'BYD KING GS 18.3 KWH',
+    familia: 'BYD KING',
+    marca: 'BYD',
+    cor: 1483,
+    corDesc: 'TIME GREY',
+    km: 50000,
+    cliente: 11618,
+    clienteDoc: '04008900000136',
+    clienteNome: 'ARVAL BRASIL LTDA',
+  },
+]
+const PESSOAS_FS_BASE = [
+  {
+    codigo: 11618,
+    nome: 'ARVAL BRASIL LTDA',
+    tipo: 'J',
+    doc: '04008900000136',
+    email: 'frota@arval.dev',
+    ddd: '11',
+    fone: '30001000',
+  },
+]
+let VEICULOS_FS = VEICULOS_FS_BASE.map((v) => ({ ...v }))
+let PESSOAS_FS = PESSOAS_FS_BASE.map((x) => ({ ...x }))
+const ACAO_INVALIDA = 'Ação Inválida (INC - Incluir, ALT - Alterar, LST - Listar).'
+const CORES_FS = [
+  { codigo: 742, descricao: 'GREY' },
+  { codigo: 1483, descricao: 'TIME GREY' },
+  { codigo: 10, descricao: 'BRANCO' },
+]
+
 /** Cadastro do FastService: TMOs (tempo e valor da hora) e peças (estoque e 4 preços). */
 const TMOS_FS = [
   { codigo: 501, ref: 'REV10', desc: 'REVISAO 10 MIL', tempo: 1.5, hora: 200 },
   { codigo: 502, ref: 'ALIN01', desc: 'ALINHAMENTO', tempo: 0.5, hora: 200 },
 ]
 const PRODUTOS_FS = [
-  { codigo: 700, ref: 'FO-100', desc: 'FILTRO DE OLEO', estoque: 7, publico: 50, sugerido: 45, garantia: 40.1234, reposicao: 30 },
+  {
+    codigo: 700,
+    ref: 'FO-100',
+    desc: 'FILTRO DE OLEO',
+    estoque: 7,
+    publico: 50,
+    sugerido: 45,
+    garantia: 40.1234,
+    reposicao: 30,
+  },
 ]
 /** O.S. do cenário (como a consulta real de HML devolve). */
 const OS_FS = [
   { chave: 557076, numero: 105338, placa: 'UDX1B20', cliente: 'CAMILA DESTRO' },
   // Finalizada (tipo encerrado): só aparece consultada pela chave, fora das listagens.
-  { chave: 557090, numero: 105400, placa: 'FIN0A00', cliente: 'CLIENTE FINALIZADA', encerrada: '2026-11-09T21:59:00', soPorChave: true },
+  {
+    chave: 557090,
+    numero: 105400,
+    placa: 'FIN0A00',
+    cliente: 'CLIENTE FINALIZADA',
+    encerrada: '2026-11-09T21:59:00',
+    soPorChave: true,
+  },
 ]
 const osXml = (o) =>
   `<SDT_FSOrdemServicoOut xmlns="DealerNet"><Chave>${o.chave}</Chave><NumeroOS>${o.numero}</NumeroOS>` +
@@ -133,7 +199,8 @@ const osXml = (o) =>
   (o.encerrada ? `<DataEncerramento>${o.encerrada}</DataEncerramento>` : '') +
   '</TipoOSItem></TipoOS></SDT_FSOrdemServicoOut>'
 
-const campo = (corpo, nome) => new RegExp(`<deal:${nome}>([^<]*)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
+const campo = (corpo, nome) =>
+  new RegExp(`<deal:${nome}>([^<]*)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
 const itensDe = (corpo, nome) => {
   const bloco = new RegExp(`<deal:${nome}>(.*?)</deal:${nome}>`).exec(corpo)?.[1] ?? ''
   return [...bloco.matchAll(/<deal:item>([^<]*)<\/deal:item>/g)].map((m) => m[1])
@@ -190,9 +257,7 @@ const PADRAO = {
     const refs = itensDe(corpo, 'TMO_Referencia')
     const desc = campo(corpo, 'TMO_Descricao').toUpperCase()
     const sigla = campo(corpo, 'TipoOS_Sigla')
-    const achados = TMOS_FS.filter(
-      (t) => refs.includes(t.ref) || (desc && t.desc.includes(desc)),
-    )
+    const achados = TMOS_FS.filter((t) => refs.includes(t.ref) || (desc && t.desc.includes(desc)))
     const item = (t) =>
       `<SDT_FSTMOOut xmlns="DealerNet"><TMO_Codigo>${t.codigo}</TMO_Codigo><TMO_Referencia>${t.ref}</TMO_Referencia>` +
       `<TMO_Descricao>${t.desc}</TMO_Descricao><Tempo>${t.tempo}</Tempo>` +
@@ -265,6 +330,162 @@ const PADRAO = {
   // O.S. do Dealernet (fase 1 a 3): consultas pelo FastService; gravações pelo aws_oficina.
   // Modelos (FastService): filtro de descrição é o LIKE do SQL Server com "%" no fim (aceita
   // [lista], [^lista], % e _) e no máximo 50 por consulta, como o Dealernet.
+  VEICULO: (corpo) => {
+    // aws_oficina VEICULO: grava a ficha do veículo (aqui só a situação, Veiculo_Status N/U).
+    if (/WS_Oficina\.VEICULO/.test(corpo)) {
+      const codigo = Number(campo(corpo, 'Veiculo_Codigo') || 0)
+      const achado = VEICULOS_FS.find((v) => v.codigo === codigo)
+      if (!achado) return envelope('VEICULO', retorno(0, 'Veículo não encontrado.'))
+      achado.status = campo(corpo, 'Veiculo_Status')
+      return envelope('VEICULO', retorno(1, 'Veículo alterado com sucesso.', codigo))
+    }
+    const acao = campo(corpo, 'Acao')
+    const placa = campo(corpo, 'Veiculo_Placa').toUpperCase()
+    const chassi = campo(corpo, 'Veiculo_Chassi').toUpperCase()
+    const vazio = (msg) =>
+      envelope(
+        'VEICULO',
+        `<Sdt_fsveiculoout><SDT_FSVeiculoOut xmlns="DealerNet"><Veiculo>0</Veiculo><Cliente>0</Cliente><Mensagem>${msg}</Mensagem></SDT_FSVeiculoOut></Sdt_fsveiculoout>`,
+        'WS_FastServiceApi',
+      )
+    const xml = (v) =>
+      `<SDT_FSVeiculoOut xmlns="DealerNet"><Veiculo>${v.codigo}</Veiculo><VeiculoPlaca>${v.placa}</VeiculoPlaca>` +
+      `<VeiculoChassi>${v.chassi}</VeiculoChassi><VeiculoAno_Codigo>${v.ano}</VeiculoAno_Codigo>` +
+      `<VeiculoModelo_Codigo>${v.modelo}</VeiculoModelo_Codigo><VeiculoModelo_Descricao>${v.modeloDesc}</VeiculoModelo_Descricao>` +
+      `<VeiculoFamilia_Descricao>${v.familia || ''}</VeiculoFamilia_Descricao><VeiculoMarca_Descricao>${v.marca}</VeiculoMarca_Descricao>` +
+      `<Veiculo_CorExterna>${v.cor}</Veiculo_CorExterna><Veiculo_CorExternaDescricao>${v.corDesc}</Veiculo_CorExternaDescricao>` +
+      `<Veiculo_Km>${v.km}</Veiculo_Km><Veiculo_Combustivel>FLEX</Veiculo_Combustivel>` +
+      `<Cliente>${v.cliente}</Cliente><ClienteDocumento>${v.clienteDoc}</ClienteDocumento><ClienteNome>${v.clienteNome}</ClienteNome>` +
+      '<Mensagem /></SDT_FSVeiculoOut>'
+    if (acao === 'LST') {
+      const achado = VEICULOS_FS.find(
+        (v) => (placa && v.placa === placa) || (chassi && v.chassi === chassi),
+      )
+      if (!achado) return vazio('Veículo não encontrado.')
+      return envelope(
+        'VEICULO',
+        `<Sdt_fsveiculoout>${xml(achado)}</Sdt_fsveiculoout>`,
+        'WS_FastServiceApi',
+      )
+    }
+    if (acao === 'INC') {
+      const modelo = Number(campo(corpo, 'Veiculo_Modelo') || 0)
+      const ano = Number(campo(corpo, 'VeiculoAno_Codigo') || 0)
+      const doc = campo(corpo, 'Cliente_Documento')
+      if (!placa && !chassi) return vazio('Informe a placa ou o chassi.')
+      if (!modelo) return vazio('Modelo do veículo não informado.')
+      if (!ano) return vazio('Ano do veículo não informado.')
+      const dono = PESSOAS_FS.find((x) => x.doc === doc)
+      if (!dono) return vazio('Cliente não encontrado para o documento informado.')
+      // Como no HML: o ERP valida a cor externa pelo modelo (o modelo 55 não tem a 742).
+      if (modelo === 55 && campo(corpo, 'Veiculo_CorExterna') === '742')
+        return vazio(
+          'Os dados foram inseridos com sucesso. | Cor Externa do Veículo não cadastrada para o Modelo. |',
+        )
+      const novo = {
+        codigo: 900000 + VEICULOS_FS.length,
+        placa,
+        chassi,
+        ano,
+        modelo,
+        modeloDesc: 'MODELO ' + modelo,
+        marca: '',
+        cor: Number(campo(corpo, 'Veiculo_CorExterna') || 0),
+        corDesc: '',
+        km: Number(campo(corpo, 'Veiculo_Km') || 0),
+        cliente: dono.codigo,
+        clienteDoc: dono.doc,
+        clienteNome: dono.nome,
+      }
+      VEICULOS_FS.push(novo)
+      return envelope(
+        'VEICULO',
+        `<Sdt_fsveiculoout>${xml(novo)}</Sdt_fsveiculoout>`,
+        'WS_FastServiceApi',
+      )
+    }
+    return vazio(ACAO_INVALIDA)
+  },
+  PESSOA: (corpo) => {
+    const acao = campo(corpo, 'Acao')
+    const codigo = Number(campo(corpo, 'Pessoa_Codigo') || 0)
+    const doc = campo(corpo, 'Pessoa_DocIdentificador')
+    const vazio = (msg) =>
+      envelope(
+        'PESSOA',
+        `<Sdt_fspessoaout><SDT_FSPessoaOut xmlns="DealerNet"><Pessoa_Codigo>0</Pessoa_Codigo><Pessoa_Mensagem>${msg}</Pessoa_Mensagem></SDT_FSPessoaOut></Sdt_fspessoaout>`,
+        'WS_FastServiceApi',
+      )
+    const xml = (x) =>
+      `<SDT_FSPessoaOut xmlns="DealerNet"><Pessoa_Codigo>${x.codigo}</Pessoa_Codigo><Pessoa_Nome>${x.nome}</Pessoa_Nome>` +
+      `<Pessoa_TipoPessoa>${x.tipo}</Pessoa_TipoPessoa><Pessoa_DocIdentificador>${x.doc}</Pessoa_DocIdentificador>` +
+      `<Pessoa_Email>${x.email || ''}</Pessoa_Email><Pessoa_Mensagem />` +
+      `<Telefone><TelefoneItem><PessoaTelefone_Codigo>1</PessoaTelefone_Codigo><PessoaTelefone_TipoTelefone>Celular</PessoaTelefone_TipoTelefone>` +
+      `<PessoaTeleFone_DDD>${x.ddd || ''}</PessoaTeleFone_DDD><PessoaTelefone_Fone>${x.fone || ''}</PessoaTelefone_Fone></TelefoneItem></Telefone>` +
+      '</SDT_FSPessoaOut>'
+    if (acao === 'LST') {
+      const achada = PESSOAS_FS.find(
+        (x) => (codigo && x.codigo === codigo) || (doc && x.doc === doc),
+      )
+      if (!achada) return vazio('Pessoa não encontrada.')
+      return envelope(
+        'PESSOA',
+        `<Sdt_fspessoaout>${xml(achada)}</Sdt_fspessoaout>`,
+        'WS_FastServiceApi',
+      )
+    }
+    if (acao === 'INC') {
+      const nome = campo(corpo, 'Pessoa_Nome')
+      if (!nome || !doc) return vazio('Nome e documento são obrigatórios.')
+      if (PESSOAS_FS.some((x) => x.doc === doc))
+        return vazio('Já existe pessoa com este documento.')
+      const nova = {
+        codigo: 800000 + PESSOAS_FS.length,
+        nome,
+        tipo: campo(corpo, 'Pessoa_TipoPessoa') || 'F',
+        doc,
+        email: campo(corpo, 'Pessoa_Email'),
+        ddd: campo(corpo, 'Pessoa_Telefone_DDD'),
+        fone: campo(corpo, 'Pessoa_Telefone_Fone'),
+      }
+      PESSOAS_FS.push(nova)
+      return envelope(
+        'PESSOA',
+        `<Sdt_fspessoaout>${xml(nova)}</Sdt_fspessoaout>`,
+        'WS_FastServiceApi',
+      )
+    }
+    return vazio(ACAO_INVALIDA)
+  },
+  ANOMODELO: (corpo) => {
+    const codigo = Number(campo(corpo, 'Ano_Codigo') || 0)
+    const fab = Number(campo(corpo, 'Ano_Fabricacao') || 0)
+    const mod = Number(campo(corpo, 'Ano_Modelo') || 0)
+    // Como no HML: 2025/2025 = 91.
+    const c = codigo || (mod ? mod - 1934 : 0)
+    const anoM = codigo ? codigo + 1934 : mod
+    const anoF = codigo ? codigo + 1934 : fab || mod
+    return envelope(
+      'ANOMODELO',
+      `<Sdt_fsanomodeloout><SDT_FSAnoModeloOut xmlns="DealerNet"><Ano_Codigo>${c}</Ano_Codigo>` +
+        `<Ano_Fabricacao>${anoF}</Ano_Fabricacao><Ano_Modelo>${anoM}</Ano_Modelo><Mensagem /></SDT_FSAnoModeloOut></Sdt_fsanomodeloout>`,
+      'WS_FastServiceApi',
+    )
+  },
+  COR: (corpo) => {
+    const d = campo(corpo, 'Descricao').toUpperCase()
+    const lista = CORES_FS.filter((c) => !d || c.descricao.includes(d))
+    return envelope(
+      'COR',
+      `<Sdt_fscorout>${lista
+        .map(
+          (c) =>
+            `<SDT_FSCorOut xmlns="DealerNet"><Codigo>${c.codigo}</Codigo><Descricao>${c.descricao}</Descricao><Ativo>true</Ativo><Mensagem /></SDT_FSCorOut>`,
+        )
+        .join('')}</Sdt_fscorout>`,
+      'WS_FastServiceApi',
+    )
+  },
   MODELOVEICULO: (corpo) => {
     const descricao = campo(corpo, 'ModeloVeiculo_Descricao').toUpperCase()
     const marca = campo(corpo, 'Marca_Descricao').toUpperCase()
@@ -376,7 +597,11 @@ const PADRAO = {
     ),
   MOTIVOPARADA: (corpo) => {
     const tipo = campo(corpo, 'Tipo')
-    const m = { FIM: [2, 'SERVIÇO FINALIZADO'], TMP: [1, 'PARADA TEMPORÁRIA'], PAR: [3, 'FALTA DE PEÇAS'] }[tipo]
+    const m = {
+      FIM: [2, 'SERVIÇO FINALIZADO'],
+      TMP: [1, 'PARADA TEMPORÁRIA'],
+      PAR: [3, 'FALTA DE PEÇAS'],
+    }[tipo]
     return envelope(
       'MOTIVOPARADA',
       `<Sdt_fsmotivoparadaout><SDT_FSMotivoParadaOut xmlns="DealerNet"><Codigo>${m[0]}</Codigo>` +
@@ -393,7 +618,10 @@ const PADRAO = {
       'WS_FastServiceApi',
     ),
   OFICINAGETSDT: () =>
-    envelope('OFICINAGETSDT', '<Sdt_oficina><Chave>557076</Chave><Cliente>11618</Cliente></Sdt_oficina>' + retorno(1, '')),
+    envelope(
+      'OFICINAGETSDT',
+      '<Sdt_oficina><Chave>557076</Chave><Cliente>11618</Cliente></Sdt_oficina>' + retorno(1, ''),
+    ),
   OFICINAMARCACAO: () => envelope('OFICINAMARCACAO', retorno(1, 'Marcação gravada')),
   OFICINAENCERRA: () => envelope('OFICINAENCERRA', retorno(1, 'O.S. encerrada')),
   NFOFICINA: () =>
@@ -410,7 +638,10 @@ const PADRAO = {
   OSCANCELA: () => envelope('OSCANCELA', retorno(1, 'O.S. cancelada'), 'WS_Faturamento'),
   OSREABRIR: () => envelope('OSREABRIR', retorno(1, 'O.S. reaberta'), 'WS_Faturamento'),
   USUARIOGET: () =>
-    envelope('USUARIOGET', '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, '')),
+    envelope(
+      'USUARIOGET',
+      '<Sdt_usuario><Usuario_Nome>CONSULTOR TESTE</Usuario_Nome></Sdt_usuario>' + retorno(1, ''),
+    ),
   // Produtivos liberados para agendamento na loja: só o 77 (o 88 é de outra loja).
   AGENDAMENTOOCUPACAOPRODUTIVO: () =>
     envelope(
@@ -440,6 +671,8 @@ export function iniciarDealernetFalso(porta = 0) {
       if (url.startsWith('/__falso/reiniciar')) {
         respostas = {}
         chamadas = []
+        VEICULOS_FS = VEICULOS_FS_BASE.map((v) => ({ ...v }))
+        PESSOAS_FS = PESSOAS_FS_BASE.map((x) => ({ ...x }))
         return json(200, { ok: true })
       }
       if (url.startsWith('/__falso/resposta')) {
@@ -449,7 +682,8 @@ export function iniciarDealernetFalso(porta = 0) {
       }
       if (url.startsWith('/__falso/chamadas')) return json(200, chamadas)
 
-      const operacao = /WS_(?:Oficina|FastServiceApi|Faturamento)\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
+      const operacao =
+        /WS_(?:Oficina|FastServiceApi|Faturamento)\.([A-Z]+)/.exec(corpo)?.[1] || 'DESCONHECIDA'
       chamadas.push({ operacao, corpo, caminho: url })
       const xml =
         respostas[operacao] ??

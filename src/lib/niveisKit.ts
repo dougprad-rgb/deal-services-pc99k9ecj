@@ -62,3 +62,11 @@ export function nivelPelaOrigem(original: boolean | null | undefined, atual: Niv
   if (original === false) return atual === 'fabrica' ? 'basico' : atual
   return atual
 }
+
+/** Itens que entram no nível (para incluir o kit no orçamento ou na O.S. naquele nível). */
+export function itensDoNivel<T extends ItemComNivel>(itens: T[], nivel: NivelKit): T[] {
+  return itens.filter((i) => entraNoNivel(i, nivel))
+}
+
+/** Nível que o kit oferece primeiro: o Recomendado (o mais completo). */
+export const NIVEL_PRINCIPAL: NivelKit = 'recomendado'

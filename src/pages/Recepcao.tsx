@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Clock,
   Plus,
+  Loader2,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -39,6 +40,7 @@ import {
 } from '@/services/croqui'
 import { itemDaPeca, ITEM_OUTRAS_AVARIAS } from '@/lib/croquis/itensChecklist'
 import { dealernetService } from '@/services/dealernet'
+import { CadastroVeiculoErp } from '@/components/recepcao/CadastroVeiculoErp'
 import { checklistMarcaService } from '@/services/checklistMarca'
 
 /** Grupo do walkaround do Dealernet -> aba da tela. */
@@ -157,6 +159,15 @@ export const Recepcao: React.FC = () => {
   const [clienteEmail, setClienteEmail] = useState('')
   const [clienteDocumento, setClienteDocumento] = useState('')
 
+  // Consulta do veículo no ERP pela placa ou chassi (antes do cadastro do sistema).
+  const [chassi, setChassi] = useState('')
+  const [erp, setErp] = useState<{
+    estado: 'livre' | 'buscando' | 'encontrado' | 'nao_encontrado' | 'erro'
+    mensagem?: string
+    veiculo?: number
+    cliente?: number
+  }>({ estado: 'livre' })
+
   // Consultor responsável (vem do agendamento sincronizado do ERP, se existir)
   const [consultorNome, setConsultorNome] = useState<string | null>(null)
   const [agendamentoId, setAgendamentoId] = useState<string | null>(null)
@@ -234,39 +245,172 @@ export const Recepcao: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agendamentoDaAgenda])
 
-  // Busca automática ao digitar placa (se já existe veículo cadastrado)
+  /**
+   * Consulta o veículo no ERP (placa ou chassi) e preenche veículo e proprietário. Devolve true
+   * quando achou; sem achar (ou sem ERP), a Recepção segue com o cadastro do sistema.
+   */
+  const consultarErp = async (filtro: { placa?: string; chassi?: string }) => {
+    if (!empresaAtiva) return false
+    setErp({ estado: 'buscando' })
+    try {
+      const r = await dealernetService.erpVeiculo(empresaAtiva.id, filtro)
+      if (!r.success) throw new Error(r.mensagem || 'O ERP não respondeu.')
+      if (!r.encontrado || !r.veiculo) {
+        setErp({ estado: 'nao_encontrado' })
+        return false
+      }
+      const v = r.veiculo
+      if (v.placa) setPlaca(formatPlaca(v.placa))
+      if (v.chassi) setChassi(v.chassi)
+      setMarca((v.marca || '').toUpperCase())
+      setModelo((v.familia || v.modelo || '').toUpperCase())
+      if (v.ano_fabricacao || v.ano_modelo) setAno(String(v.ano_fabricacao || v.ano_modelo))
+      if (v.cor) setCor(v.cor)
+      if (v.km) setKm(String(v.km))
+      const c = r.cliente
+      if (c) {
+        setClienteNome(c.nome || '')
+        if (c.telefone) setClienteTelefone(formatPhone(c.telefone))
+        if (c.email) setClienteEmail(c.email)
+        if (c.documento) setClienteDocumento(formatDocumento(c.documento))
+      }
+      setErp({ estado: 'encontrado', veiculo: v.codigo, cliente: c?.codigo })
+      toast.success('Veículo encontrado no ERP: dados do veículo e do proprietário preenchidos.')
+      return true
+    } catch (err) {
+      setErp({ estado: 'erro', mensagem: err instanceof Error ? err.message : String(err) })
+      return false
+    }
+  }
+
+  /** CPF/CNPJ completo: o cliente no cadastro do ERP preenche nome, telefone e e-mail. */
+  const [clienteErp, setClienteErp] = useState<{
+    estado: 'livre' | 'buscando' | 'encontrado' | 'nao_encontrado' | 'erro'
+    doc?: string
+    codigo?: number
+    mensagem?: string
+  }>({ estado: 'livre' })
+  const docLimpo = clienteDocumento.replace(/\D/g, '')
+  useEffect(() => {
+    if (docLimpo.length !== 11 && docLimpo.length !== 14) {
+      setClienteErp((c) => (c.estado === 'livre' ? c : { estado: 'livre' }))
+      return
+    }
+    if (!empresaAtiva || clienteErp.doc === docLimpo) return
+    let cancelado = false
+    const timer = setTimeout(async () => {
+      setClienteErp({ estado: 'buscando', doc: docLimpo })
+      try {
+        const r = await dealernetService.erpPessoa(empresaAtiva.id, docLimpo)
+        if (cancelado) return
+        if (!r.success) throw new Error(r.mensagem || 'O ERP não respondeu.')
+        if (!r.encontrado || !r.cliente) {
+          setClienteErp({ estado: 'nao_encontrado', doc: docLimpo })
+          return
+        }
+        const c = r.cliente
+        if (c.nome) setClienteNome(c.nome)
+        if (c.telefone) setClienteTelefone(formatPhone(c.telefone))
+        if (c.email) setClienteEmail(c.email)
+        setClienteErp({ estado: 'encontrado', doc: docLimpo, codigo: c.codigo })
+      } catch (err) {
+        if (!cancelado)
+          setClienteErp({
+            estado: 'erro',
+            doc: docLimpo,
+            mensagem: err instanceof Error ? err.message : String(err),
+          })
+      }
+    }, 500)
+    return () => {
+      cancelado = true
+      clearTimeout(timer)
+    }
+    // A consulta é pelo documento; o resultado muda o formulário e não deve consultar de novo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docLimpo, empresaAtiva])
+
+  /** Corrige no ERP a situação do veículo para usado (grava no Dealernet, pelo clique). */
+  const [marcandoUsado, setMarcandoUsado] = useState(false)
+  const marcarUsado = async () => {
+    if (!empresaAtiva) return
+    if (!window.confirm('Marcar este veículo como USADO no ERP?')) return
+    setMarcandoUsado(true)
+    try {
+      const r = await dealernetService.erpVeiculoSituacao(
+        empresaAtiva.id,
+        { placa: placa.replace(/[^A-Za-z0-9]/g, ''), chassi },
+        'U',
+      )
+      if (!r.success) throw new Error(r.mensagem || 'O ERP não alterou a situação.')
+      toast.success('Veículo marcado como usado no ERP.')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setMarcandoUsado(false)
+    }
+  }
+
+  const handleChassiChange = (val: string) => {
+    const limpo = val
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 17)
+    setChassi(limpo)
+    if (limpo.length === 17) void consultarErp({ chassi: limpo })
+  }
+
+  // Ao completar a placa: primeiro o ERP; sem achar lá, o cadastro do sistema.
   const handlePlacaChange = async (val: string) => {
     const formatted = formatPlaca(val)
     setPlaca(formatted)
 
     const cleanPlaca = formatted.replace('-', '').trim()
-    if (cleanPlaca.length >= 7 && empresaAtiva) {
-      try {
-        const veiculos = await pb.collection('veiculos').getList<Veiculo>(1, 1, {
-          filter: `placa = "${formatted}" || placa = "${cleanPlaca}"`,
-          expand: 'cliente_id',
-        })
-
-        if (veiculos.items.length > 0) {
-          const v = veiculos.items[0]
-          setMarca(v.marca || '')
-          setModelo(v.modelo || '')
-          setAno(v.ano ? String(v.ano) : '')
-          setCor(v.cor || '')
-          setKm(v.quilometragem ? String(v.quilometragem) : '')
-
-          const cl = v.expand?.cliente_id
-          if (cl) {
-            setClienteNome(cl.nome || '')
-            setClienteTelefone(cl.telefone || '')
-            setClienteEmail(cl.email || '')
-            setClienteDocumento(formatDocumento(cl.documento || ''))
-          }
-          toast.info('Veículo já cadastrado encontrado! Dados preenchidos.')
-        }
-      } catch {
-        /* intentionally ignored */
+    if (cleanPlaca.length < 7) {
+      // Placa trocada depois do ERP: veículo e cliente eram do carro anterior.
+      if (erp.estado === 'encontrado') {
+        setChassi('')
+        setMarca('')
+        setModelo('')
+        setAno('')
+        setCor('')
+        setKm('')
+        setClienteNome('')
+        setClienteTelefone('')
+        setClienteEmail('')
+        setClienteDocumento('')
       }
+      setErp({ estado: 'livre' })
+    }
+    if (cleanPlaca.length >= 7 && empresaAtiva) {
+      const achouNoErp = await consultarErp({ placa: cleanPlaca })
+      if (!achouNoErp)
+        try {
+          const veiculos = await pb.collection('veiculos').getList<Veiculo>(1, 1, {
+            filter: `placa = "${formatted}" || placa = "${cleanPlaca}"`,
+            expand: 'cliente_id',
+          })
+
+          if (veiculos.items.length > 0) {
+            const v = veiculos.items[0]
+            setMarca(v.marca || '')
+            setModelo(v.modelo || '')
+            setAno(v.ano ? String(v.ano) : '')
+            setCor(v.cor || '')
+            setKm(v.quilometragem ? String(v.quilometragem) : '')
+
+            const cl = v.expand?.cliente_id
+            if (cl) {
+              setClienteNome(cl.nome || '')
+              setClienteTelefone(cl.telefone || '')
+              setClienteEmail(cl.email || '')
+              setClienteDocumento(formatDocumento(cl.documento || ''))
+            }
+            toast.info('Veículo já cadastrado encontrado! Dados preenchidos.')
+          }
+        } catch {
+          /* intentionally ignored */
+        }
 
       // Busca agendamento de hoje pra essa placa (vindo do ERP) pra atribuir o consultor
       try {
@@ -1017,6 +1161,8 @@ export const Recepcao: React.FC = () => {
   const resetForm = () => {
     // Salvo (ou na fila offline): o rascunho do aparelho não é mais necessário.
     limparRascunho()
+    setChassi('')
+    setErp({ estado: 'livre' })
     setFotosVeiculo([])
     setPlaca('')
     setMarca('')
@@ -1111,7 +1257,8 @@ export const Recepcao: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                {/* Sem cadastro no ERP, o painel abaixo escolhe marca, modelo, ano e cor. */}
+                <div className={`space-y-1 ${erp.estado === 'nao_encontrado' ? 'hidden' : ''}`}>
                   <Label htmlFor="marca" className="text-xs font-semibold text-slate-700">
                     Marca
                   </Label>
@@ -1132,7 +1279,7 @@ export const Recepcao: React.FC = () => {
                   </datalist>
                 </div>
 
-                <div className="space-y-1">
+                <div className={`space-y-1 ${erp.estado === 'nao_encontrado' ? 'hidden' : ''}`}>
                   <Label htmlFor="modelo" className="text-xs font-semibold text-slate-700">
                     Modelo
                   </Label>
@@ -1164,9 +1311,89 @@ export const Recepcao: React.FC = () => {
                 </div>
               </div>
 
+              {/* Chassi e o resultado da consulta no ERP. */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div className="space-y-1">
+                  <Label htmlFor="chassi" className="text-xs font-semibold text-slate-700">
+                    Chassi (consulta no ERP)
+                  </Label>
+                  <Input
+                    id="chassi"
+                    placeholder="17 caracteres"
+                    value={chassi}
+                    onChange={(e) => handleChassiChange(e.target.value)}
+                    maxLength={17}
+                    className="font-mono uppercase tracking-wider border-slate-300"
+                  />
+                </div>
+                <div className="sm:col-span-2" aria-live="polite">
+                  {erp.estado === 'buscando' ? (
+                    <p className="flex items-center gap-2 text-sm text-slate-700">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Consultando o veículo no ERP…
+                    </p>
+                  ) : erp.estado === 'encontrado' ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2">
+                      <p className="text-sm font-semibold text-emerald-800">
+                        Cadastro do ERP: veículo {erp.veiculo}
+                        {erp.cliente ? ` · cliente ${erp.cliente}` : ' · sem proprietário no ERP'}
+                      </p>
+                      {/* Ano anterior ao atual: o consultor pode corrigir a situação no ERP. */}
+                      {parseInt(ano, 10) > 1900 && parseInt(ano, 10) < new Date().getFullYear() ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={marcandoUsado}
+                          onClick={() => void marcarUsado()}
+                        >
+                          {marcandoUsado ? (
+                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                          ) : null}
+                          Marcar como usado no ERP
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : erp.estado === 'erro' ? (
+                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                      Não foi possível consultar o ERP ({erp.mensagem}). Usando o cadastro do
+                      sistema.
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              {erp.estado === 'nao_encontrado' && empresaAtiva ? (
+                <CadastroVeiculoErp
+                  empresaId={empresaAtiva.id}
+                  marcaLoja={marcaLoja}
+                  placa={placa}
+                  chassi={chassi}
+                  ano={ano}
+                  cor={cor}
+                  km={km}
+                  cliente={{
+                    nome: clienteNome,
+                    documento: clienteDocumento,
+                    telefone: clienteTelefone,
+                    email: clienteEmail,
+                  }}
+                  onFipe={(m, mod) => {
+                    if (m) setMarca(m)
+                    if (mod) setModelo(mod)
+                  }}
+                  onAno={setAno}
+                  onCor={setCor}
+                  onCadastrado={(v, c) => {
+                    if (v.chassi) setChassi(v.chassi)
+                    if (c.nome) setClienteNome(c.nome)
+                    setErp({ estado: 'encontrado', veiculo: v.codigo, cliente: c.codigo })
+                  }}
+                />
+              ) : null}
+
               {/* Linha 2: Ano, Cor, Km */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
+                <div className={`space-y-1 ${erp.estado === 'nao_encontrado' ? 'hidden' : ''}`}>
                   <Label htmlFor="ano" className="text-xs font-semibold text-slate-700">
                     Ano de Fabricação
                   </Label>
@@ -1180,7 +1407,7 @@ export const Recepcao: React.FC = () => {
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className={`space-y-1 ${erp.estado === 'nao_encontrado' ? 'hidden' : ''}`}>
                   <Label htmlFor="cor" className="text-xs font-semibold text-slate-700">
                     Cor
                   </Label>
@@ -1213,6 +1440,44 @@ export const Recepcao: React.FC = () => {
                   Dados do Cliente / Proprietário
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* CPF/CNPJ primeiro: completo, o cliente é procurado no cadastro do ERP. */}
+                  <div className="space-y-1">
+                    <Label htmlFor="clDocumento" className="text-xs font-semibold text-slate-700">
+                      CPF ou CNPJ
+                    </Label>
+                    <Input
+                      id="clDocumento"
+                      inputMode="numeric"
+                      placeholder="000.000.000-00"
+                      value={clienteDocumento}
+                      onChange={(e) => setClienteDocumento(formatDocumento(e.target.value))}
+                      aria-describedby="clDocumentoDica"
+                      className="border-slate-300"
+                    />
+                    <p id="clDocumentoDica" className="text-[11px] text-slate-500">
+                      Os 6 primeiros dígitos são a senha do link do orçamento enviado ao cliente.
+                    </p>
+                    <div aria-live="polite">
+                      {clienteErp.estado === 'buscando' ? (
+                        <p className="flex items-center gap-1.5 text-xs text-slate-700">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Procurando no ERP…
+                        </p>
+                      ) : clienteErp.estado === 'encontrado' ? (
+                        <p className="text-xs font-semibold text-emerald-700">
+                          Cliente do ERP: código {clienteErp.codigo}
+                        </p>
+                      ) : clienteErp.estado === 'nao_encontrado' ? (
+                        <p className="text-xs text-amber-800">
+                          Não cadastrado no ERP: será cadastrado junto com o veículo.
+                        </p>
+                      ) : clienteErp.estado === 'erro' ? (
+                        <p className="text-xs text-amber-800">
+                          Não foi possível consultar o ERP ({clienteErp.mensagem}).
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
                   <div className="space-y-1">
                     <Label htmlFor="clNome" className="text-xs font-semibold text-slate-700">
                       Nome do Cliente *
@@ -1251,24 +1516,6 @@ export const Recepcao: React.FC = () => {
                       onChange={(e) => setClienteEmail(e.target.value)}
                       className="border-slate-300"
                     />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label htmlFor="clDocumento" className="text-xs font-semibold text-slate-700">
-                      CPF ou CNPJ
-                    </Label>
-                    <Input
-                      id="clDocumento"
-                      inputMode="numeric"
-                      placeholder="000.000.000-00"
-                      value={clienteDocumento}
-                      onChange={(e) => setClienteDocumento(formatDocumento(e.target.value))}
-                      aria-describedby="clDocumentoDica"
-                      className="border-slate-300"
-                    />
-                    <p id="clDocumentoDica" className="text-[11px] text-slate-500">
-                      Os 6 primeiros dígitos são a senha do link do orçamento enviado ao cliente.
-                    </p>
                   </div>
                 </div>
               </div>

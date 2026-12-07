@@ -56,6 +56,7 @@ import {
 import { toast } from 'sonner'
 import { CardapioModelos } from '@/components/catalogo/CardapioModelos'
 import { GradeDoKit, linhasDoKit } from '@/components/catalogo/GradeDoKit'
+import { BuscaItemKit } from '@/components/catalogo/BuscaItemKit'
 import {
   COLUNAS_KIT,
   ROTULO_NIVEL,
@@ -443,6 +444,97 @@ export const Catalogo: React.FC = () => {
         ],
       }
     })
+  }
+
+  /**
+   * Item trazido do ERP (já gravado no catálogo da loja): entra na lista do catálogo e no kit.
+   * Peça original vai para a Fábrica; não original, para o Básico.
+   */
+  const incluirDoErp = (
+    tipo: 'servico' | 'peca',
+    reg: { id: string; nome: string; preco: number },
+    origem: { original: boolean | null; tipo: string },
+  ) => {
+    if (!empresaAtiva) return
+    if (tipo === 'servico') {
+      setServicos((l) =>
+        l.some((x) => x.id === reg.id)
+          ? l.map((x) => (x.id === reg.id ? { ...x, nome: reg.nome, preco: reg.preco } : x))
+          : [
+              ...l,
+              {
+                id: reg.id,
+                nome: reg.nome,
+                preco: reg.preco,
+                ativo: true,
+                categoria: 'outros',
+                empresa_id: empresaAtiva.id,
+              } as ServicoCatalogo,
+            ],
+      )
+      setKitForm((prev) =>
+        prev.itens_servicos.some((it) => it.servico_id === reg.id)
+          ? {
+              ...prev,
+              itens_servicos: prev.itens_servicos.map((it) =>
+                it.servico_id === reg.id ? { ...it, quantidade: (it.quantidade || 1) + 1 } : it,
+              ),
+            }
+          : {
+              ...prev,
+              itens_servicos: [
+                ...prev.itens_servicos,
+                {
+                  servico_id: reg.id,
+                  nome: reg.nome,
+                  preco: reg.preco,
+                  quantidade: 1,
+                  nivel: 'fabrica',
+                },
+              ],
+            },
+      )
+      return
+    }
+    setPecas((l) =>
+      l.some((x) => x.id === reg.id)
+        ? l.map((x) => (x.id === reg.id ? { ...x, nome: reg.nome, preco: reg.preco } : x))
+        : [
+            ...l,
+            {
+              id: reg.id,
+              nome: reg.nome,
+              preco: reg.preco,
+              ativo: true,
+              unidade: 'un',
+              empresa_id: empresaAtiva.id,
+            } as PecaCatalogo,
+          ],
+    )
+    setKitForm((prev) =>
+      prev.itens_pecas.some((it) => it.peca_id === reg.id)
+        ? {
+            ...prev,
+            itens_pecas: prev.itens_pecas.map((it) =>
+              it.peca_id === reg.id ? { ...it, quantidade: (it.quantidade || 1) + 1 } : it,
+            ),
+          }
+        : {
+            ...prev,
+            itens_pecas: [
+              ...prev.itens_pecas,
+              {
+                peca_id: reg.id,
+                nome: reg.nome,
+                preco: reg.preco,
+                quantidade: 1,
+                original: origem.original,
+                tipo_produto: origem.tipo,
+                nivel: nivelPelaOrigem(origem.original, 'fabrica'),
+              },
+            ],
+          },
+    )
   }
 
   const handleRemoverServicoDoKit = (index: number) => {
@@ -1551,30 +1643,16 @@ export const Catalogo: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Seletor rápido de serviço */}
-                <div className="space-y-1">
-                  <select
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        handleAdicionarServicoAoKit(e.target.value)
-                        e.target.value = ''
-                      }
-                    }}
-                    defaultValue=""
-                    className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="" disabled>
-                      + Incluir serviço do catálogo...
-                    </option>
-                    {servicos
-                      .filter((s) => s.ativo !== false)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nome} — {formatCurrency(s.preco)}
-                        </option>
-                      ))}
-                  </select>
-                </div>
+                {/* Busca do serviço: catálogo da loja e ERP (Dealernet). */}
+                {empresaAtiva ? (
+                  <BuscaItemKit
+                    tipo="servico"
+                    empresaId={empresaAtiva.id}
+                    locais={servicos}
+                    onLocal={handleAdicionarServicoAoKit}
+                    onErp={(reg) => incluirDoErp('servico', reg, { original: null, tipo: '' })}
+                  />
+                ) : null}
 
                 {/* Lista de serviços adicionados */}
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -1641,30 +1719,16 @@ export const Catalogo: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Seletor rápido de peças */}
-                <div className="space-y-1">
-                  <select
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        handleAdicionarPecaAoKit(e.target.value)
-                        e.target.value = ''
-                      }
-                    }}
-                    defaultValue=""
-                    className="w-full h-9 px-2 text-xs rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="" disabled>
-                      + Incluir peça do catálogo...
-                    </option>
-                    {pecas
-                      .filter((p) => p.ativo !== false)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.nome} — {formatCurrency(p.preco)} ({p.unidade})
-                        </option>
-                      ))}
-                  </select>
-                </div>
+                {/* Busca da peça: catálogo da loja e ERP (Dealernet). */}
+                {empresaAtiva ? (
+                  <BuscaItemKit
+                    tipo="peca"
+                    empresaId={empresaAtiva.id}
+                    locais={pecas}
+                    onLocal={handleAdicionarPecaAoKit}
+                    onErp={(reg, origem) => incluirDoErp('peca', reg, origem)}
+                  />
+                ) : null}
 
                 {/* Lista de peças adicionadas */}
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">

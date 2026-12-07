@@ -40,6 +40,8 @@ import {
   Layers,
   BookOpen,
 } from 'lucide-react'
+import { OfertaKit } from '@/components/catalogo/OfertaKit'
+import { NIVEL_PRINCIPAL, ROTULO_NIVEL, itensDoNivel, type NivelKit } from '@/lib/niveisKit'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -343,8 +345,13 @@ export const Oficina: React.FC = () => {
   }
 
   // Adicionar Kit completo à O.S. (serviços + peças com desconto proporcional do kit se houver)
-  const handleAdicionarKitCompleto = async (kit: KitCatalogo) => {
+  const handleAdicionarKitCompleto = async (
+    kit: KitCatalogo,
+    nivel: NivelKit = NIVEL_PRINCIPAL,
+  ) => {
     if (!selectedOS || !empresaAtiva) return
+    // Só os itens do nível escolhido (o Recomendado leva todos).
+    const rotulo = `${kit.nome} · ${ROTULO_NIVEL[nivel]}`
     setAdicionandoKit(true)
 
     try {
@@ -355,11 +362,11 @@ export const Oficina: React.FC = () => {
 
       // 1. Criar Serviços do Kit
       const novosServicosCriados: ServicoOS[] = []
-      for (const s of kit.itens_servicos || []) {
+      for (const s of itensDoNivel(kit.itens_servicos || [], nivel)) {
         const valorUnit = Math.round((s.preco || 0) * fatorDesconto * 100) / 100
         const rec = await pb.collection('servicos_os').create<ServicoOS>({
           ordem_id: selectedOS.id,
-          descricao: `[${kit.nome}] ${s.nome}`,
+          descricao: `[${rotulo}] ${s.nome}`,
           valor: valorUnit,
           quantidade: s.quantidade || 1,
           empresa_id: empresaAtiva.id,
@@ -370,11 +377,11 @@ export const Oficina: React.FC = () => {
 
       // 2. Criar Peças do Kit
       const novasPecasCriadas: PecaOS[] = []
-      for (const p of kit.itens_pecas || []) {
+      for (const p of itensDoNivel(kit.itens_pecas || [], nivel)) {
         const valorUnit = Math.round((p.preco || 0) * fatorDesconto * 100) / 100
         const rec = await pb.collection('pecas_os').create<PecaOS>({
           ordem_id: selectedOS.id,
-          descricao: `[${kit.nome}] ${p.nome}`,
+          descricao: `[${rotulo}] ${p.nome}`,
           quantidade: p.quantidade || 1,
           valor_unitario: valorUnit,
           empresa_id: empresaAtiva.id,
@@ -392,7 +399,7 @@ export const Oficina: React.FC = () => {
       await recalcularTotal(selectedOS.id, listaServicosAtualizada, listaPecasAtualizada)
 
       toast.success(
-        `Kit "${kit.nome}" adicionado com sucesso! (${novosServicosCriados.length} serviço(s) e ${novasPecasCriadas.length} peça(s))`,
+        `Kit "${rotulo}" adicionado! (${novosServicosCriados.length} serviço(s) e ${novasPecasCriadas.length} peça(s))`,
       )
       setModalKitAdicionarOpen(false)
       setKitVisualizando(null)
@@ -1366,100 +1373,29 @@ export const Oficina: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {catalogoKits.map((k) => {
-                  const totalServ = (k.itens_servicos || []).reduce(
-                    (acc, s) => acc + (s.preco || 0) * (s.quantidade || 1),
-                    0,
-                  )
-                  const totalPec = (k.itens_pecas || []).reduce(
-                    (acc, p) => acc + (p.preco || 0) * (p.quantidade || 1),
-                    0,
-                  )
-                  const totalBruto = totalServ + totalPec
-
-                  return (
-                    <div
-                      key={k.id}
-                      className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 hover:bg-white hover:border-slate-300 transition-all space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{k.nome}</h4>
-                          {k.descricao && (
-                            <p className="text-xs text-slate-600 mt-0.5">{k.descricao}</p>
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          {k.desconto_percentual && k.desconto_percentual > 0 ? (
-                            <div className="space-y-0.5">
-                              <span className="text-xs text-slate-600 line-through block">
-                                {formatCurrency(totalBruto)}
-                              </span>
-                              <div className="text-base font-extrabold text-[#2563EB]">
-                                {formatCurrency(k.preco_total)}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="text-base font-extrabold text-slate-900">
-                              {formatCurrency(k.preco_total || totalBruto)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Conteúdo resumido do kit */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-600 text-xs uppercase block mb-1">
-                            Mão de Obra ({k.itens_servicos?.length || 0})
-                          </span>
-                          <ul className="space-y-0.5 text-slate-700">
-                            {(k.itens_servicos || []).map((s, idx) => (
-                              <li key={idx} className="truncate">
-                                • {s.quantidade > 1 ? `${s.quantidade}x ` : ''}
-                                {s.nome} ({formatCurrency(s.preco)})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-600 text-xs uppercase block mb-1">
-                            Peças Inclusas ({k.itens_pecas?.length || 0})
-                          </span>
-                          <ul className="space-y-0.5 text-slate-700">
-                            {(k.itens_pecas || []).map((p, idx) => (
-                              <li key={idx} className="truncate">
-                                • {p.quantidade > 1 ? `${p.quantidade}x ` : ''}
-                                {p.nome} ({formatCurrency(p.preco)})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1">
-                        {k.desconto_percentual && k.desconto_percentual > 0 ? (
-                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                            Desconto aplicado no pacote: {k.desconto_percentual}% OFF
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-600">Preço regular dos itens</span>
-                        )}
-
+                {catalogoKits.map((k) => (
+                  <div
+                    key={k.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 transition-all hover:border-slate-300 hover:bg-white"
+                  >
+                    {/* O Recomendado é o oferecido; os outros níveis ficam nas abas. */}
+                    <OfertaKit
+                      kit={k}
+                      acao={(nivel) => (
                         <Button
                           size="sm"
                           disabled={adicionandoKit}
-                          onClick={() => handleAdicionarKitCompleto(k)}
-                          className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-4"
+                          onClick={() => handleAdicionarKitCompleto(k, nivel)}
+                          className="h-8 bg-[#2563EB] px-4 text-xs font-bold text-white hover:bg-[#1D4ED8]"
                         >
-                          {adicionandoKit ? 'Adicionando...' : 'Incluir Este Kit na O.S.'}
+                          {adicionandoKit
+                            ? 'Adicionando...'
+                            : `Incluir ${ROTULO_NIVEL[nivel]} na O.S.`}
                         </Button>
-                      </div>
-                    </div>
-                  )
-                })}
+                      )}
+                    />
+                  </div>
+                ))}
               </div>
             )}
           </div>
