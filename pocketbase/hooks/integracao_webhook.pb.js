@@ -132,6 +132,12 @@ routerAdd('POST', '/backend/v1/integracao/receber', (e) => {
         } catch (_) {}
       }
 
+      // A O.S. tem que ser da empresa/concessionária identificada no início. Sem isto, um
+      // id de outra loja seria atualizado (a O.S. é buscada por id, que é global).
+      if (os && os.getString('empresa_id') !== empresaId) {
+        os = null
+      }
+
       if (!os) {
         // Grava log de erro e retorna 404
         try {
