@@ -43,6 +43,11 @@ services:
       # WhatsApp oficial (Meta Cloud API). Vazio: o sistema gera o link wa.me.
       WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      # App Secret da Meta: valida a assinatura do webhook recebido (respostas do cliente).
+      # Sem ele, o webhook recusa tudo (não aceita eventos sem assinatura conferida).
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      # Token do handshake de verificação do webhook (GET), definido no painel da Meta.
+      WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
     volumes:
       - pocketbase_data:/pb/pb_data
     healthcheck:

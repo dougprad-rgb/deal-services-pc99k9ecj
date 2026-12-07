@@ -5,8 +5,7 @@ routerAdd('GET', '/backend/v1/whatsapp/webhook', (e) => {
   const challenge = query['hub.challenge']
 
   const webhookVerifyToken =
-    $os.getenv('WHATSAPP_WEBHOOK_VERIFY_TOKEN') ||
-    'oficina_webhook_token_123'
+    $os.getenv('WHATSAPP_WEBHOOK_VERIFY_TOKEN') || 'oficina_webhook_token_123'
 
   if (mode === 'subscribe' && token === webhookVerifyToken) {
     return e.string(200, challenge || '')
@@ -16,7 +15,35 @@ routerAdd('GET', '/backend/v1/whatsapp/webhook', (e) => {
 })
 
 routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
-  const body = e.requestInfo().body || {}
+  // Confere a assinatura da Meta (X-Hub-Signature-256 = "sha256=" + HMAC-SHA256 do corpo bruto
+  // com o App Secret). Sem isto, qualquer um poderia forjar uma resposta do cliente e APROVAR
+  // ou RECUSAR a O.S. de outra pessoa (o alvo é achado só pelos últimos 8 dígitos do telefone).
+  // Lê o corpo bruto ANTES de parsear: o HMAC tem que ser sobre os bytes exatos recebidos.
+  let raw = ''
+  try {
+    raw = readerToString(e.request.body)
+  } catch (_) {}
+
+  const appSecret = ($os.getenv('WHATSAPP_APP_SECRET') || '').trim()
+  if (!appSecret) {
+    // Falha fechada: sem o segredo não há como distinguir evento legítimo de forjado.
+    console.log('[whatsapp/webhook] WHATSAPP_APP_SECRET não configurado; evento recusado')
+    return e.json(503, { error: 'Webhook do WhatsApp não configurado neste servidor.' })
+  }
+
+  const assinatura = (e.request.header.get('X-Hub-Signature-256') || '').trim()
+  const esperado = 'sha256=' + $security.hs256(raw, appSecret)
+  if (!assinatura || !$security.equal(assinatura, esperado)) {
+    console.log('[whatsapp/webhook] assinatura inválida (IP ' + e.realIP() + ')')
+    return e.json(401, { error: 'Assinatura inválida.' })
+  }
+
+  let body = {}
+  try {
+    body = JSON.parse(raw || '{}') || {}
+  } catch (_) {
+    return e.json(400, { error: 'Corpo inválido.' })
+  }
 
   // Meta Cloud API structure: entry -> changes -> value -> statuses / messages
   const entries = body.entry || []

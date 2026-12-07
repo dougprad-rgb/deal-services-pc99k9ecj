@@ -53,15 +53,23 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     return e.json(404, { error: 'Ordem de serviço não encontrada' })
   }
 
+  // Escapa tudo que vem do banco antes de entrar no HTML (evita XSS: a descrição do item é
+  // texto livre gravável por qualquer perfil). Mesma regra de lib/checklist_documento.js.
+  const esc = (t) =>
+    String(t === undefined || t === null ? '' : t).replace(
+      /[&<>"]/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+    )
+
   // Obter dados vinculados
   let clienteNome = 'Cliente'
   let clienteTelefone = '-'
   let clienteEmail = '-'
   try {
     const c = $app.findRecordById('clientes', ordem.getString('cliente_id'))
-    clienteNome = c.getString('nome')
-    clienteTelefone = c.getString('telefone')
-    clienteEmail = c.getString('email') || '-'
+    clienteNome = esc(c.getString('nome'))
+    clienteTelefone = esc(c.getString('telefone'))
+    clienteEmail = esc(c.getString('email') || '-')
   } catch (_) {}
 
   let veiculoPlaca = '-'
@@ -71,10 +79,10 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
   let veiculoCor = '-'
   try {
     const v = $app.findRecordById('veiculos', ordem.getString('veiculo_id'))
-    veiculoPlaca = v.getString('placa')
-    veiculoModelo = v.getString('marca') + ' ' + v.getString('modelo')
+    veiculoPlaca = esc(v.getString('placa'))
+    veiculoModelo = esc(v.getString('marca') + ' ' + v.getString('modelo'))
     veiculoAno = '' + (v.getInt('ano') || '-')
-    veiculoCor = v.getString('cor') || '-'
+    veiculoCor = esc(v.getString('cor') || '-')
     // Milhar com ponto (o toLocaleString do JSVM não aceita 'pt-BR').
     veiculoKm = String(v.getInt('quilometragem') || 0).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km'
   } catch (_) {}
@@ -83,8 +91,9 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
   let empresaTelefone = '+55 (11) 99999-9999'
   try {
     const emp = $app.findRecordById('empresas', ordem.getString('empresa_id'))
-    if (emp.getString('nome')) empresaNome = emp.getString('nome')
-    if (emp.getString('telefone_whatsapp')) empresaTelefone = emp.getString('telefone_whatsapp')
+    if (emp.getString('nome')) empresaNome = esc(emp.getString('nome'))
+    if (emp.getString('telefone_whatsapp'))
+      empresaTelefone = esc(emp.getString('telefone_whatsapp'))
   } catch (_) {}
 
   // Peças e Serviços
@@ -113,7 +122,7 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     pecasHtml +=
       '<tr>' +
       "<td style='padding:8px 12px;border-bottom:1px solid #E3E8EF;'>" +
-      p.getString('descricao') +
+      esc(p.getString('descricao')) +
       '</td>' +
       "<td style='padding:8px 12px;border-bottom:1px solid #E3E8EF;text-align:center;'>" +
       qtd +
@@ -138,7 +147,7 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     servicosHtml +=
       '<tr>' +
       "<td style='padding:8px 12px;border-bottom:1px solid #E3E8EF;'>" +
-      s.getString('descricao') +
+      esc(s.getString('descricao')) +
       '</td>' +
       "<td style='padding:8px 12px;border-bottom:1px solid #E3E8EF;text-align:center;'>" +
       qtd +
@@ -195,7 +204,7 @@ routerAdd('GET', '/backend/v1/orcamento/{id}/pdf', (e) => {
     ordem.id.slice(0, 8).toUpperCase() +
     '</div>' +
     "<div class='badge'>" +
-    ordem.getString('status').replace('_', ' ') +
+    esc(ordem.getString('status').replace('_', ' ')) +
     '</div>' +
     "<div style='color:#6B7A8F;font-size:12px;margin-top:4px;'>Data: " +
     new Date().toLocaleDateString('pt-BR') +
