@@ -55,3 +55,20 @@ describe('nível pela origem da peça (Tipo de Produto do Dealernet)', () => {
     expect(nivelPelaOrigem(null, 'fabrica')).toBe('fabrica')
   })
 })
+
+describe('itens de um nível do kit', () => {
+  it('o Recomendado leva tudo; o Básico, só fábrica e básico', async () => {
+    const { itensDoNivel, NIVEL_PRINCIPAL } = await import('../../src/lib/niveisKit')
+    expect(NIVEL_PRINCIPAL).toBe('recomendado')
+    expect(itensDoNivel(itens, 'recomendado')).toHaveLength(5)
+    expect(itensDoNivel(itens, 'basico').map((i: { nome: string }) => i.nome)).toEqual([
+      'Lavagem',
+      'Revisão 20.000 km',
+      'Óleo',
+    ])
+    expect(itensDoNivel(itens, 'fabrica').map((i: { nome: string }) => i.nome)).toEqual([
+      'Revisão 20.000 km',
+      'Óleo',
+    ])
+  })
+})

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, CheckCircle2, RotateCcw, Trash2, XCircle } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { CheckCircle2, RotateCcw, Trash2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatCurrency } from '@/lib/formatters'
 import { montarOferta, valorDaParcela } from '@/lib/cardapio'
@@ -18,29 +18,10 @@ const PADRAO: CorNivel[] = ['ciano', 'verde', 'amarelo', 'cinza', 'laranja', 'ro
 export const corDoNivel = (cor: string | undefined, i: number) =>
   COR_NIVEL[(cor as CorNivel) || PADRAO[i % PADRAO.length]] || COR_NIVEL.ciano
 
-/** Quantas colunas cabem: 1 no celular, 2 no tablet, até 4 na tela larga. */
-function useColunas() {
-  const calc = () =>
-    typeof window === 'undefined'
-      ? 4
-      : window.innerWidth < 640
-        ? 1
-        : window.innerWidth < 1024
-          ? 2
-          : 4
-  const [n, setN] = useState(calc)
-  useEffect(() => {
-    const f = () => setN(calc())
-    window.addEventListener('resize', f)
-    return () => window.removeEventListener('resize', f)
-  }, [])
-  return n
-}
-
 /**
- * Oferta do modelo como no balcão: abas das revisões (Manutenção, 10.000 km…), os níveis lado a
- * lado (Recomendado, Intermediário, Básico, Fábrica) com ✓/✗ em cada item e o total/parcela de
- * cada um. Os itens da montadora entram em todos os níveis; os extras podem ir para a lixeira
+ * Oferta do modelo como no balcão: abas das revisões (Manutenção, 10.000 km…) e um nível por
+ * vez, começando pelo Recomendado (o oferecido ao cliente); os outros níveis (Intermediário,
+ * Básico, Fábrica) ficam em abas com o total, e cada item mostra ✓/✗ no nível aberto. Os itens da montadora entram em todos os níveis; os extras podem ir para a lixeira
  * (só nesta tela, para mostrar ao cliente). Vale para qualquer marca.
  */
 export function OfertaComparada(p: {
@@ -53,14 +34,18 @@ export function OfertaComparada(p: {
   const { revisoes, pacotes } = p
   const [aba, setAba] = useState(0)
   const [removidos, setRemovidos] = useState<number[]>([])
-  const [inicio, setInicio] = useState(0)
-  const cabem = useColunas()
+  // O Recomendado abre primeiro (é o oferecido ao cliente); os outros níveis ficam nas abas.
+  const indiceRecomendado = Math.max(
+    0,
+    pacotes.findIndex((x) => /recomend/i.test(x.nome)),
+  )
+  const [inicio, setInicio] = useState(indiceRecomendado)
   const revisao = revisoes[Math.min(aba, revisoes.length - 1)] || null
   const oferta = useMemo(
     () => montarOferta(revisao?.fabrica || [], pacotes, p.precos, removidos),
     [revisao, pacotes, p.precos, removidos],
   )
-  const visiveis = Math.min(cabem, pacotes.length)
+  const visiveis = Math.min(1, pacotes.length)
   const ini = Math.min(inicio, Math.max(0, pacotes.length - visiveis))
   const colunas = pacotes.map((x, i) => ({ x, i })).slice(ini, ini + visiveis)
   const desatualizados = Math.max(0, ...oferta.totais.map((t) => t.desatualizados))
@@ -88,6 +73,30 @@ export function OfertaComparada(p: {
               {r.nome}
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {pacotes.length > 1 ? (
+        <div role="tablist" aria-label="Níveis" className="flex flex-wrap gap-2">
+          {pacotes.map((x, i) => {
+            const ativo = i === ini
+            return (
+              <button
+                key={x.id}
+                type="button"
+                role="tab"
+                aria-selected={ativo}
+                onClick={() => setInicio(i)}
+                className={`rounded-full px-4 py-1.5 text-sm font-bold ${
+                  ativo
+                    ? corDoNivel(x.cor, i)
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {x.nome} · {formatCurrency(oferta.totais[i]?.total || 0)}
+              </button>
+            )
+          })}
         </div>
       ) : null}
 
@@ -213,33 +222,6 @@ export function OfertaComparada(p: {
               : ''}
           </p>
           <span className="flex-1" />
-          {visiveis < pacotes.length ? (
-            <>
-              <Button
-                variant="outline"
-                size="icon"
-                className="rounded-full"
-                aria-label="Nível anterior"
-                disabled={ini === 0}
-                onClick={() => setInicio(Math.max(0, ini - 1))}
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </Button>
-              <span className="text-xs text-slate-600">
-                {visiveis === 1 ? ini + 1 : `${ini + 1}–${ini + visiveis}`} de {pacotes.length}
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                className="rounded-full"
-                aria-label="Próximo nível"
-                disabled={ini + visiveis >= pacotes.length}
-                onClick={() => setInicio(ini + 1)}
-              >
-                <ChevronRight className="h-5 w-5" />
-              </Button>
-            </>
-          ) : null}
         </div>
       </div>
     </div>

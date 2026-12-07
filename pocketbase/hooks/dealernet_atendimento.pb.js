@@ -47,6 +47,8 @@ routerAdd(
       assinatura_dealernet: 'atendimento',
       sincronizar_pecas: 'cadastros',
       erp_trazer: 'cadastros',
+      erp_cadastrar_veiculo: 'atendimento',
+      erp_veiculo_situacao: 'atendimento',
     }
     const permissaoAcao = PERMISSAO_DA_ACAO[acao] || 'operacao'
     if (!acesso.pode(e.auth, empresaId, permissaoAcao)) return acesso.semPermissao(e, permissaoAcao)
@@ -1683,6 +1685,599 @@ routerAdd(
                 ? q.original
                 : null,
         })
+      })
+    }
+
+    // ------------------------------------------------------------------ veículo e cliente no ERP
+    // Recepção: a placa (ou o chassi) é consultada primeiro no ERP (FastService VEICULO, Acao
+    // LST) e o proprietário vem do PESSOA (LST). Sem cadastro, o consultor escolhe na FIPE
+    // (Brasil API) e cadastra no ERP pelo clique (PESSOA e VEICULO com Acao INC). Valores de
+    // Acao do FastService: INC (incluir), ALT (alterar) e LST (listar).
+    const soDigitos = (v) => String(v || '').replace(/\D/g, '')
+    const fsChamar = (operacao, sdt, campos) =>
+      wf.chamar(
+        Object.assign({}, cfg, { forcar: true }),
+        operacao,
+        wf.credenciais(cfg) + wf.campos([[sdt, { xml: wf.campos(campos) }]]),
+        'fastservice',
+      )
+    const pessoaJson = (x) => {
+      const fones = wf.filhos(wf.filho(x, 'Telefone'), 'TelefoneItem').map((t) => ({
+        tipo: wf.txt(t, 'PessoaTelefone_TipoTelefone').trim(),
+        ddd: wf.txt(t, 'PessoaTeleFone_DDD').trim(),
+        fone: wf.txt(t, 'PessoaTelefone_Fone').trim(),
+      }))
+      const celular =
+        fones.filter((f) => /cel/i.test(f.tipo) && f.fone)[0] || fones.filter((f) => f.fone)[0]
+      const end = wf.filhos(wf.filho(x, 'Endereco'), 'EnderecoItem')[0]
+      return {
+        codigo: wf.num(x, 'Pessoa_Codigo'),
+        nome: wf.txt(x, 'Pessoa_Nome').trim(),
+        tipo: wf.txt(x, 'Pessoa_TipoPessoa').trim(),
+        documento: soDigitos(wf.txt(x, 'Pessoa_DocIdentificador')),
+        email: wf.txt(x, 'Pessoa_Email').trim(),
+        telefone: celular ? soDigitos(celular.ddd + celular.fone) : '',
+        cidade: end ? wf.txt(end, 'PessoaEndereco_Cidade').trim() : '',
+        uf: end ? wf.txt(end, 'PessoaEndereco_Estado').trim() : '',
+      }
+    }
+    /** Pessoa no ERP pelo código ou pelo documento; null se não houver. */
+    const erpPessoa = (filtro) => {
+      const r = fsChamar('PESSOA', 'Sdt_fspessoain', [
+        ['Pessoa_Codigo', inteiro(filtro.codigo)],
+        ['Pessoa_DocIdentificador', soDigitos(filtro.documento)],
+        ['Acao', 'LST'],
+      ])
+      if (!r.ok) return { erro: r.erro || 'O ERP não respondeu.' }
+      const x = wf
+        .filhos(wf.achar(r.raiz, 'Sdt_fspessoaout'), 'SDT_FSPessoaOut')
+        .filter((p) => wf.num(p, 'Pessoa_Codigo'))[0]
+      return { pessoa: x ? pessoaJson(x) : null }
+    }
+    /** Anos do código do ERP (VeiculoAno_Codigo) ou o código dos anos. */
+    const erpAno = (filtro) => {
+      const r = fsChamar('ANOMODELO', 'Sdt_fsanomodeloin', [
+        ['Ano_Codigo', inteiro(filtro.codigo)],
+        ['Ano_Fabricacao', inteiro(filtro.fabricacao)],
+        ['Ano_Modelo', inteiro(filtro.modelo)],
+      ])
+      if (!r.ok) return null
+      const x = wf.filhos(wf.achar(r.raiz, 'Sdt_fsanomodeloout'), 'SDT_FSAnoModeloOut')[0]
+      return x && wf.num(x, 'Ano_Codigo')
+        ? {
+            codigo: wf.num(x, 'Ano_Codigo'),
+            fabricacao: wf.num(x, 'Ano_Fabricacao'),
+            modelo: wf.num(x, 'Ano_Modelo'),
+          }
+        : null
+    }
+    const erpVeiculoJson = (v) => {
+      const ano = erpAno({ codigo: wf.num(v, 'VeiculoAno_Codigo') })
+      return {
+        codigo: wf.num(v, 'Veiculo'),
+        placa: wf.txt(v, 'VeiculoPlaca').trim(),
+        chassi: wf.txt(v, 'VeiculoChassi').trim(),
+        marca: wf.txt(v, 'VeiculoMarca_Descricao').trim(),
+        familia: wf.txt(v, 'VeiculoFamilia_Descricao').trim(),
+        modelo: wf.txt(v, 'VeiculoModelo_Descricao').trim(),
+        modelo_codigo: wf.num(v, 'VeiculoModelo_Codigo'),
+        ano_codigo: wf.num(v, 'VeiculoAno_Codigo'),
+        ano_fabricacao: ano ? ano.fabricacao : 0,
+        ano_modelo: ano ? ano.modelo : 0,
+        cor: wf.txt(v, 'Veiculo_CorExternaDescricao').trim(),
+        cor_codigo: wf.num(v, 'Veiculo_CorExterna'),
+        cor_interna_codigo: wf.num(v, 'Veiculo_CorInterna'),
+        marca_codigo: wf.num(v, 'VeiculoMarca_Codigo'),
+        km: wf.num(v, 'Veiculo_Km'),
+        combustivel: wf.txt(v, 'Veiculo_Combustivel').trim(),
+        cliente_codigo: wf.num(v, 'Cliente'),
+        cliente_nome: wf.txt(v, 'ClienteNome').trim(),
+      }
+    }
+    /** Veículo no ERP pela placa ou pelo chassi; null se não houver. */
+    const erpVeiculo = (placa, chassi) => {
+      const r = fsChamar('VEICULO', 'Sdt_fsveiculoin', [
+        ['Veiculo_Codigo', 0],
+        [
+          'Veiculo_Placa',
+          String(placa || '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, ''),
+        ],
+        [
+          'Veiculo_Chassi',
+          String(chassi || '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, ''),
+        ],
+        ['Acao', 'LST'],
+      ])
+      if (!r.ok) return { erro: r.erro || 'O ERP não respondeu.' }
+      const v = wf
+        .filhos(wf.achar(r.raiz, 'Sdt_fsveiculoout'), 'SDT_FSVeiculoOut')
+        .filter((x) => wf.num(x, 'Veiculo'))[0]
+      return { veiculo: v ? erpVeiculoJson(v) : null }
+    }
+
+    /**
+     * Situação do veículo no ERP (Veiculo_Status no banco): "N" novo, "U" usado. Usado quando o
+     * ano de fabricação e o ano modelo são anteriores ao atual (2026/2027 segue novo).
+     */
+    const situacaoPeloAno = (anoFab, anoMod) => {
+      const atual = new Date().getFullYear()
+      return inteiro(anoFab) < atual && inteiro(anoMod) < atual ? 'U' : 'N'
+    }
+    /**
+     * Grava a situação pelo VEICULO do aws_oficina (o FastService não tem o campo e inclui como
+     * novo). Vai a ficha inteira do veículo, como está no ERP, para nada ser apagado.
+     */
+    const erpGravarSituacao = (v, situacao) => {
+      const res = wf.chamar(
+        Object.assign({}, cfg, { forcar: true }),
+        'VEICULO',
+        wf.credenciais(cfg) +
+          wf.campos([
+            [
+              'Sdt_veiculo',
+              {
+                xml: wf.campos([
+                  ['Veiculo_Codigo', v.codigo],
+                  ['Veiculo_Placa', v.placa],
+                  ['VeiculoAno_Codigo', v.ano_codigo],
+                  ['VeiculoAno_Modelo', v.ano_modelo],
+                  ['Veiculo_CorCodInterna', v.cor_interna_codigo],
+                  ['Veiculo_ChassiCondicao', 'N'],
+                  ['Veiculo_Status', situacao],
+                  ['Veiculo_UsoSevero', 'false'],
+                  ['Veiculo_Ativo', 'true'],
+                  ['Veiculo_ModeloVeiculoCod', v.modelo_codigo],
+                  ['Veiculo_AdaptacaoVeiculoCod', 1],
+                  ['Veiculo_CorCodExterna', v.cor_codigo],
+                  ['Veiculo_Km', v.km],
+                  ['Veiculo_Chassi', v.chassi],
+                  ['Veiculo_ModeloVeiculoMarcaCod', v.marca_codigo],
+                  ['VeiculoProprietario_PessoaCod', v.cliente_codigo],
+                ]),
+              },
+            ],
+          ]),
+      )
+      const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+      $app
+        .logger()
+        .info(
+          'ERP: situação do veículo (aws_oficina VEICULO)',
+          'empresa',
+          empresaId,
+          'veiculo',
+          v.codigo,
+          'placa',
+          v.placa,
+          'situacao',
+          situacao,
+          'status',
+          ret.status,
+          'mensagem',
+          ret.mensagem,
+        )
+      return { ok: res.ok && ret.status === '1', mensagem: ret.mensagem || res.erro || '' }
+    }
+
+    // Marca no ERP a situação de um veículo que já existe (ex.: cadastrado como novo por engano).
+    if (acao === 'erp_veiculo_situacao') {
+      const situacao = body.situacao === 'N' ? 'N' : 'U'
+      const r = erpVeiculo(body.placa, body.chassi)
+      if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
+      if (!r.veiculo)
+        return e.json(404, { success: false, mensagem: 'Veículo não encontrado no ERP.' })
+      const g = erpGravarSituacao(r.veiculo, situacao)
+      if (!g.ok)
+        return e.json(200, {
+          success: false,
+          mensagem: 'O ERP não alterou a situação: ' + (g.mensagem || 'sem mensagem do ERP') + '.',
+        })
+      return e.json(200, { success: true, situacao: situacao, veiculo: r.veiculo.codigo })
+    }
+
+    if (acao === 'erp_veiculo') {
+      const placa = String(body.placa || '').trim()
+      const chassi = String(body.chassi || '').trim()
+      if (placa.replace(/[^A-Za-z0-9]/g, '').length < 7 && chassi.length < 17)
+        return e.json(400, { success: false, mensagem: 'Informe a placa ou o chassi completo.' })
+      const r = erpVeiculo(placa, chassi)
+      if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
+      if (!r.veiculo) return e.json(200, { success: true, encontrado: false })
+      let cliente = null
+      if (r.veiculo.cliente_codigo) {
+        const p = erpPessoa({ codigo: r.veiculo.cliente_codigo })
+        cliente = p.pessoa || {
+          codigo: r.veiculo.cliente_codigo,
+          nome: r.veiculo.cliente_nome,
+          documento: '',
+          email: '',
+          telefone: '',
+        }
+      }
+      return e.json(200, { success: true, encontrado: true, veiculo: r.veiculo, cliente: cliente })
+    }
+
+    if (acao === 'erp_pessoa') {
+      const doc = soDigitos(body.documento)
+      if (doc.length !== 11 && doc.length !== 14)
+        return e.json(400, { success: false, mensagem: 'Informe o CPF ou o CNPJ completo.' })
+      const r = erpPessoa({ documento: doc })
+      if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
+      return e.json(200, { success: true, encontrado: !!r.pessoa, cliente: r.pessoa })
+    }
+
+    // Modelos da marca no ERP (MODELOVEICULO), para ligar a escolha da FIPE ao modelo do ERP.
+    if (acao === 'erp_modelos') {
+      // Marca da FIPE ("VW - VolksWagen", "GM - Chevrolet"): no ERP é o nome depois do traço.
+      const bruta = String(body.marca || '').trim()
+      const marca = (bruta.indexOf(' - ') > 0 ? bruta.split(' - ').slice(1).join(' - ') : bruta)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .trim()
+      const termo = String(body.termo || '').trim()
+      if (!marca && termo.length < 2)
+        return e.json(400, { success: false, mensagem: 'Informe a marca ou parte do modelo.' })
+      const r = fsChamar('MODELOVEICULO', 'Sdt_fsmodeloveiculoin', [
+        ['ModeloVeiculo_Codigo', 0],
+        ['ModeloVeiculo_Descricao', termo ? '%' + termo + '%' : ''],
+        ['Marca_Descricao', marca],
+        ['ModeloMontadora_Codigo', ''],
+      ])
+      if (!r.ok) return e.json(200, { success: false, mensagem: r.erro || 'O ERP não respondeu.' })
+      const modelos = wf
+        .filhos(wf.achar(r.raiz, 'Sdt_fsmodeloveiculoout'), 'SDT_FSModeloVeiculoOut')
+        .filter((m) => wf.num(m, 'ModeloVeiculo_Codigo'))
+        .map((m) => ({
+          codigo: wf.num(m, 'ModeloVeiculo_Codigo'),
+          descricao: wf.txt(m, 'ModeloVeiculo_Descricao').trim(),
+          marca: wf.txt(m, 'Marca_Descricao').trim(),
+        }))
+        .slice(0, 80)
+      return e.json(200, { success: true, modelos: modelos })
+    }
+
+    // Cores do ERP (FastService COR): pela descrição digitada e, com a descrição do modelo do
+    // ERP, as cores que vêm nela ("BYD KING ... - Time Grey - Black"). Nenhum webservice liga
+    // cor a modelo; só as externas (tipo diferente de "Interna").
+    if (acao === 'erp_cores') {
+      const buscarCor = (texto) => {
+        const r = fsChamar('COR', 'Sdt_fscorin', [
+          ['Codigo', 0],
+          ['Descricao', String(texto || '').toUpperCase()],
+        ])
+        if (!r.ok) return { erro: r.erro || 'O ERP não respondeu.', cores: [] }
+        return {
+          cores: wf
+            .filhos(wf.achar(r.raiz, 'Sdt_fscorout'), 'SDT_FSCorOut')
+            .filter(
+              (x) =>
+                wf.num(x, 'Codigo') &&
+                wf.txt(x, 'Ativo') !== 'false' &&
+                !/interna/i.test(wf.txt(x, 'Tipo')),
+            )
+            .map((x) => ({
+              codigo: wf.num(x, 'Codigo'),
+              descricao: wf.txt(x, 'Descricao').trim(),
+              tipo: wf.txt(x, 'Tipo').trim(),
+            })),
+        }
+      }
+      const doModelo = []
+      const partes = String(body.modelo_descricao || '')
+        .split(' - ')
+        .slice(1)
+        .map((x) => x.trim())
+        .filter((x) => x.length >= 3 && !/\d/.test(x))
+      for (const parte of partes.slice(0, 4)) {
+        const r = buscarCor(parte)
+        const igual = r.cores.filter((c) => c.descricao.toUpperCase() === parte.toUpperCase())[0]
+        if (igual && !doModelo.some((c) => c.codigo === igual.codigo)) doModelo.push(igual)
+      }
+      const termo = String(body.termo || '').trim()
+      let cores = []
+      if (termo.length >= 2) {
+        const r = buscarCor(termo)
+        if (r.erro) return e.json(200, { success: false, mensagem: r.erro })
+        // A mesma descrição com códigos diferentes aparece uma vez só.
+        const vistas = {}
+        cores = r.cores
+          .filter((c) => {
+            const k = c.descricao.toUpperCase()
+            if (vistas[k]) return false
+            vistas[k] = true
+            return true
+          })
+          .slice(0, 30)
+      }
+      return e.json(200, { success: true, do_modelo: doModelo, cores: cores })
+    }
+
+    // Anos do modelo na tabela FIPE (FIPE API: a Brasil API não tem os anos por modelo). Os
+    // códigos de marca e modelo são os mesmos da Brasil API. "32000" = zero km (ano atual).
+    if (acao === 'fipe_anos') {
+      const tipo = ['carros', 'motos', 'caminhoes'].indexOf(body.tipo) >= 0 ? body.tipo : 'carros'
+      const url =
+        'https://parallelum.com.br/fipe/api/v1/' +
+        tipo +
+        '/marcas/' +
+        encodeURIComponent(String(inteiro(body.marca))) +
+        '/modelos/' +
+        encodeURIComponent(String(inteiro(body.modelo))) +
+        '/anos'
+      try {
+        const r = $http.send({ url: url, method: 'GET', timeout: 20 })
+        if (r.statusCode !== 200 || !Array.isArray(r.json))
+          return e.json(200, {
+            success: false,
+            mensagem: 'Os anos da FIPE estão indisponíveis agora. Digite o ano.',
+          })
+        const atual = new Date().getFullYear()
+        const anos = r.json
+          .map((x) => {
+            const ano = inteiro(String(x.codigo).split('-')[0])
+            const zero = ano >= 30000
+            return {
+              codigo: String(x.codigo),
+              ano: zero ? atual : ano,
+              nome: zero ? String(x.nome).replace(/^32000/, 'Zero km') : String(x.nome),
+            }
+          })
+          .sort((a, b) => b.ano - a.ano)
+        return e.json(200, { success: true, anos: anos })
+      } catch (err) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Os anos da FIPE não responderam (' + err + '). Digite o ano.',
+        })
+      }
+    }
+
+    // Tabela FIPE pela Brasil API (marcas e modelos), para o veículo que o ERP não tem.
+    if (acao === 'fipe_marcas' || acao === 'fipe_modelos') {
+      const tipo = ['carros', 'motos', 'caminhoes'].indexOf(body.tipo) >= 0 ? body.tipo : 'carros'
+      const url =
+        acao === 'fipe_marcas'
+          ? 'https://brasilapi.com.br/api/fipe/marcas/v1/' + tipo
+          : 'https://brasilapi.com.br/api/fipe/veiculos/v1/' +
+            tipo +
+            '/' +
+            encodeURIComponent(String(inteiro(body.marca)))
+      try {
+        const r = $http.send({ url: url, method: 'GET', timeout: 20 })
+        if (r.statusCode !== 200 || !Array.isArray(r.json))
+          return e.json(200, {
+            success: false,
+            mensagem: 'A tabela FIPE (Brasil API) está indisponível agora. Tente de novo.',
+          })
+        const itens =
+          acao === 'fipe_marcas'
+            ? r.json.map((x) => ({ codigo: String(x.valor), nome: String(x.nome) }))
+            : r.json.map((x) => ({ codigo: String(x.valor), nome: String(x.modelo) }))
+        return e.json(200, { success: true, itens: itens })
+      } catch (err) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'A tabela FIPE (Brasil API) não respondeu: ' + err,
+        })
+      }
+    }
+
+    // Cadastra no ERP o cliente (se o documento não existir lá) e o veículo. Só pelo clique do
+    // consultor; nada vai para o ERP sem ele.
+    if (acao === 'erp_cadastrar_veiculo') {
+      // Cada tentativa e cada parada ficam no log (sem credenciais), para conferir depois.
+      const registrar = (etapa, detalhe) =>
+        $app
+          .logger()
+          .info(
+            'ERP: cadastro de veículo — ' + etapa,
+            'empresa',
+            empresaId,
+            'placa',
+            String((body.veiculo || {}).placa || ''),
+            'detalhe',
+            String(detalhe || ''),
+          )
+      registrar('início', '')
+      const c = body.cliente || {}
+      const v = body.veiculo || {}
+      const doc = soDigitos(c.documento)
+      const placa = String(v.placa || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+      const chassi = String(v.chassi || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+      const faltas = []
+      if (doc.length !== 11 && doc.length !== 14) faltas.push('CPF ou CNPJ do cliente')
+      if (!String(c.nome || '').trim()) faltas.push('nome do cliente')
+      if (placa.length < 7 && chassi.length < 17) faltas.push('placa ou chassi')
+      // Placa brasileira: antiga (ABC1234) ou Mercosul (ABC1D23).
+      if (placa && !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa))
+        faltas.push('placa válida (ABC1234 ou ABC1D23)')
+      if (chassi && chassi.length !== 17) faltas.push('chassi com 17 caracteres')
+      if (!inteiro(v.modelo_codigo)) faltas.push('modelo no ERP')
+      if (!inteiro(v.ano_modelo)) faltas.push('ano do modelo')
+      if (faltas.length) registrar('dados faltando', faltas.join(', '))
+      if (faltas.length)
+        return e.json(400, { success: false, mensagem: 'Falta: ' + faltas.join(', ') + '.' })
+
+      const jaTem = erpVeiculo(placa, chassi)
+      if (jaTem.erro) registrar('erro na consulta do veículo', jaTem.erro)
+      if (jaTem.erro) return e.json(200, { success: false, mensagem: jaTem.erro })
+      if (jaTem.veiculo) registrar('veículo já existe', jaTem.veiculo.codigo)
+      if (jaTem.veiculo)
+        return e.json(409, {
+          success: false,
+          mensagem: 'O veículo já está cadastrado no ERP (código ' + jaTem.veiculo.codigo + ').',
+        })
+
+      // 1. Cliente: o do ERP com o documento ou um novo.
+      const existente = erpPessoa({ documento: doc })
+      if (existente.erro) registrar('erro na consulta do cliente', existente.erro)
+      if (existente.erro) return e.json(200, { success: false, mensagem: existente.erro })
+      let cliente = existente.pessoa
+      let clienteNovo = false
+      if (!cliente) {
+        const fone = soDigitos(c.telefone)
+        const r = fsChamar('PESSOA', 'Sdt_fspessoain', [
+          ['Pessoa_Codigo', 0],
+          ['Pessoa_Nome', String(c.nome).trim().toUpperCase().slice(0, 100)],
+          ['Pessoa_TipoPessoa', doc.length === 14 ? 'J' : 'F'],
+          ['Pessoa_DocIdentificador', doc],
+          ['Pessoa_Email', String(c.email || '').trim()],
+          ['Pessoa_Telefone_DDD', fone.length >= 10 ? fone.slice(0, 2) : ''],
+          ['Pessoa_Telefone_Fone', fone.length >= 10 ? fone.slice(2) : fone],
+          ['Acao', 'INC'],
+        ])
+        if (!r.ok) registrar('cliente sem resposta do ERP', r.erro || '')
+        if (!r.ok)
+          return e.json(200, { success: false, mensagem: r.erro || 'O ERP não respondeu.' })
+        const x = wf.filhos(wf.achar(r.raiz, 'Sdt_fspessoaout'), 'SDT_FSPessoaOut')[0]
+        // Resposta do ERP no log (sem credenciais), para conferir o que aconteceu.
+        $app
+          .logger()
+          .info(
+            'ERP: inclusão de cliente (PESSOA INC)',
+            'empresa',
+            empresaId,
+            'codigo',
+            x ? wf.num(x, 'Pessoa_Codigo') : 0,
+            'mensagem',
+            x ? wf.txt(x, 'Pessoa_Mensagem') : r.erro || '',
+          )
+        if (!x || !wf.num(x, 'Pessoa_Codigo'))
+          return e.json(200, {
+            success: false,
+            mensagem:
+              'O ERP não cadastrou o cliente: ' +
+              ((x && wf.txt(x, 'Pessoa_Mensagem')) || 'sem mensagem do ERP') +
+              '.',
+          })
+        cliente = pessoaJson(x)
+        clienteNovo = true
+      }
+
+      // 2. Ano e cor no código do ERP.
+      const ano = erpAno({
+        fabricacao: inteiro(v.ano_fabricacao) || inteiro(v.ano_modelo),
+        modelo: inteiro(v.ano_modelo),
+      })
+      if (!ano) registrar('ano não encontrado no ERP', inteiro(v.ano_modelo))
+      if (!ano)
+        return e.json(200, {
+          success: false,
+          mensagem: 'O ERP não tem o ano ' + inteiro(v.ano_modelo) + ' cadastrado.',
+          cliente: cliente,
+        })
+      let corCodigo = 0
+      // "Cadastrar sem cor": o ERP recusou a cor para o modelo e o consultor escolheu seguir.
+      const corTexto = body.sem_cor ? '' : String(v.cor || '').trim()
+      if (corTexto) {
+        const rc = fsChamar('COR', 'Sdt_fscorin', [
+          ['Codigo', 0],
+          ['Descricao', corTexto.toUpperCase()],
+        ])
+        if (rc.ok) {
+          const cores = wf
+            .filhos(wf.achar(rc.raiz, 'Sdt_fscorout'), 'SDT_FSCorOut')
+            .filter((x) => wf.num(x, 'Codigo'))
+          const exata = cores.filter(
+            (x) => wf.txt(x, 'Descricao').trim().toUpperCase() === corTexto.toUpperCase(),
+          )[0]
+          const cor = exata || cores[0]
+          if (cor) corCodigo = wf.num(cor, 'Codigo')
+        }
+      }
+
+      // 3. Veículo.
+      const rv = fsChamar('VEICULO', 'Sdt_fsveiculoin', [
+        ['Veiculo_Codigo', 0],
+        ['Veiculo_Placa', placa],
+        ['Veiculo_Chassi', chassi],
+        ['VeiculoAno_Codigo', ano.codigo],
+        ['Veiculo_Modelo', inteiro(v.modelo_codigo)],
+        ['Veiculo_CorExterna', corCodigo],
+        ['Veiculo_Km', inteiro(v.km)],
+        ['Cliente_Documento', cliente.documento || doc],
+        ['Acao', 'INC'],
+      ])
+      if (!rv.ok) {
+        $app
+          .logger()
+          .warn('ERP: inclusão de veículo sem resposta', 'placa', placa, 'erro', rv.erro || '')
+        return e.json(200, { success: false, mensagem: rv.erro || 'O ERP não respondeu.', cliente })
+      }
+      const vx = wf.filhos(wf.achar(rv.raiz, 'Sdt_fsveiculoout'), 'SDT_FSVeiculoOut')[0]
+      $app
+        .logger()
+        .info(
+          'ERP: inclusão de veículo (VEICULO INC)',
+          'empresa',
+          empresaId,
+          'placa',
+          placa,
+          'chassi',
+          chassi,
+          'modelo',
+          inteiro(v.modelo_codigo),
+          'cor',
+          corCodigo,
+          'veiculo',
+          vx ? wf.num(vx, 'Veiculo') : 0,
+          'mensagem',
+          vx ? wf.txt(vx, 'Mensagem') : '',
+        )
+      if (!vx || !wf.num(vx, 'Veiculo')) {
+        // O FastService começa toda mensagem com "Os dados foram inseridos com sucesso." e
+        // separa os avisos com "|": sem código do veículo, nada foi inserido.
+        const motivos = String((vx && wf.txt(vx, 'Mensagem')) || '')
+          .split('|')
+          .map((x) => x.trim())
+          .filter((x) => x && !/inseridos com sucesso/i.test(x))
+        const corInvalida = motivos.some((x) => /cor .*n[aã]o cadastrada para o modelo/i.test(x))
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'O ERP não cadastrou o veículo: ' +
+            (motivos.join(' ') || 'sem mensagem do ERP') +
+            (corInvalida ? ' Escolha outra cor ou cadastre sem a cor.' : '') +
+            (clienteNovo ? ' O cliente foi cadastrado (código ' + cliente.codigo + ').' : ''),
+          // A tela oferece "Escolher outra cor" ou "Cadastrar sem cor".
+          corrigir: corInvalida ? 'cor' : '',
+          cliente: cliente,
+        })
+      }
+      registrar('veículo cadastrado', wf.num(vx, 'Veiculo'))
+      const veiculoNovo = erpVeiculoJson(vx)
+      // O FastService inclui como novo: usado (ano anterior ao atual) é gravado no aws_oficina.
+      const situacao = situacaoPeloAno(v.ano_fabricacao || v.ano_modelo, v.ano_modelo)
+      let aviso = ''
+      if (situacao === 'U') {
+        const g = erpGravarSituacao(
+          Object.assign({}, veiculoNovo, {
+            cliente_codigo: veiculoNovo.cliente_codigo || cliente.codigo,
+          }),
+          'U',
+        )
+        if (!g.ok)
+          aviso =
+            'O veículo foi cadastrado como novo; não foi possível marcar como usado (' +
+            (g.mensagem || 'sem mensagem do ERP') +
+            '). Use "Marcar como usado no ERP".'
+      }
+      return e.json(200, {
+        success: true,
+        cliente: cliente,
+        cliente_novo: clienteNovo,
+        veiculo: veiculoNovo,
+        situacao: aviso ? 'N' : situacao,
+        aviso: aviso,
       })
     }
 
