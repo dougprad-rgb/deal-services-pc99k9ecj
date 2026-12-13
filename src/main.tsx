@@ -2,6 +2,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import './main.css'
+import { aplicarTamanho, lerTamanho } from './lib/tamanhoTexto'
 
 // Register Service Worker for PWA & offline support
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -12,5 +13,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   })
 }
 
-// @skip-protected: Do not remove. Required for React rendering.
+// Tamanho do texto escolhido pela pessoa (antes de desenhar, para não piscar).
+aplicarTamanho(lerTamanho())
+
 createRoot(document.getElementById('root')!).render(<App />)

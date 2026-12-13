@@ -23,7 +23,7 @@ migrate(
     }
     const empresaId = empresaRecord.id
 
-    // 2. Seed initial user: contato@dealsys.com.br / Skip@Pass
+    // 2. Seed initial user: contato@dealsys.com.br / Dealsys@123
     try {
       const existingUser = app.findAuthRecordByEmail('_pb_users_auth_', 'contato@dealsys.com.br')
       existingUser.set('empresa_id', empresaId)
@@ -31,7 +31,7 @@ migrate(
     } catch (_) {
       const userRecord = new Record(usersCol)
       userRecord.setEmail('contato@dealsys.com.br')
-      userRecord.setPassword('Skip@Pass')
+      userRecord.setPassword('Dealsys@123')
       userRecord.setVerified(true)
       userRecord.set('name', 'Administrador Demo')
       userRecord.set('empresa_id', empresaId)

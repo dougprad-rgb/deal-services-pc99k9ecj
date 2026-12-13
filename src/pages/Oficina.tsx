@@ -1,4 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import { Placa } from '@/components/Placa'
+import { FaixaLista } from '@/components/FaixaLista'
+import React, { useState, useEffect, useMemo } from 'react'
+import { DetalheOS } from '@/components/osDealernet/DetalheOS'
+import { dealernetOsService, type OSDealernet } from '@/services/dealernetOs'
+import { situacaoNoDealernet, unirOficina } from '@/lib/oficinaUnida'
+import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -34,12 +40,16 @@ import {
   Layers,
   BookOpen,
 } from 'lucide-react'
+import { OfertaKit } from '@/components/catalogo/OfertaKit'
+import { filtrarKitsCatalogo } from '@/lib/kits'
+import { NIVEL_PRINCIPAL, ROTULO_NIVEL, itensDoNivel, type NivelKit } from '@/lib/niveisKit'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
+import { fotoService, useTokenArquivos } from '@/services/fotos'
 
 // 4 Colunas Kanban da Oficina
 const KANBAN_COLUMNS: { id: OSStatus; label: string; color: string; badgeBg: string }[] = [
@@ -80,7 +90,12 @@ const SERVICOS_SUGERIDOS = [
 ]
 
 export const Oficina: React.FC = () => {
-  const { empresaAtiva } = useAuth()
+  const { empresaAtiva, pode } = useAuth()
+  // O.S. do Dealernet (últimos 7 dias): unidas às do Dealsys num card só.
+  const [doDealernet, setDoDealernet] = useState<OSDealernet[]>([])
+  const [osDealernetAberta, setOsDealernetAberta] = useState<OSDealernet | null>(null)
+  // Fotos do checklist em arquivo protegido: abrem com o token de arquivo do usuário.
+  const tokenArquivos = useTokenArquivos()
 
   const [ordens, setOrdens] = useState<OrdemServico[]>([])
   const [loading, setLoading] = useState(true)
@@ -110,6 +125,12 @@ export const Oficina: React.FC = () => {
   const [kitVisualizando, setKitVisualizando] = useState<KitCatalogo | null>(null)
   const [adicionandoKit, setAdicionandoKit] = useState(false)
 
+  // Kits do catálogo filtrados pelo modelo do veículo da O.S. aberta; se nenhum casar, todos.
+  const kitsDoVeiculo = useMemo(() => {
+    const v = selectedOS?.expand?.veiculo_id
+    return filtrarKitsCatalogo(catalogoKits, { marca: v?.marca, modelo: v?.modelo })
+  }, [catalogoKits, selectedOS])
+
   // Drag & drop state
   const [draggedOSId, setDraggedOSId] = useState<string | null>(null)
 
@@ -125,6 +146,11 @@ export const Oficina: React.FC = () => {
         expand: 'veiculo_id,cliente_id',
       })
       setOrdens(records)
+      // Sem resposta do Dealernet, o quadro fica só com as O.S. do Dealsys.
+      void dealernetOsService
+        .listar(empresaAtiva.id, {})
+        .then((r) => setDoDealernet(r.success ? r.ordens : []))
+        .catch(() => setDoDealernet([]))
 
       // Atualiza selectedOS se estiver aberto
       if (selectedOS) {
@@ -195,6 +221,40 @@ export const Oficina: React.FC = () => {
   }, [selectedOS?.id])
 
   // Atualizar Status via Kanban (Drag & Drop ou botão)
+  // A placa da O.S. do Dealsys fica no veículo relacionado.
+  const cards = useMemo(
+    () =>
+      unirOficina(
+        ordens.map((o) => ({
+          ...o,
+          placa: o.expand?.veiculo_id?.placa || '',
+          data_entrada: o.data_entrada || o.created,
+        })),
+        doDealernet,
+      ),
+    [ordens, doDealernet],
+  )
+  // Busca no quadro: placa (com ou sem hífen), número da O.S. ou cliente.
+  const [busca, setBusca] = useState('')
+  const termo = busca.trim().toUpperCase()
+  const cardsVisiveis = termo
+    ? cards.filter((c) => {
+        const d = c.dealernet
+        const o = c.local
+        const texto = [
+          d?.placa,
+          d?.numero,
+          d?.cliente_nome,
+          o?.expand?.veiculo_id?.placa,
+          o?.expand?.cliente_id?.nome,
+        ]
+          .map((t) => String(t ?? '').toUpperCase())
+          .join(' ')
+        const sem = (t: string) => t.replace(/[^A-Z0-9 ]/g, '')
+        return texto.includes(termo) || sem(texto).includes(sem(termo))
+      })
+    : cards
+
   const handleUpdateStatus = async (ordemId: string, novoStatus: OSStatus) => {
     // Atualização otimista local
     setOrdens((prev) => prev.map((o) => (o.id === ordemId ? { ...o, status: novoStatus } : o)))
@@ -265,6 +325,7 @@ export const Oficina: React.FC = () => {
         valor,
         quantidade: 1,
         empresa_id: empresaAtiva.id,
+        status: 'pendente',
       })
       const atualizados = [...servicos, rec]
       setServicos(atualizados)
@@ -291,8 +352,13 @@ export const Oficina: React.FC = () => {
   }
 
   // Adicionar Kit completo à O.S. (serviços + peças com desconto proporcional do kit se houver)
-  const handleAdicionarKitCompleto = async (kit: KitCatalogo) => {
+  const handleAdicionarKitCompleto = async (
+    kit: KitCatalogo,
+    nivel: NivelKit = NIVEL_PRINCIPAL,
+  ) => {
     if (!selectedOS || !empresaAtiva) return
+    // Só os itens do nível escolhido (o Recomendado leva todos).
+    const rotulo = `${kit.nome} · ${ROTULO_NIVEL[nivel]}`
     setAdicionandoKit(true)
 
     try {
@@ -303,28 +369,30 @@ export const Oficina: React.FC = () => {
 
       // 1. Criar Serviços do Kit
       const novosServicosCriados: ServicoOS[] = []
-      for (const s of kit.itens_servicos || []) {
+      for (const s of itensDoNivel(kit.itens_servicos || [], nivel)) {
         const valorUnit = Math.round((s.preco || 0) * fatorDesconto * 100) / 100
         const rec = await pb.collection('servicos_os').create<ServicoOS>({
           ordem_id: selectedOS.id,
-          descricao: `[${kit.nome}] ${s.nome}`,
+          descricao: `[${rotulo}] ${s.nome}`,
           valor: valorUnit,
           quantidade: s.quantidade || 1,
           empresa_id: empresaAtiva.id,
+          status: 'pendente',
         })
         novosServicosCriados.push(rec)
       }
 
       // 2. Criar Peças do Kit
       const novasPecasCriadas: PecaOS[] = []
-      for (const p of kit.itens_pecas || []) {
+      for (const p of itensDoNivel(kit.itens_pecas || [], nivel)) {
         const valorUnit = Math.round((p.preco || 0) * fatorDesconto * 100) / 100
         const rec = await pb.collection('pecas_os').create<PecaOS>({
           ordem_id: selectedOS.id,
-          descricao: `[${kit.nome}] ${p.nome}`,
+          descricao: `[${rotulo}] ${p.nome}`,
           quantidade: p.quantidade || 1,
           valor_unitario: valorUnit,
           empresa_id: empresaAtiva.id,
+          status: 'pendente',
         })
         novasPecasCriadas.push(rec)
       }
@@ -338,7 +406,7 @@ export const Oficina: React.FC = () => {
       await recalcularTotal(selectedOS.id, listaServicosAtualizada, listaPecasAtualizada)
 
       toast.success(
-        `Kit "${kit.nome}" adicionado com sucesso! (${novosServicosCriados.length} serviço(s) e ${novasPecasCriadas.length} peça(s))`,
+        `Kit "${rotulo}" adicionado! (${novosServicosCriados.length} serviço(s) e ${novasPecasCriadas.length} peça(s))`,
       )
       setModalKitAdicionarOpen(false)
       setKitVisualizando(null)
@@ -369,6 +437,7 @@ export const Oficina: React.FC = () => {
         quantidade,
         valor_unitario,
         empresa_id: empresaAtiva.id,
+        status: 'pendente',
       })
       const atualizadas = [...pecas, rec]
       setPecas(atualizadas)
@@ -403,9 +472,9 @@ export const Oficina: React.FC = () => {
     )
     if (legenda === null) return
 
-    // Simula upload de arquivo com URL padronizada de CDN Curling
+    // Simula upload de arquivo com URL padronizada de placeholder de imagem
     const seed = Math.floor(Math.random() * 90) + 10
-    const url = `https://img.usecurling.com/p/800/600?q=engine+repair&seed=${seed}`
+    const url = `https://picsum.photos/seed/dealsys-os-${seed}/800/600`
 
     try {
       // Cria registro com arquivo simulado via fetch blob
@@ -435,7 +504,7 @@ export const Oficina: React.FC = () => {
       const backendUrl = import.meta.env.VITE_POCKETBASE_URL || ''
       const res = await fetch(`${backendUrl}/backend/v1/whatsapp/send`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
         body: JSON.stringify({ ordemId: ordem.id }),
       })
 
@@ -445,6 +514,9 @@ export const Oficina: React.FC = () => {
         if (data.metaEnviado) {
           toast.success('Orçamento enviado automaticamente pelo WhatsApp oficial Meta Cloud!')
         } else if (data.waMeLink) {
+          if (data.metaErro) {
+            toast.error('WhatsApp oficial não enviou', { description: data.metaErro })
+          }
           // Fallback wa.me
           toast.success('Link do WhatsApp gerado! Abrindo conversa...')
           window.open(data.waMeLink, '_blank')
@@ -466,30 +538,40 @@ export const Oficina: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <Wrench className="w-7 h-7 text-[#FA1630]" />
-            Oficina Digital
+            <Wrench className="w-7 h-7 text-[#2563EB]" />
+            Oficina
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Fila de veículos, catálogo de peças, mão de obra e disparo de orçamentos.
+          <p className="text-base text-slate-700 mt-1">
+            Os carros que estão na oficina, separados pela etapa do serviço. Toque em um carro para
+            ver os detalhes.{' '}
+            <Link to="/os-dealernet" className="font-semibold text-[#2563EB] hover:underline">
+              Buscar O.S. no Dealernet
+            </Link>
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <span>Arraste os cards entre as colunas para atualizar em tempo real</span>
         </div>
       </div>
 
+      <FaixaLista
+        busca={{
+          valor: busca,
+          mudar: setBusca,
+          placeholder: 'Pesquisa por placa, O.S. ou cliente',
+        }}
+        resumo={`Carros na oficina · ${cardsVisiveis.length}`}
+      />
+
       {/* Kanban Board (4 Colunas) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div
+        data-tutorial="oficina-quadro"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
         {KANBAN_COLUMNS.map((col) => {
-          // Filtra ordens pertencentes a essa coluna
-          const colOrdens = ordens.filter((o) => {
-            if (col.id === 'em_andamento') {
-              return o.status === 'em_andamento' || o.status === 'rascunho'
-            }
-            return o.status === col.id
-          })
+          const colOrdens = cardsVisiveis.filter((c) => c.coluna === col.id)
 
           return (
             <div
@@ -518,11 +600,48 @@ export const Oficina: React.FC = () => {
               {/* Cards List */}
               <div className="flex-1 space-y-3 overflow-y-auto max-h-[calc(100vh-280px)] pr-1">
                 {colOrdens.length === 0 ? (
-                  <div className="text-center py-8 text-xs text-slate-400 font-medium border-2 border-dashed border-slate-200 rounded-xl">
+                  <div className="text-center py-8 text-xs text-slate-600 font-medium border-2 border-dashed border-slate-200 rounded-xl">
                     Nenhum veículo nesta etapa
                   </div>
                 ) : (
-                  colOrdens.map((os) => {
+                  colOrdens.map((card) => {
+                    const d = card.dealernet
+                    if (d) {
+                      // Unida ao Dealernet: valores e situação de lá; a coluna segue o Dealernet.
+                      return (
+                        <div
+                          key={card.id}
+                          onClick={() => setOsDealernetAberta(d)}
+                          className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all cursor-pointer group"
+                        >
+                          <div className="flex items-start justify-between">
+                            <Placa placa={d.placa} />
+                            <span className="text-xs font-bold text-slate-600">
+                              O.S. {d.numero}
+                            </span>
+                          </div>
+                          <div className="mt-1">
+                            <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#2563EB] transition-colors">
+                              {d.modelo}
+                            </h4>
+                            <p className="text-xs text-slate-600 mt-0.5">{d.cliente_nome}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
+                            <span
+                              className={`text-xs font-semibold ${
+                                card.coluna === 'concluido' ? 'text-emerald-700' : 'text-[#2563EB]'
+                              }`}
+                            >
+                              {situacaoNoDealernet(d)}
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900 ml-auto">
+                              {formatCurrency(d.total)}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    }
+                    const os = card.local!
                     const veiculo = os.expand?.veiculo_id
                     const cliente = os.expand?.cliente_id
                     const avarias = (os.itens_checklist || []).filter((i) => i.status === 'avaria')
@@ -536,19 +655,23 @@ export const Oficina: React.FC = () => {
                         className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all cursor-pointer group active:cursor-grabbing"
                       >
                         <div className="flex items-start justify-between">
-                          <span className="font-mono text-xs font-bold text-[#FA1630]">
-                            {veiculo ? veiculo.placa : 'O.S. #' + os.id.slice(0, 6)}
-                          </span>
-                          <span className="text-[10px] font-bold text-slate-400">
+                          {veiculo ? (
+                            <Placa placa={veiculo.placa} />
+                          ) : (
+                            <span className="font-mono text-xs font-bold text-[#2563EB]">
+                              {'O.S. #' + os.id.slice(0, 6)}
+                            </span>
+                          )}
+                          <span className="text-xs font-bold text-slate-600">
                             #{os.id.slice(0, 4)}
                           </span>
                         </div>
 
                         <div className="mt-1">
-                          <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#FA1630] transition-colors">
+                          <h4 className="font-bold text-slate-900 text-sm group-hover:text-[#2563EB] transition-colors">
                             {veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo'}
                           </h4>
-                          <p className="text-xs text-slate-500 mt-0.5">
+                          <p className="text-xs text-slate-600 mt-0.5">
                             {cliente?.nome || 'Cliente'}
                           </p>
                         </div>
@@ -556,19 +679,19 @@ export const Oficina: React.FC = () => {
                         {/* Badges de Avarias & Checklist */}
                         <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
                           {avarias.length > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
                               <AlertTriangle className="w-3 h-3 text-amber-600" />
                               {avarias.length} avaria(s)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700">
                               <CheckCircle2 className="w-3 h-3" />
                               Checklist OK
                             </span>
                           )}
 
                           {os.valor_total > 0 && (
-                            <span className="text-[11px] font-extrabold text-slate-900 ml-auto">
+                            <span className="text-xs font-extrabold text-slate-900 ml-auto">
                               {formatCurrency(os.valor_total)}
                             </span>
                           )}
@@ -599,6 +722,16 @@ export const Oficina: React.FC = () => {
         })}
       </div>
 
+      <DetalheOS
+        empresaId={empresaAtiva?.id || ''}
+        os={osDealernetAberta}
+        gestao={pode('vendas')}
+        onFechar={(mudou) => {
+          setOsDealernetAberta(null)
+          if (mudou) void carregarOrdens()
+        }}
+      />
+
       {/* Modal / Drawer de Detalhes da O.S. Selecionada */}
       <Dialog open={!!selectedOS} onOpenChange={(open) => !open && setSelectedOS(null)}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-0 rounded-2xl bg-white">
@@ -608,7 +741,7 @@ export const Oficina: React.FC = () => {
               <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex items-start justify-between">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-[#FA1630]">
+                    <span className="font-mono text-sm font-bold text-[#2563EB]">
                       {selectedOS.expand?.veiculo_id?.placa || 'PLACA'}
                     </span>
                     <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-[#1B2430] text-white">
@@ -620,15 +753,15 @@ export const Oficina: React.FC = () => {
                       ? `${selectedOS.expand.veiculo_id.marca} ${selectedOS.expand.veiculo_id.modelo}`
                       : 'Detalhes da O.S.'}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Proprietário: {selectedOS.expand?.cliente_id?.nome} •{' '}
                     {selectedOS.expand?.cliente_id?.telefone}
                   </p>
                 </div>
 
                 <div className="text-right">
-                  <div className="text-xs text-slate-500 font-semibold uppercase">Total Atual</div>
-                  <div className="text-2xl font-extrabold text-[#FA1630]">
+                  <div className="text-xs text-slate-600 font-semibold uppercase">Total Atual</div>
+                  <div className="text-2xl font-extrabold text-[#2563EB]">
                     {formatCurrency(selectedOS.valor_total || 0)}
                   </div>
                 </div>
@@ -636,7 +769,7 @@ export const Oficina: React.FC = () => {
 
               {/* Status Switcher rápido */}
               <div className="p-3 bg-white border-b border-slate-100 flex items-center justify-between gap-2 overflow-x-auto">
-                <span className="text-xs font-bold text-slate-500 shrink-0">Status:</span>
+                <span className="text-xs font-bold text-slate-600 shrink-0">Status:</span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {KANBAN_COLUMNS.map((c) => (
                     <button
@@ -667,8 +800,8 @@ export const Oficina: React.FC = () => {
                     onClick={() => setActiveTab(t.id as any)}
                     className={`py-3 px-4 text-xs sm:text-sm font-bold border-b-2 transition-all ${
                       activeTab === t.id
-                        ? 'border-[#FA1630] text-[#FA1630]'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        ? 'border-[#2563EB] text-[#2563EB]'
+                        : 'border-transparent text-slate-600 hover:text-slate-800'
                     }`}
                   >
                     {t.label}
@@ -683,19 +816,19 @@ export const Oficina: React.FC = () => {
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
                       <div>
-                        <span className="text-slate-400 block font-semibold">Ano</span>
+                        <span className="text-slate-600 block font-semibold">Ano</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.ano || '-'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Cor</span>
+                        <span className="text-slate-600 block font-semibold">Cor</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.cor || '-'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Quilometragem</span>
+                        <span className="text-slate-600 block font-semibold">Quilometragem</span>
                         <span className="font-bold text-slate-800">
                           {selectedOS.expand?.veiculo_id?.quilometragem
                             ? `${selectedOS.expand.veiculo_id.quilometragem} km`
@@ -703,7 +836,7 @@ export const Oficina: React.FC = () => {
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block font-semibold">Entrada</span>
+                        <span className="text-slate-600 block font-semibold">Entrada</span>
                         <span className="font-bold text-slate-800">
                           {new Date(
                             selectedOS.data_entrada || selectedOS.created,
@@ -731,7 +864,7 @@ export const Oficina: React.FC = () => {
                                 [{item.categoria}] {item.item}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                className={`px-2 py-0.5 rounded font-bold uppercase text-xs ${
                                   item.status === 'avaria'
                                     ? 'bg-amber-200 text-amber-900'
                                     : item.status === 'ok'
@@ -754,10 +887,26 @@ export const Oficina: React.FC = () => {
                                 {item.fotos.map((f, fi) => (
                                   <img
                                     key={fi}
-                                    src={f}
+                                    src={fotoService.url(f, tokenArquivos, true)}
                                     alt="Foto Avaria"
                                     className="w-16 h-12 object-cover rounded border border-amber-300"
                                   />
+                                ))}
+                              </div>
+                            )}
+
+                            {item.videos && item.videos.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                {item.videos.map((v, vi) => (
+                                  <a
+                                    key={vi}
+                                    href={fotoService.url(v, tokenArquivos)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"
+                                  >
+                                    ▶ Vídeo {vi + 1}
+                                  </a>
                                 ))}
                               </div>
                             )}
@@ -777,7 +926,7 @@ export const Oficina: React.FC = () => {
                         <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                           Cardápio de Serviços & Kits
                         </span>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-xs text-slate-600">
                           Selecione um item do catálogo para preenchimento automático ou monte
                           pacotes.
                         </span>
@@ -786,17 +935,17 @@ export const Oficina: React.FC = () => {
                       <Button
                         type="button"
                         onClick={() => setModalKitAdicionarOpen(true)}
-                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                        className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
-                        {catalogoKits.length})
+                        {kitsDoVeiculo.lista.length})
                       </Button>
                     </div>
 
                     {/* Seletor Rápido do Catálogo de Serviços */}
                     {catalogoServicos.length > 0 && (
                       <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
                           Catálogo de Mão de Obra da Oficina (Clique p/ Adicionar Direto)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -805,9 +954,9 @@ export const Oficina: React.FC = () => {
                               key={sug.id}
                               type="button"
                               onClick={() => handleAddServico(sug.nome, sug.preco)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-xs font-medium text-slate-700 hover:text-[#2563EB] transition-colors flex items-center gap-1 shadow-sm"
                             >
-                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <Plus className="w-3 h-3 text-[#2563EB]" />
                               <span>{sug.nome}</span>
                               <span className="font-bold text-slate-900">
                                 ({formatCurrency(sug.preco)})
@@ -885,7 +1034,7 @@ export const Oficina: React.FC = () => {
                     {/* Tabela de Serviços */}
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                        <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
                           <tr>
                             <th className="py-2.5 px-3">Descrição da Mão de Obra</th>
                             <th className="py-2.5 px-3 text-right">Valor</th>
@@ -895,7 +1044,7 @@ export const Oficina: React.FC = () => {
                         <tbody className="divide-y divide-slate-100">
                           {servicos.length === 0 ? (
                             <tr>
-                              <td colSpan={3} className="py-6 text-center text-slate-400">
+                              <td colSpan={3} className="py-6 text-center text-slate-600">
                                 Nenhum serviço lançado ainda. Adicione serviços acima.
                               </td>
                             </tr>
@@ -935,7 +1084,7 @@ export const Oficina: React.FC = () => {
                         <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                           Cardápio de Peças & Insumos
                         </span>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-xs text-slate-600">
                           Escolha peças cadastradas com valores de venda fixados ou insira
                           manualmente.
                         </span>
@@ -944,17 +1093,17 @@ export const Oficina: React.FC = () => {
                       <Button
                         type="button"
                         onClick={() => setModalKitAdicionarOpen(true)}
-                        className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
+                        className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
-                        {catalogoKits.length})
+                        {kitsDoVeiculo.lista.length})
                       </Button>
                     </div>
 
                     {/* Seletor Rápido do Catálogo de Peças */}
                     {catalogoPecas.length > 0 && (
                       <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
                           Peças Frequentes do Catálogo (Clique p/ Preencher)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -966,9 +1115,9 @@ export const Oficina: React.FC = () => {
                                 setNovaPecaDesc(p.nome)
                                 setNovaPecaValor(p.preco.toString())
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#FA1630] hover:bg-red-50/40 text-xs font-medium text-slate-700 hover:text-[#FA1630] transition-colors flex items-center gap-1 shadow-sm"
+                              className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-xs font-medium text-slate-700 hover:text-[#2563EB] transition-colors flex items-center gap-1 shadow-sm"
                             >
-                              <Plus className="w-3 h-3 text-[#FA1630]" />
+                              <Plus className="w-3 h-3 text-[#2563EB]" />
                               <span>{p.nome}</span>
                               <span className="font-bold text-slate-900">
                                 ({formatCurrency(p.preco)})
@@ -1060,7 +1209,7 @@ export const Oficina: React.FC = () => {
                     {/* Tabela de Peças */}
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
+                        <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
                           <tr>
                             <th className="py-2.5 px-3">Peça / Componente</th>
                             <th className="py-2.5 px-3 text-center">Qtd</th>
@@ -1072,7 +1221,7 @@ export const Oficina: React.FC = () => {
                         <tbody className="divide-y divide-slate-100">
                           {pecas.length === 0 ? (
                             <tr>
-                              <td colSpan={5} className="py-6 text-center text-slate-400">
+                              <td colSpan={5} className="py-6 text-center text-slate-600">
                                 Nenhuma peça adicionada a esta O.S.
                               </td>
                             </tr>
@@ -1141,7 +1290,7 @@ export const Oficina: React.FC = () => {
                     </div>
 
                     {midias.length === 0 ? (
-                      <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-400">
+                      <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-600">
                         Nenhuma foto ou vídeo anexado. Use os botões acima para registrar o estado
                         do motor, peças desmontadas ou evidências.
                       </div>
@@ -1174,9 +1323,7 @@ export const Oficina: React.FC = () => {
                                   {m.legenda ||
                                     (m.tipo === 'foto' ? 'Foto da O.S.' : 'Vídeo técnico')}
                                 </span>
-                                <span className="text-[10px] text-slate-400 uppercase">
-                                  {m.tipo}
-                                </span>
+                                <span className="text-xs text-slate-600 uppercase">{m.tipo}</span>
                               </div>
                             </div>
                           )
@@ -1189,7 +1336,7 @@ export const Oficina: React.FC = () => {
 
               {/* Footer Modal: Enviar Orçamento WhatsApp */}
               <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-600">
                   Ao clicar em Enviar Orçamento, o cliente recebe no WhatsApp o link seguro para
                   aprovação imediata.
                 </div>
@@ -1198,7 +1345,7 @@ export const Oficina: React.FC = () => {
                   <Button
                     onClick={() => handleEnviarOrcamento(selectedOS)}
                     disabled={enviandoWhats}
-                    className="w-full sm:w-auto bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-10 px-5 rounded-xl shadow-md shadow-red-500/20 active:scale-[0.98] transition-all"
+                    className="w-full sm:w-auto bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-10 px-5 rounded-xl shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
                   >
                     <MessageCircle className="w-4 h-4 mr-1.5" />
                     {enviandoWhats ? 'Enviando...' : 'Enviar Orçamento via WhatsApp'}
@@ -1215,118 +1362,58 @@ export const Oficina: React.FC = () => {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl p-6">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-5 h-5 text-[#FA1630]" />
+              <Layers className="w-5 h-5 text-[#2563EB]" />
               Cardápio de Kits Disponíveis
             </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               Escolha um kit cadastrado no catálogo para incluir todos os serviços e peças de uma só
               vez no orçamento desta O.S.:
             </p>
 
             {catalogoKits.length === 0 ? (
-              <div className="p-8 text-center border-2 border-dashed rounded-xl text-xs text-slate-400">
+              <div className="p-8 text-center border-2 border-dashed rounded-xl text-xs text-slate-600">
                 Nenhum kit cadastrado no catálogo. Acesse o menu <strong>Catálogo</strong> na barra
                 lateral para montar kits.
               </div>
             ) : (
               <div className="space-y-3">
-                {catalogoKits.map((k) => {
-                  const totalServ = (k.itens_servicos || []).reduce(
-                    (acc, s) => acc + (s.preco || 0) * (s.quantidade || 1),
-                    0,
-                  )
-                  const totalPec = (k.itens_pecas || []).reduce(
-                    (acc, p) => acc + (p.preco || 0) * (p.quantidade || 1),
-                    0,
-                  )
-                  const totalBruto = totalServ + totalPec
-
-                  return (
-                    <div
-                      key={k.id}
-                      className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 hover:bg-white hover:border-slate-300 transition-all space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{k.nome}</h4>
-                          {k.descricao && (
-                            <p className="text-xs text-slate-500 mt-0.5">{k.descricao}</p>
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          {k.desconto_percentual && k.desconto_percentual > 0 ? (
-                            <div className="space-y-0.5">
-                              <span className="text-xs text-slate-400 line-through block">
-                                {formatCurrency(totalBruto)}
-                              </span>
-                              <div className="text-base font-extrabold text-[#FA1630]">
-                                {formatCurrency(k.preco_total)}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="text-base font-extrabold text-slate-900">
-                              {formatCurrency(k.preco_total || totalBruto)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Conteúdo resumido do kit */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
-                            Mão de Obra ({k.itens_servicos?.length || 0})
-                          </span>
-                          <ul className="space-y-0.5 text-slate-700">
-                            {(k.itens_servicos || []).map((s, idx) => (
-                              <li key={idx} className="truncate">
-                                • {s.quantidade > 1 ? `${s.quantidade}x ` : ''}
-                                {s.nome} ({formatCurrency(s.preco)})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="bg-white p-2 rounded-lg border border-slate-200">
-                          <span className="font-bold text-slate-500 text-[10px] uppercase block mb-1">
-                            Peças Inclusas ({k.itens_pecas?.length || 0})
-                          </span>
-                          <ul className="space-y-0.5 text-slate-700">
-                            {(k.itens_pecas || []).map((p, idx) => (
-                              <li key={idx} className="truncate">
-                                • {p.quantidade > 1 ? `${p.quantidade}x ` : ''}
-                                {p.nome} ({formatCurrency(p.preco)})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1">
-                        {k.desconto_percentual && k.desconto_percentual > 0 ? (
-                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                            Desconto aplicado no pacote: {k.desconto_percentual}% OFF
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">Preço regular dos itens</span>
-                        )}
-
+                {selectedOS?.expand?.veiculo_id?.modelo && !kitsDoVeiculo.filtrado ? (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    Nenhum kit cadastrado para{' '}
+                    <strong>{selectedOS.expand.veiculo_id.modelo}</strong> — mostrando todos os kits
+                    para você escolher.
+                  </p>
+                ) : selectedOS?.expand?.veiculo_id?.modelo && kitsDoVeiculo.filtrado ? (
+                  <p className="rounded-lg bg-blue-50 px-3 py-2 text-[11px] text-[#1D4ED8]">
+                    Kits para <strong>{selectedOS.expand.veiculo_id.modelo}</strong>.
+                  </p>
+                ) : null}
+                {kitsDoVeiculo.lista.map((k) => (
+                  <div
+                    key={k.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 transition-all hover:border-slate-300 hover:bg-white"
+                  >
+                    {/* O Recomendado é o oferecido; os outros níveis ficam nas abas. */}
+                    <OfertaKit
+                      kit={k}
+                      acao={(nivel) => (
                         <Button
                           size="sm"
                           disabled={adicionandoKit}
-                          onClick={() => handleAdicionarKitCompleto(k)}
-                          className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold text-xs h-8 px-4"
+                          onClick={() => handleAdicionarKitCompleto(k, nivel)}
+                          className="h-8 bg-[#2563EB] px-4 text-xs font-bold text-white hover:bg-[#1D4ED8]"
                         >
-                          {adicionandoKit ? 'Adicionando...' : 'Incluir Este Kit na O.S.'}
+                          {adicionandoKit
+                            ? 'Adicionando...'
+                            : `Incluir ${ROTULO_NIVEL[nivel]} na O.S.`}
                         </Button>
-                      </div>
-                    </div>
-                  )
-                })}
+                      )}
+                    />
+                  </div>
+                ))}
               </div>
             )}
           </div>

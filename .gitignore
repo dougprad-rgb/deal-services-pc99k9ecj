@@ -48,3 +48,18 @@ screenshot.png
 
 # Linux kernel core dumps (e.g. when oxfmt or pnpm crash)
 core.[0-9]*
+
+# Cache do Vite
+.vite/
+
+# Backups do banco do PocketBase (contêm dados sensíveis; nunca versionar)
+pocketbase/backups/
+*.db
+
+# Produção: variáveis do servidor (modelo em producao.env.example)
+producao.env
+
+# Testes (Playwright)
+test-results/
+playwright-report/
+tests/e2e/relatorio-acessibilidade-*.json*

@@ -1,0 +1,39 @@
+services:
+  pocketbase:
+    build:
+      context: ./pocketbase
+    container_name: dealsys-pocketbase
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    # Segredos locais fora do git (.env.whatsapp): WHATSAPP_API_TOKEN e WHATSAPP_PHONE_NUMBER_ID.
+    env_file:
+      - path: .env.whatsapp
+        required: false
+    volumes:
+      - pocketbase_data:/pb/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # IA própria e local: recorta o veículo da foto e gera o croqui do modelo.
+  # Sem porta publicada: só o PocketBase fala com ela, pela rede interna.
+  visao:
+    build:
+      context: ./visao
+    container_name: dealsys-visao
+    restart: unless-stopped
+    volumes:
+      # Catálogo de peças do Dealernet (busca por descrição), salvo entre reinícios.
+      - visao_dados:/dados
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pocketbase_data:
+  visao_dados:

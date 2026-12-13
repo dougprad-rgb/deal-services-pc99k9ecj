@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import type { RecordModel } from 'pocketbase'
 import type { Empresa } from '@/types'
+import { perfilNaEmpresa, perfilPermite, type Perfil, type Permissao } from '@/lib/perfis'
 
 interface AuthContextType {
   user: RecordModel | null
@@ -13,6 +14,10 @@ interface AuthContextType {
   logout: () => void
   selecionarEmpresa: (empresa: Empresa) => void
   recarregarEmpresas: () => Promise<void>
+  /** Perfil do usuário na empresa ativa. */
+  perfil: Perfil | null
+  /** O perfil na empresa ativa (ou na empresa informada) permite esta ação? */
+  pode: (permissao: Permissao, empresaId?: string) => boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -22,11 +27,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [empresaAtiva, setEmpresaAtiva] = useState<Empresa | null>(null)
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [carregando, setCarregando] = useState<boolean>(true)
+  // Uma recarga por vez: chamadas simultâneas esperam a mesma (o SDK cancelaria uma delas e a
+  // lista de lojas chegaria vazia — "sem acesso a nenhuma loja").
+  const recarregando = useRef<Promise<void> | null>(null)
+  // Usuário da sessão atual: a renovação do token (authRefresh) dispara onChange com o mesmo
+  // usuário e não deve recarregar as lojas — antes isso virava um laço de requisições.
+  const usuarioDaSessao = useRef<string | null>(pb.authStore.record?.id ?? null)
 
-  const recarregarEmpresas = async () => {
+  const recarregarEmpresas = () => {
+    recarregando.current ??= buscarEmpresas().finally(() => {
+      recarregando.current = null
+    })
+    return recarregando.current
+  }
+
+  const buscarEmpresas = async () => {
     try {
+      // Perfis e acessos podem ter mudado (outro administrador alterou): relê o usuário.
+      try {
+        const r = await pb.collection('users').authRefresh()
+        setUser(r.record)
+      } catch {
+        /* sem rede: segue com o que está salvo */
+      }
       const records = await pb.collection('empresas').getFullList<Empresa>({
         sort: 'nome',
+        requestKey: null,
       })
       setEmpresas(records)
 
@@ -44,12 +70,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   useEffect(() => {
-    const unsubscribe = pb.authStore.onChange((token, model) => {
+    const unsubscribe = pb.authStore.onChange((_token, model) => {
       setUser(model)
+      const id = model?.id ?? null
+      if (id === usuarioDaSessao.current) return // só renovou o token
+      usuarioDaSessao.current = id
       if (!model) {
         setEmpresaAtiva(null)
       } else {
-        recarregarEmpresas()
+        void recarregarEmpresas()
       }
     })
 
@@ -78,22 +107,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cadastrar = async (nome: string, email: string, pass: string) => {
     setCarregando(true)
     try {
-      // 1. Cria empresa padrão se não existir ou vincula
-      let defaultEmpresaId = ''
-      try {
-        const emp = await pb.collection('empresas').getFirstListItem('slug="demo"')
-        defaultEmpresaId = emp.id
-      } catch {
-        /* intentionally ignored */
-      }
-
-      // 2. Cria usuário
+      // Multiempresa: a conta nasce sem empresa; o acesso às lojas é dado por quem já
+      // administra a loja (Cadastro > Empresas > Usuários com acesso).
       await pb.collection('users').create({
         name: nome,
         email: email,
         password: pass,
         passwordConfirm: pass,
-        empresa_id: defaultEmpresaId || undefined,
       })
 
       // 3. Login automático
@@ -115,6 +135,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('empresa_ativa_id', empresa.id)
   }
 
+  const perfilDe = (empresaId?: string) =>
+    perfilNaEmpresa(
+      user as { perfis?: Record<string, string>; empresas?: string[]; empresa_id?: string } | null,
+      empresaId,
+    )
+  const perfil = perfilDe(empresaAtiva?.id)
+  const pode = (permissao: Permissao, empresaId?: string) =>
+    perfilPermite(empresaId ? perfilDe(empresaId) : perfil, permissao)
+
   return (
     <AuthContext.Provider
       value={{
@@ -127,6 +156,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         selecionarEmpresa,
         recarregarEmpresas,
+        perfil,
+        pode,
       }}
     >
       {children}

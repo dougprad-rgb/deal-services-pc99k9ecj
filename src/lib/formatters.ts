@@ -1,3 +1,13 @@
+import type { MotivoPerda } from '@/types'
+
+/**
+ * Formata uma Date para o formato que o PocketBase espera em filtros contra campos
+ * date/autodate ("YYYY-MM-DD HH:MM:SS.sssZ", com espaço). `date.toISOString()` sozinho
+ * (formato com "T") faz o filtro silenciosamente não bater com nada — comparação
+ * >=/< sempre retorna vazio apesar do valor existir.
+ */
+export const toPocketBaseFilterDate = (date: Date): string => date.toISOString().replace('T', ' ')
+
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = typeof val === 'number' ? val : 0
   return new Intl.NumberFormat('pt-BR', {
@@ -15,14 +25,38 @@ export const formatPhone = (val: string): string => {
   return digits.replace(/(\d{2})(\d{5})(\d{0,4})/, '($1) $2-$3')
 }
 
+/** CPF (000.000.000-00) ou CNPJ (00.000.000/0000-00) enquanto digita. */
+export const formatDocumento = (val: string): string => {
+  const d = val.replace(/\D/g, '').slice(0, 14)
+  if (d.length <= 11)
+    return d
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+  return d
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2')
+}
+
 export const formatPlaca = (val: string): string => {
   if (!val) return ''
-  const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const clean = normalizarPlaca(val)
   if (clean.length > 3) {
     return clean.slice(0, 3) + '-' + clean.slice(3, 7)
   }
   return clean
 }
+
+/**
+ * Forma canônica da placa para GRAVAR e COMPARAR: maiúsculas, sem hífen, espaço ou pontuação
+ * ("abc-1d23" e "ABC1D23" viram "ABC1D23"). Pela regra nacional uma placa é um único veículo;
+ * gravar sempre normalizada faz o índice único de `veiculos.placa` barrar qualquer duplicata.
+ * Para EXIBIR use formatPlaca.
+ */
+export const normalizarPlaca = (val: string | undefined | null): string =>
+  (val || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 export const formatDate = (dateStr: string | undefined | null): string => {
   if (!dateStr) return '-'
@@ -38,6 +72,16 @@ export const formatDate = (dateStr: string | undefined | null): string => {
   } catch (_) {
     return dateStr
   }
+}
+
+export const MOTIVOS_PERDA_LABELS: Record<MotivoPerda, string> = {
+  preco_elevado: 'Preço elevado',
+  concorrencia: 'Foi para a concorrência',
+  cliente_desistiu: 'Cliente desistiu do reparo',
+  sem_prazo: 'Sem prazo disponível',
+  divergencia_diagnostico: 'Cliente não concordou com o diagnóstico',
+  sem_peca_disponivel: 'Peça/serviço sem disponibilidade',
+  outro: 'Outro',
 }
 
 export const getStatusBadgeInfo = (status: string) => {
@@ -62,6 +106,11 @@ export const getStatusBadgeInfo = (status: string) => {
       return { label: 'Aprovado', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
     case 'recusado':
       return { label: 'Recusado', color: 'bg-red-50 text-red-700 border-red-200' }
+    case 'parcialmente_aprovado':
+      return {
+        label: 'Parcialmente Aprovado',
+        color: 'bg-amber-50 text-amber-700 border-amber-200',
+      }
     case 'concluido':
       return { label: 'Concluído', color: 'bg-gray-100 text-gray-800 border-gray-300' }
     default:

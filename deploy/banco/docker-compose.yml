@@ -1,0 +1,29 @@
+# Banco do Dealsys Services (PocketBase) no servidor de banco de dados.
+# Escuta só em 127.0.0.1: o site (outro servidor) chega por túnel SSH (deploy/tunel).
+#   docker compose --env-file producao.env up -d
+name: dealsys-banco
+
+services:
+  pocketbase:
+    image: dealsys/pocketbase:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      FRONTEND_URL: https://${DOMINIO:?defina DOMINIO no producao.env}
+      ATRAS_DE_PROXY: "1"
+      # WhatsApp oficial (Meta Cloud API). Vazio: o sistema gera o link wa.me.
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+    volumes:
+      - pocketbase_data:/pb/pb_data
+    # Servidor dividido com o SQL Server do DealSysHub: nunca disputar memória com ele.
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pocketbase_data:

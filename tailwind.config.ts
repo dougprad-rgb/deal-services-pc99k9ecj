@@ -26,6 +26,12 @@ export default {
       },
     },
     extend: {
+      // Legibilidade para todas as idades: os tamanhos pequenos do Tailwind (12px e 14px)
+      // sobem para 13px e 15px; nada no sistema fica abaixo de 13px.
+      fontSize: {
+        xs: ['0.8125rem', { lineHeight: '1.25rem' }],
+        sm: ['0.9375rem', { lineHeight: '1.375rem' }],
+      },
       fontFamily: {
         sans: ['Inter var', 'SF Pro Display', 'system-ui', 'sans-serif'],
         display: ['SF Pro Display', 'Inter var', 'system-ui', 'sans-serif'],

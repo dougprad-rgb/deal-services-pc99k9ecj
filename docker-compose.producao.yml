@@ -1,0 +1,87 @@
+# Produção (servidor com domínio próprio):
+#   cp producao.env.example producao.env   # e preencha
+#   docker compose -f docker-compose.producao.yml --env-file producao.env up -d --build
+# Só o Caddy (web) fica exposto, nas portas 80/443; PocketBase e visão ficam na rede interna.
+name: dealsys
+
+services:
+  web:
+    image: dealsys/web:latest
+    build:
+      context: .
+      args:
+        VITE_POCKETBASE_URL: https://${DOMINIO:?defina DOMINIO no producao.env}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO}
+      SITE_CADDY: ${SITE_CADDY:-${DOMINIO}}
+      PROXIES_CONFIAVEIS: ${PROXIES_CONFIAVEIS:-127.0.0.1/32}
+      EMAIL_ACME: ${EMAIL_ACME:?defina EMAIL_ACME no producao.env}
+    volumes:
+      - caddy_dados:/data
+      - caddy_config:/config
+      # APK e outros arquivos para baixar em https://DOMINIO/downloads/
+      - ./downloads:/srv-downloads:ro
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+
+  pocketbase:
+    image: dealsys/pocketbase:latest
+    build:
+      context: ./pocketbase
+    restart: unless-stopped
+    environment:
+      # Endereço público: links enviados ao cliente e e-mails do PocketBase.
+      FRONTEND_URL: https://${DOMINIO}
+      # Atrás do Caddy: o IP do cliente (gravado nas assinaturas) vem do X-Forwarded-For.
+      ATRAS_DE_PROXY: "1"
+      # WhatsApp oficial (Meta Cloud API). Vazio: o sistema gera o link wa.me.
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      # App Secret da Meta: valida a assinatura do webhook recebido (respostas do cliente).
+      # Sem ele, o webhook recusa tudo (não aceita eventos sem assinatura conferida).
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      # Token do handshake de verificação do webhook (GET), definido no painel da Meta.
+      WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
+    volumes:
+      - pocketbase_data:/pb/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Versão web do app (projeto dealsys-mobile, imagem gerada lá) em https://DOMINIO/app.
+  # Só sobe com COMPOSE_PROFILES=app no producao.env.
+  app:
+    image: dealsys/app-web:latest
+    profiles: ["app"]
+    restart: unless-stopped
+    mem_limit: 64m
+
+  # Recorte de foto (croqui), busca de peças por descrição e PDF assinado. Usa ~500 MB de
+  # RAM: só sobe com COMPOSE_PROFILES=visao no producao.env (servidor com folga de memória).
+  visao:
+    image: dealsys/visao:latest
+    profiles: ["visao"]
+    build:
+      context: ./visao
+    restart: unless-stopped
+    volumes:
+      - visao_dados:/dados
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pocketbase_data:
+  visao_dados:
+  caddy_dados:
+  caddy_config:

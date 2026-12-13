@@ -13,6 +13,9 @@ export interface SalvarConfigInput {
   ativo: boolean
   url_base_api: string
   api_key: string
+  usuario_api: string
+  senha_api: string
+  tipo_os_padrao: number
   codigo_concessionaria: string
   direcao: DirecaoIntegracao
   eventos_habilitados: EventosIntegracao
@@ -40,12 +43,13 @@ export interface TestarConexaoResposta {
 
 export const integracaoService = {
   /**
-   * Obtém a configuração de integração da empresa ativa
+   * Configuração da integração com o Dealernet: uma só para todas as lojas. O que muda por
+   * loja é o "Código no DMS", do cadastro da empresa.
    */
-  async obterConfig(empresaId: string): Promise<IntegracaoConfig | null> {
+  async obterConfig(): Promise<IntegracaoConfig | null> {
     try {
       const records = await pb.collection('integracoes_config').getList<IntegracaoConfig>(1, 1, {
-        filter: `empresa_id = "${empresaId}"`,
+        sort: '-updated',
       })
       return records.items[0] || null
     } catch (err) {
@@ -55,16 +59,18 @@ export const integracaoService = {
   },
 
   /**
-   * Cria ou atualiza a configuração de integração da empresa
+   * Cria ou atualiza a configuração única da integração. Na criação, fica registrada a loja
+   * de quem configurou; na atualização, a loja original não muda.
    */
   async salvarConfig(configId: string | null, dados: SalvarConfigInput): Promise<IntegracaoConfig> {
     const payload = {
-      empresa_id: dados.empresa_id,
       provedor: dados.provedor || 'dealernet_workflow',
       ativo: dados.ativo,
       url_base_api: dados.url_base_api,
       api_key: dados.api_key,
-      codigo_concessionaria: dados.codigo_concessionaria,
+      usuario_api: dados.usuario_api,
+      senha_api: dados.senha_api,
+      tipo_os_padrao: dados.tipo_os_padrao,
       direcao: dados.direcao,
       eventos_habilitados: dados.eventos_habilitados,
     }
@@ -73,21 +79,16 @@ export const integracaoService = {
       return await pb.collection('integracoes_config').update<IntegracaoConfig>(configId, payload)
     }
 
-    // Verificar se já existe antes de criar
-    try {
-      const existente = await pb
+    const existente = await this.obterConfig()
+    if (existente) {
+      return await pb
         .collection('integracoes_config')
-        .getFirstListItem<IntegracaoConfig>(`empresa_id = "${dados.empresa_id}"`)
-      if (existente) {
-        return await pb
-          .collection('integracoes_config')
-          .update<IntegracaoConfig>(existente.id, payload)
-      }
-    } catch {
-      /* intentionally ignored */
+        .update<IntegracaoConfig>(existente.id, payload)
     }
 
-    return await pb.collection('integracoes_config').create<IntegracaoConfig>(payload)
+    return await pb
+      .collection('integracoes_config')
+      .create<IntegracaoConfig>({ ...payload, empresa_id: dados.empresa_id })
   },
 
   /**
@@ -97,6 +98,8 @@ export const integracaoService = {
     empresa_id?: string
     url_base_api: string
     api_key: string
+    usuario_api?: string
+    senha_api?: string
     codigo_concessionaria?: string
   }): Promise<TestarConexaoResposta> {
     return await pb.send<TestarConexaoResposta>('/backend/v1/integracao/enviar', {
@@ -106,6 +109,8 @@ export const integracaoService = {
         empresa_id: dados.empresa_id,
         url_base_api: dados.url_base_api,
         api_key: dados.api_key,
+        usuario_api: dados.usuario_api,
+        senha_api: dados.senha_api,
         codigo_concessionaria: dados.codigo_concessionaria,
       },
     })

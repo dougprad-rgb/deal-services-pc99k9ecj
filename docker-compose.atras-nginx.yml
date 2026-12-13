@@ -1,0 +1,15 @@
+# Servidor que já tem nginx nas portas 80/443 (com outros sites): o sistema fica numa porta
+# local e o nginx encaminha o domínio para ela (deploy/nginx-dealservices.conf + certbot).
+#   docker compose -f docker-compose.producao.yml -f docker-compose.atras-nginx.yml \
+#     --env-file producao.env up -d --build
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${PORTA_LOCAL:-8095}:80"
+    environment:
+      SITE_CADDY: ":80"
+      PROXIES_CONFIAVEIS: private_ranges
+    mem_limit: 128m
+  # Servidor dividido com outros sistemas: limite para nunca disputar memória com eles.
+  pocketbase:
+    mem_limit: 512m

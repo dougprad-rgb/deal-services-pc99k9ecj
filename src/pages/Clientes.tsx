@@ -3,7 +3,7 @@ import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
 import type { Cliente, Veiculo, OrdemServico } from '@/types'
-import { formatPhone, formatDate, formatCurrency } from '@/lib/formatters'
+import { formatDocumento, formatPhone, formatDate, formatCurrency } from '@/lib/formatters'
 import {
   Users,
   Search,
@@ -35,6 +35,7 @@ export const Clientes: React.FC = () => {
   const [nome, setNome] = useState('')
   const [telefone, setTelefone] = useState('')
   const [email, setEmail] = useState('')
+  const [documento, setDocumento] = useState('')
   const [salvando, setSalvando] = useState(false)
 
   // Modal Detalhes do Cliente
@@ -89,12 +90,16 @@ export const Clientes: React.FC = () => {
         nome: nome.trim(),
         telefone: telefone.trim(),
         email: email.trim() || undefined,
+        documento: [11, 14].includes(documento.replace(/\D/g, '').length)
+          ? documento.replace(/\D/g, '')
+          : undefined,
         empresa_id: empresaAtiva.id,
       })
       toast.success('Cliente cadastrado com sucesso!')
       setNome('')
       setTelefone('')
       setEmail('')
+      setDocumento('')
       setModalNovoAberto(false)
       carregarDados()
     } catch (err) {
@@ -121,17 +126,17 @@ export const Clientes: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2430] tracking-tight flex items-center gap-2">
-            <Users className="w-7 h-7 text-[#FA1630]" />
-            Clientes & Frota
+            <Users className="w-7 h-7 text-[#2563EB]" />
+            Clientes
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Base de clientes cadastrados, histórico de ordens de serviço e veículos.
+          <p className="text-base text-slate-700 mt-1">
+            Procure o cliente pelo nome, telefone ou placa para ver os carros e os atendimentos dele.
           </p>
         </div>
 
         <Button
           onClick={() => setModalNovoAberto(true)}
-          className="bg-[#FA1630] hover:bg-[#D5122A] text-white font-bold rounded-xl shadow-md shadow-red-500/20 active:scale-[0.98] transition-all"
+          className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
         >
           <Plus className="w-4 h-4 mr-1.5" />
           Novo Cliente
@@ -157,7 +162,7 @@ export const Clientes: React.FC = () => {
       {/* Lista de Clientes */}
       <div className="bg-white rounded-2xl border border-[#E3E8EF] shadow-sm overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Carregando clientes...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Carregando clientes...</div>
         ) : clientesFiltrados.length === 0 ? (
           <div className="p-12 text-center text-sm text-slate-500">Nenhum cliente encontrado.</div>
         ) : (
@@ -166,10 +171,10 @@ export const Clientes: React.FC = () => {
               <thead className="bg-slate-50 border-b border-[#E3E8EF] text-slate-500 text-xs font-bold uppercase">
                 <tr>
                   <th className="py-3 px-4">Nome do Cliente</th>
-                  <th className="py-3 px-4">Telefone / WhatsApp</th>
-                  <th className="py-3 px-4">E-mail</th>
-                  <th className="py-3 px-4">Veículos Vinculados</th>
-                  <th className="py-3 px-4">Histórico de O.S.</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Telefone / WhatsApp</th>
+                  <th className="py-3 px-4 hidden md:table-cell">E-mail</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Veículos Vinculados</th>
+                  <th className="py-3 px-4 hidden md:table-cell">Histórico de O.S.</th>
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
               </thead>
@@ -180,26 +185,35 @@ export const Clientes: React.FC = () => {
 
                   return (
                     <tr key={cliente.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900">{cliente.nome}</td>
+                      <td className="py-3.5 px-4 font-bold text-slate-900">
+                        {cliente.nome}
+                        {/* Celular: telefone aqui; as outras colunas ficam ocultas e o botão
+                            Ver Perfil continua visível sem rolar a tabela. */}
+                        <div className="md:hidden text-xs font-medium text-slate-600 mt-0.5">
+                          {cliente.telefone}
+                        </div>
+                      </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         <div className="flex items-center gap-1.5 text-slate-700 text-xs font-medium">
                           <Phone className="w-3.5 h-3.5 text-emerald-600" />
                           <span>{cliente.telefone}</span>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 text-xs text-slate-500">{cliente.email || '-'}</td>
+                      <td className="py-3.5 px-4 text-xs text-slate-500 hidden md:table-cell">
+                        {cliente.email || '-'}
+                      </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         {veiculosDoCliente.length === 0 ? (
-                          <span className="text-xs text-slate-400">Nenhum veículo</span>
+                          <span className="text-xs text-slate-500">Nenhum veículo</span>
                         ) : (
                           <div className="flex flex-wrap gap-1">
                             {veiculosDoCliente.map((v) => (
                               <span
                                 key={v.id}
-                                className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-[#FA1630] border border-slate-200"
+                                className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-[#2563EB] border border-slate-200"
                               >
                                 {v.placa} ({v.modelo})
                               </span>
@@ -208,7 +222,7 @@ export const Clientes: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 hidden md:table-cell">
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
                           {ordensDoCliente.length} O.S.
                         </span>
@@ -272,6 +286,22 @@ export const Clientes: React.FC = () => {
                 className="text-xs"
               />
             </div>
+            <div className="space-y-1">
+              <Label htmlFor="novoDocumento" className="text-xs font-semibold text-slate-700">
+                CPF ou CNPJ
+              </Label>
+              <Input
+                id="novoDocumento"
+                inputMode="numeric"
+                placeholder="000.000.000-00"
+                value={documento}
+                onChange={(e) => setDocumento(formatDocumento(e.target.value))}
+                className="text-xs"
+              />
+              <p className="text-[11px] text-slate-500">
+                Os 6 primeiros dígitos são a senha do link do orçamento enviado ao cliente.
+              </p>
+            </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button
@@ -286,7 +316,7 @@ export const Clientes: React.FC = () => {
               <Button
                 type="submit"
                 disabled={salvando}
-                className="bg-[#FA1630] hover:bg-[#D5122A] text-white text-xs font-bold"
+                className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold"
               >
                 {salvando ? 'Salvando...' : 'Salvar Cliente'}
               </Button>
@@ -332,7 +362,7 @@ export const Clientes: React.FC = () => {
                         key={v.id}
                         className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"
                       >
-                        <div className="font-bold font-mono text-[#FA1630]">{v.placa}</div>
+                        <div className="font-bold font-mono text-[#2563EB]">{v.placa}</div>
                         <div className="font-semibold text-slate-800">
                           {v.marca} {v.modelo}
                         </div>
@@ -362,7 +392,7 @@ export const Clientes: React.FC = () => {
                           <span className="font-bold font-mono text-slate-900">
                             #{o.id.slice(0, 8).toUpperCase()}
                           </span>
-                          <span className="text-slate-400 ml-2">{formatDate(o.created)}</span>
+                          <span className="text-slate-500 ml-2">{formatDate(o.created)}</span>
                           <div className="text-slate-600 mt-0.5">
                             Status:{' '}
                             <strong className="uppercase">{o.status.replace('_', ' ')}</strong>

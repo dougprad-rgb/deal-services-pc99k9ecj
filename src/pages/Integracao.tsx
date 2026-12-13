@@ -81,13 +81,21 @@ export default function Integracao() {
   const [ativo, setAtivo] = useState(false)
   const [urlBaseApi, setUrlBaseApi] = useState('https://api.dealernet.com.br/workflow/v1')
   const [apiKey, setApiKey] = useState('')
-  const [codigoConcessionaria, setCodigoConcessionaria] = useState('')
+  const [usuarioApi, setUsuarioApi] = useState('')
+  const [senhaApi, setSenhaApi] = useState('')
+  const [tipoOsPadrao, setTipoOsPadrao] = useState('')
+  const [mostrarSenhaApi, setMostrarSenhaApi] = useState(false)
+  // Código da empresa no DMS: fonte única é o cadastro da empresa.
+  const codigoConcessionaria = empresaAtiva?.codigo_dms || ''
   const [direcao, setDirecao] = useState<DirecaoIntegracao>('bidirecional')
   const [eventos, setEventos] = useState<EventosIntegracao>({
     os_criada: true,
     os_aprovada: true,
     cliente_criado: true,
     veiculo_criado: true,
+    catalogo_kit_sync: true,
+    catalogo_peca_sync: true,
+    catalogo_servico_sync: true,
   })
 
   // Estado da Fila
@@ -108,26 +116,31 @@ export default function Integracao() {
     if (!empresaId) return
     setLoadingConfig(true)
     try {
-      const cfg = await integracaoService.obterConfig(empresaId)
+      const cfg = await integracaoService.obterConfig()
       setConfig(cfg)
       if (cfg) {
         setAtivo(cfg.ativo)
         setUrlBaseApi(cfg.url_base_api || 'https://api.dealernet.com.br/workflow/v1')
         setApiKey(cfg.api_key || '')
-        setCodigoConcessionaria(cfg.codigo_concessionaria || '')
+        setUsuarioApi(cfg.usuario_api || '')
+        setSenhaApi(cfg.senha_api || '')
+        setTipoOsPadrao(cfg.tipo_os_padrao ? String(cfg.tipo_os_padrao) : '')
         setDirecao(cfg.direcao || 'bidirecional')
         setEventos({
           os_criada: cfg.eventos_habilitados?.os_criada ?? true,
           os_aprovada: cfg.eventos_habilitados?.os_aprovada ?? true,
           cliente_criado: cfg.eventos_habilitados?.cliente_criado ?? true,
           veiculo_criado: cfg.eventos_habilitados?.veiculo_criado ?? true,
+          catalogo_kit_sync: cfg.eventos_habilitados?.catalogo_kit_sync ?? true,
+          catalogo_peca_sync: cfg.eventos_habilitados?.catalogo_peca_sync ?? true,
+          catalogo_servico_sync: cfg.eventos_habilitados?.catalogo_servico_sync ?? true,
+          ws_faturamento: cfg.eventos_habilitados?.ws_faturamento ?? false,
         })
       } else {
         // Padrão limpo para primeira configuração
         setAtivo(false)
         setUrlBaseApi('https://api.dealernet.com.br/workflow/v1')
         setApiKey('')
-        setCodigoConcessionaria('')
         setDirecao('bidirecional')
       }
     } catch (err) {
@@ -189,6 +202,9 @@ export default function Integracao() {
         ativo,
         url_base_api: urlBaseApi.trim(),
         api_key: apiKey.trim(),
+        usuario_api: usuarioApi.trim(),
+        senha_api: senhaApi,
+        tipo_os_padrao: parseInt(tipoOsPadrao, 10) || 0,
         codigo_concessionaria: codigoConcessionaria.trim(),
         direcao,
         eventos_habilitados: eventos,
@@ -211,7 +227,12 @@ export default function Integracao() {
       toast.error('Informe a URL Base da API antes de testar.')
       return
     }
-    if (!apiKey.trim()) {
+    const soap = /\.aspx/i.test(urlBaseApi)
+    if (soap && (!usuarioApi.trim() || !senhaApi)) {
+      toast.error('Informe o usuário e a senha do webservice antes de testar.')
+      return
+    }
+    if (!soap && !apiKey.trim()) {
       toast.error('Informe a chave de API (credencial) antes de testar.')
       return
     }
@@ -222,6 +243,8 @@ export default function Integracao() {
         empresa_id: empresaId,
         url_base_api: urlBaseApi.trim(),
         api_key: apiKey.trim(),
+        usuario_api: usuarioApi.trim(),
+        senha_api: senhaApi,
         codigo_concessionaria: codigoConcessionaria.trim(),
       })
 
@@ -341,16 +364,19 @@ export default function Integracao() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#FA1630]/10 border border-[#FA1630]/20 flex items-center justify-center text-[#FA1630]">
+            <div className="w-10 h-10 rounded-xl bg-[#2563EB]/10 border border-[#2563EB]/20 flex items-center justify-center text-[#2563EB]">
               <Network className="w-5 h-5" />
             </div>
             <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Integração
+              </p>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                Integração Dealernet Workflow
+                Dealernet Workflow
               </h1>
-              <p className="text-sm text-slate-500">
-                Conectividade bidirecional, mensageria assíncrona com retentativas e monitoramento
-                de logs
+              <p className="text-sm text-slate-600">
+                Ligação com o sistema da concessionária: o que vai e vem do Dealernet, o que ainda
+                falta enviar e o histórico
               </p>
             </div>
           </div>
@@ -390,10 +416,10 @@ export default function Integracao() {
                 Adaptador Homologado
               </Badge>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-              Camada de integração preparada para sincronização de Ordens de Serviço, Clientes e
-              Veículos com a concessionária. A fila garante tolerância a falhas com retentativas
-              automáticas e auditoria completa de payloads.
+            <p className="text-sm text-slate-200 leading-relaxed max-w-2xl">
+              Agenda, clientes, veículos, orçamentos e O.S. passam entre o Dealsys e o Dealernet.
+              Se a conexão falhar, o envio fica na fila e é refeito sozinho; tudo fica registrado
+              no histórico.
             </p>
           </div>
         </div>
@@ -424,24 +450,25 @@ export default function Integracao() {
         <TabsList className="bg-white border border-slate-200 p-1 rounded-xl grid grid-cols-3 max-w-md">
           <TabsTrigger
             value="config"
-            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#FA1630] data-[state=active]:text-white data-[state=active]:shadow-sm"
+            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#2563EB] data-[state=active]:text-white data-[state=active]:shadow-sm"
           >
             <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
             Configuração
           </TabsTrigger>
           <TabsTrigger
             value="fila"
-            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#FA1630] data-[state=active]:text-white data-[state=active]:shadow-sm"
+            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#2563EB] data-[state=active]:text-white data-[state=active]:shadow-sm"
           >
             <Layers className="w-3.5 h-3.5 mr-1.5" />
             Fila ({filaItens.filter((f) => f.status === 'pendente').length})
           </TabsTrigger>
           <TabsTrigger
             value="logs"
-            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#FA1630] data-[state=active]:text-white data-[state=active]:shadow-sm"
+            className="rounded-lg text-xs font-semibold data-[state=active]:bg-[#2563EB] data-[state=active]:text-white data-[state=active]:shadow-sm"
           >
             <History className="w-3.5 h-3.5 mr-1.5" />
-            Logs de Sincronização
+            <span className="sm:hidden">Logs</span>
+            <span className="hidden sm:inline">Logs de Sincronização</span>
           </TabsTrigger>
         </TabsList>
 
@@ -455,8 +482,8 @@ export default function Integracao() {
                     Parâmetros da Concessionária e API
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 mt-0.5">
-                    Defina o endpoint REST do Dealernet Workflow e as credenciais fornecidas para{' '}
-                    {empresaAtiva?.nome || 'esta empresa'}
+                    Endereço e credenciais do Dealernet Workflow. A integração é a mesma para todas
+                    as lojas; cada loja só precisa do "Código no DMS" no cadastro.
                   </CardDescription>
                 </div>
                 <div className="flex items-center gap-3 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
@@ -466,7 +493,12 @@ export default function Integracao() {
                   >
                     Habilitar Integração
                   </Label>
-                  <Switch id="switch-ativo" checked={ativo} onCheckedChange={setAtivo} />
+                  <Switch
+                    id="switch-ativo"
+                    checked={ativo}
+                    onCheckedChange={setAtivo}
+                    aria-label="Integração ativa"
+                  />
                 </div>
               </div>
             </CardHeader>
@@ -479,7 +511,7 @@ export default function Integracao() {
                       htmlFor="url_base_api"
                       className="text-xs font-bold text-slate-700 flex items-center gap-1.5"
                     >
-                      Endpoint REST / URL Base da API do Dealernet Workflow
+                      Endpoint SOAP ou REST / URL Base da API do Dealernet Workflow
                       <span className="text-rose-500">*</span>
                     </Label>
                     <Input
@@ -491,9 +523,74 @@ export default function Integracao() {
                       className="font-mono text-xs bg-slate-50 focus:bg-white"
                       required
                     />
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Endereço base do webservice do Dealernet Workflow da concessionária (ex:
                       ambiente de homologação ou produção).
+                    </p>
+                  </div>
+
+                  {/* Usuário e senha do webservice SOAP */}
+                  <div className="space-y-2">
+                    <Label htmlFor="usuario_api" className="text-xs font-bold text-slate-700">
+                      Usuário do Webservice (SOAP)
+                    </Label>
+                    <Input
+                      id="usuario_api"
+                      placeholder="Ex: dealsys.oficina"
+                      value={usuarioApi}
+                      onChange={(e) => setUsuarioApi(e.target.value)}
+                      autoComplete="off"
+                      className="font-mono text-xs bg-slate-50 focus:bg-white"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Usado quando a URL aponta para o webservice aws_oficina.aspx.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="senha_api" className="text-xs font-bold text-slate-700">
+                      Senha do Webservice (SOAP)
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="senha_api"
+                        type={mostrarSenhaApi ? 'text' : 'password'}
+                        placeholder="••••••••"
+                        value={senhaApi}
+                        onChange={(e) => setSenhaApi(e.target.value)}
+                        autoComplete="new-password"
+                        className="font-mono text-xs pr-10 bg-slate-50 focus:bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMostrarSenhaApi(!mostrarSenhaApi)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                        title={mostrarSenhaApi ? 'Ocultar senha' : 'Mostrar senha'}
+                      >
+                        {mostrarSenhaApi ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Tipo de O.S. padrão */}
+                  <div className="space-y-2">
+                    <Label htmlFor="tipo_os_padrao" className="text-xs font-bold text-slate-700">
+                      Tipo de O.S. padrão (código no Dealernet)
+                    </Label>
+                    <Input
+                      id="tipo_os_padrao"
+                      inputMode="numeric"
+                      placeholder="Ex: 2"
+                      value={tipoOsPadrao}
+                      onChange={(e) => setTipoOsPadrao(e.target.value.replace(/\D/g, ''))}
+                      className="font-mono text-xs bg-slate-50 focus:bg-white"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Usado no menu Agendamentos para consultar preços e abrir a O.S.
                     </p>
                   </div>
 
@@ -527,29 +624,29 @@ export default function Integracao() {
                         )}
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Utilizada tanto no envio de requisições autenticadas quanto na validação dos
                       webhooks de entrada.
                     </p>
                   </div>
 
-                  {/* Código da Concessionária */}
+                  {/* Código da empresa no DMS (vem do cadastro da empresa) */}
                   <div className="space-y-2">
                     <Label
-                      htmlFor="codigo_concessionaria"
+                      htmlFor="codigo_dms_empresa"
                       className="text-xs font-bold text-slate-700"
                     >
-                      Código da Concessionária / Identificador de Loja (DMS)
+                      Código da empresa no DMS
                     </Label>
                     <Input
-                      id="codigo_concessionaria"
-                      placeholder="Ex: CONC-001 ou 104"
+                      id="codigo_dms_empresa"
                       value={codigoConcessionaria}
-                      onChange={(e) => setCodigoConcessionaria(e.target.value)}
-                      className="font-mono text-xs bg-slate-50 focus:bg-white"
+                      placeholder="Não informado"
+                      readOnly
+                      className="font-mono text-xs bg-slate-100 text-slate-600"
                     />
-                    <p className="text-[11px] text-slate-400">
-                      Identificador de unidade exigido pela Dealernet no cabeçalho ou payload.
+                    <p className="text-[11px] text-slate-500">
+                      Definido em Cadastro &gt; Empresas, no campo "Código no DMS".
                     </p>
                   </div>
 
@@ -589,7 +686,7 @@ export default function Integracao() {
                       {config?.ultimo_sync ? (
                         <span>{formatDate(config.ultimo_sync)}</span>
                       ) : (
-                        <span className="text-slate-400 italic">
+                        <span className="text-slate-500 italic">
                           Nenhuma sincronização registrada
                         </span>
                       )}
@@ -611,9 +708,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">O.S. Criada</p>
-                        <p className="text-[11px] text-slate-400">Nova recepção/abertura</p>
+                        <p className="text-[11px] text-slate-500">Nova recepção/abertura</p>
                       </div>
                       <Switch
+                        aria-label="O.S. Criada"
                         checked={!!eventos.os_criada}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, os_criada: checked }))
@@ -624,9 +722,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">O.S. Aprovada</p>
-                        <p className="text-[11px] text-slate-400">Pelo cliente ou oficina</p>
+                        <p className="text-[11px] text-slate-500">Pelo cliente ou oficina</p>
                       </div>
                       <Switch
+                        aria-label="O.S. Aprovada"
                         checked={!!eventos.os_aprovada}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, os_aprovada: checked }))
@@ -637,9 +736,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Cliente Criado</p>
-                        <p className="text-[11px] text-slate-400">Novo cadastro de cliente</p>
+                        <p className="text-[11px] text-slate-500">Novo cadastro de cliente</p>
                       </div>
                       <Switch
+                        aria-label="Cliente Criado"
                         checked={!!eventos.cliente_criado}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, cliente_criado: checked }))
@@ -650,9 +750,10 @@ export default function Integracao() {
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-slate-800">Veículo Criado</p>
-                        <p className="text-[11px] text-slate-400">Novo veículo cadastrado</p>
+                        <p className="text-[11px] text-slate-500">Novo veículo cadastrado</p>
                       </div>
                       <Switch
+                        aria-label="Veículo Criado"
                         checked={!!eventos.veiculo_criado}
                         onCheckedChange={(checked) =>
                           setEventos((prev) => ({ ...prev, veiculo_criado: checked }))
@@ -660,17 +761,89 @@ export default function Integracao() {
                       />
                     </div>
                   </div>
+
+                  <p className="text-xs text-slate-500 mt-4 mb-3">
+                    Cadastro/atualização de Catálogo (manual ou via "Importar com IA")
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-slate-800">Kits do Catálogo</p>
+                        <p className="text-[11px] text-slate-500">Criado ou atualizado</p>
+                      </div>
+                      <Switch
+                        aria-label="Kits do Catálogo"
+                        checked={!!eventos.catalogo_kit_sync}
+                        onCheckedChange={(checked) =>
+                          setEventos((prev) => ({ ...prev, catalogo_kit_sync: checked }))
+                        }
+                      />
+                    </div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-slate-800">Peças do Catálogo</p>
+                        <p className="text-[11px] text-slate-500">Criada ou atualizada</p>
+                      </div>
+                      <Switch
+                        aria-label="Peças do Catálogo"
+                        checked={!!eventos.catalogo_peca_sync}
+                        onCheckedChange={(checked) =>
+                          setEventos((prev) => ({ ...prev, catalogo_peca_sync: checked }))
+                        }
+                      />
+                    </div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-slate-800">Serviços do Catálogo</p>
+                        <p className="text-[11px] text-slate-500">Criado ou atualizado</p>
+                      </div>
+                      <Switch
+                        aria-label="Serviços do Catálogo"
+                        checked={!!eventos.catalogo_servico_sync}
+                        onCheckedChange={(checked) =>
+                          setEventos((prev) => ({ ...prev, catalogo_servico_sync: checked }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Webservice de faturamento */}
+                <div className="pt-4 border-t border-slate-100">
+                  <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 flex items-center justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-slate-800">
+                        Faturar, cancelar e reabrir O.S. (aws_faturamento)
+                      </p>
+                      <p className="text-[11px] text-slate-700">
+                        Mostra no detalhe da O.S. do Dealernet os botões Faturar, Cancelar e
+                        Reabrir. Ligue só depois de testar no ambiente de homologação.
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label="Faturar, cancelar e reabrir O.S. pelo aws_faturamento"
+                      checked={!!eventos.ws_faturamento}
+                      onCheckedChange={(checked) =>
+                        setEventos((prev) => ({ ...prev, ws_faturamento: checked }))
+                      }
+                    />
+                  </div>
                 </div>
 
                 {/* Webhook URL Informativa */}
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="flex items-center gap-2">
-                    <Info className="w-4 h-4 text-[#FA1630]" />
+                    <Info className="w-4 h-4 text-[#2563EB]" />
                     <span className="text-xs font-bold text-slate-800">
                       Webhook de Entrada (Para configurar na Dealernet):
                     </span>
                   </div>
-                  <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-700 select-all overflow-x-auto">
+                  <div
+                    className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-700 select-all overflow-x-auto"
+                    tabIndex={0}
+                  >
                     {window.location.origin}/backend/v1/integracao/receber
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -705,7 +878,7 @@ export default function Integracao() {
                   <Button
                     type="submit"
                     disabled={salvandoConfig || loadingConfig}
-                    className="bg-[#FA1630] hover:bg-[#d91228] text-white text-xs font-bold h-10 px-6 shadow-md shadow-red-500/20"
+                    className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-bold h-10 px-6 shadow-md shadow-blue-500/20"
                   >
                     {salvandoConfig ? (
                       <RefreshCw className="w-4 h-4 animate-spin mr-1.5" />
@@ -781,7 +954,7 @@ export default function Integracao() {
                     size="sm"
                     onClick={handleProcessarFila}
                     disabled={processandoFila || loadingFila}
-                    className="bg-[#FA1630] hover:bg-[#d91228] text-white text-xs font-bold h-9 shadow-sm"
+                    className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-bold h-9 shadow-sm"
                   >
                     {processandoFila ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1.5" />
@@ -795,13 +968,13 @@ export default function Integracao() {
             </CardHeader>
             <CardContent className="p-0">
               {loadingFila ? (
-                <div className="p-12 flex flex-col items-center justify-center text-slate-400">
-                  <RefreshCw className="w-8 h-8 animate-spin text-[#FA1630] mb-2" />
+                <div className="p-12 flex flex-col items-center justify-center text-slate-500">
+                  <RefreshCw className="w-8 h-8 animate-spin text-[#2563EB] mb-2" />
                   <p className="text-xs font-semibold">Carregando itens da fila...</p>
                 </div>
               ) : filaItens.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-500">
                     <Layers className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-700">Fila vazia</h4>
@@ -860,7 +1033,7 @@ export default function Integracao() {
                                 <span className="truncate">{item.ultimo_erro}</span>
                               </span>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-500">—</span>
                             )}
                           </TableCell>
                           <TableCell className="text-xs text-slate-500 whitespace-nowrap">
@@ -909,13 +1082,13 @@ export default function Integracao() {
             </CardHeader>
             <CardContent className="p-0">
               {loadingLogs ? (
-                <div className="p-12 flex flex-col items-center justify-center text-slate-400">
-                  <RefreshCw className="w-8 h-8 animate-spin text-[#FA1630] mb-2" />
+                <div className="p-12 flex flex-col items-center justify-center text-slate-500">
+                  <RefreshCw className="w-8 h-8 animate-spin text-[#2563EB] mb-2" />
                   <p className="text-xs font-semibold">Carregando logs...</p>
                 </div>
               ) : logsItens.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-500">
                     <History className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-700">Nenhum log registrado</h4>
@@ -948,7 +1121,7 @@ export default function Integracao() {
                             )}
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-slate-500">
                               {formatDate(log.created)}
                             </span>
                             <Button

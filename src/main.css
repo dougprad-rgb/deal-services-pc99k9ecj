@@ -6,6 +6,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Atendimento: seção da etapa atual (EtapasAtendimento) — onde a pessoa deve agir agora. */
+.etapa-atual {
+  outline: 3px solid #2563eb;
+  outline-offset: 4px;
+  border-radius: 1rem;
+  scroll-margin-top: 1rem;
+}
+
 @layer base {
   body {
     font-family:
@@ -20,7 +28,7 @@
   }
 
   :root {
-    /* Auto performance design palette: #FA1630 (Primary), #1B2430 (Secondary/Grafite), #F5F7FA (Background) */
+    /* Auto performance design palette: #2563EB (Primary), #1B2430 (Secondary/Grafite), #F5F7FA (Background) */
     --background: 216 20% 97%;
     --foreground: 215 28% 15%;
 
@@ -30,14 +38,14 @@
     --popover: 0 0% 100%;
     --popover-foreground: 215 28% 15%;
 
-    --primary: 353 96% 53%; /* #FA1630 */
+    --primary: 221 83% 53%; /* #2563EB */
     --primary-foreground: 0 0% 100%;
 
     --secondary: 215 28% 15%; /* #1B2430 */
     --secondary-foreground: 0 0% 100%;
 
     --muted: 214 20% 93%;
-    --muted-foreground: 215 15% 49%; /* #6B7A8F */
+    --muted-foreground: 215 19% 35%; /* #48566a: contraste AA sobre branco e sobre o fundo */
 
     --accent: 214 25% 94%;
     --accent-foreground: 215 28% 15%;
@@ -47,18 +55,18 @@
 
     --border: 216 22% 91%; /* #E3E8EF */
     --input: 216 22% 91%;
-    --ring: 353 96% 53%;
+    --ring: 221 83% 53%;
 
     --radius: 0.75rem;
 
     --sidebar-background: 215 28% 15%; /* #1B2430 */
     --sidebar-foreground: 210 20% 96%;
-    --sidebar-primary: 353 96% 53%;
+    --sidebar-primary: 221 83% 53%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 215 25% 22%;
     --sidebar-accent-foreground: 0 0% 100%;
     --sidebar-border: 215 25% 22%;
-    --sidebar-ring: 353 96% 53%;
+    --sidebar-ring: 221 83% 53%;
 
     --chart-1: 34 100% 44%;
     --chart-2: 189 100% 38%;
@@ -290,5 +298,43 @@
 
   .animate-spotlight {
     animation: spotlight 2s ease forwards;
+  }
+}
+
+/* ------------------------------------------------------------------ acessibilidade
+   Design universal: foco sempre visível, alvos de toque grandes em telas de toque,
+   caixas de marcação maiores e respeito a quem pede menos movimento. */
+@layer base {
+  :focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+
+  /* Dedo (celular/tablet): botões com pelo menos 44px de altura (WCAG 2.5.5). */
+  @media (pointer: coarse) {
+    button:not([data-compacto]),
+    [role='button']:not([data-compacto]),
+    select {
+      min-height: 44px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
