@@ -23,6 +23,7 @@ import {
   type OpcaoFipe,
 } from '@/lib/fipe'
 import { dealernetService, type ClienteErp, type VeiculoErp } from '@/services/dealernet'
+import { normalizarPlaca } from '@/lib/formatters'
 
 type Ano = { codigo: string; ano: number; nome: string }
 
@@ -178,7 +179,7 @@ export function CadastroVeiculoErp(p: {
         sem_cor: semCor,
         cliente: p.cliente,
         veiculo: {
-          placa: p.placa,
+          placa: normalizarPlaca(p.placa),
           chassi: p.chassi,
           modelo_codigo: modeloErp,
           ano_fabricacao: parseInt(p.ano, 10),

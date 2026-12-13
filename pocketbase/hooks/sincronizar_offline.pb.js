@@ -43,18 +43,16 @@ routerAdd(
 
           let veiculoId = d.veiculo_id
           if (!veiculoId && d.placa) {
+            // Placa canônica (um veículo por placa no país): maiúsculas, sem hífen nem espaço.
+            const placaNorm = String(d.placa).toUpperCase().replace(/[^A-Z0-9]/g, '')
             // Criar ou localizar veículo
             try {
-              const vExistente = $app.findFirstRecordByData(
-                'veiculos',
-                'placa',
-                d.placa.toUpperCase(),
-              )
+              const vExistente = $app.findFirstRecordByData('veiculos', 'placa', placaNorm)
               veiculoId = vExistente.id
             } catch (_) {
               const veiculosCol = $app.findCollectionByNameOrId('veiculos')
               const novoVeiculo = new Record(veiculosCol)
-              novoVeiculo.set('placa', d.placa.toUpperCase())
+              novoVeiculo.set('placa', placaNorm)
               novoVeiculo.set('marca', d.marca || '')
               novoVeiculo.set('modelo', d.modelo || '')
               novoVeiculo.set('ano', d.ano ? parseInt(d.ano, 10) : 0)

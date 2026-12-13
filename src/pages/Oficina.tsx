@@ -41,6 +41,7 @@ import {
   BookOpen,
 } from 'lucide-react'
 import { OfertaKit } from '@/components/catalogo/OfertaKit'
+import { filtrarKitsCatalogo } from '@/lib/kits'
 import { NIVEL_PRINCIPAL, ROTULO_NIVEL, itensDoNivel, type NivelKit } from '@/lib/niveisKit'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -123,6 +124,12 @@ export const Oficina: React.FC = () => {
   const [modalKitAdicionarOpen, setModalKitAdicionarOpen] = useState(false)
   const [kitVisualizando, setKitVisualizando] = useState<KitCatalogo | null>(null)
   const [adicionandoKit, setAdicionandoKit] = useState(false)
+
+  // Kits do catálogo filtrados pelo modelo do veículo da O.S. aberta; se nenhum casar, todos.
+  const kitsDoVeiculo = useMemo(() => {
+    const v = selectedOS?.expand?.veiculo_id
+    return filtrarKitsCatalogo(catalogoKits, { marca: v?.marca, modelo: v?.modelo })
+  }, [catalogoKits, selectedOS])
 
   // Drag & drop state
   const [draggedOSId, setDraggedOSId] = useState<string | null>(null)
@@ -931,7 +938,7 @@ export const Oficina: React.FC = () => {
                         className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
-                        {catalogoKits.length})
+                        {kitsDoVeiculo.lista.length})
                       </Button>
                     </div>
 
@@ -1089,7 +1096,7 @@ export const Oficina: React.FC = () => {
                         className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 px-3 rounded-lg shadow-sm"
                       >
                         <Layers className="w-3.5 h-3.5 mr-1.5" />+ Adicionar Kit Completo (
-                        {catalogoKits.length})
+                        {kitsDoVeiculo.lista.length})
                       </Button>
                     </div>
 
@@ -1373,7 +1380,18 @@ export const Oficina: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {catalogoKits.map((k) => (
+                {selectedOS?.expand?.veiculo_id?.modelo && !kitsDoVeiculo.filtrado ? (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    Nenhum kit cadastrado para{' '}
+                    <strong>{selectedOS.expand.veiculo_id.modelo}</strong> — mostrando todos os kits
+                    para você escolher.
+                  </p>
+                ) : selectedOS?.expand?.veiculo_id?.modelo && kitsDoVeiculo.filtrado ? (
+                  <p className="rounded-lg bg-blue-50 px-3 py-2 text-[11px] text-[#1D4ED8]">
+                    Kits para <strong>{selectedOS.expand.veiculo_id.modelo}</strong>.
+                  </p>
+                ) : null}
+                {kitsDoVeiculo.lista.map((k) => (
                   <div
                     key={k.id}
                     className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 transition-all hover:border-slate-300 hover:bg-white"

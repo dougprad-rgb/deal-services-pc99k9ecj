@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { offlineSync } from '@/services/offlineSync'
 import { agendamentoService, osDoChecklist, type OsDoChecklist } from '@/services/agendamento'
 import type { ChecklistItem, OrdemServico, Veiculo } from '@/types'
-import { formatDocumento, formatPhone, formatPlaca } from '@/lib/formatters'
+import { formatDocumento, formatPhone, formatPlaca, normalizarPlaca } from '@/lib/formatters'
 import {
   Check,
   AlertTriangle,
@@ -1014,7 +1014,7 @@ export const Recepcao: React.FC = () => {
     const statusOS = enviarParaOficina ? 'em_andamento' : 'rascunho'
     const payload = {
       empresa_id: empresaAtiva.id,
-      placa: placa.toUpperCase(),
+      placa: normalizarPlaca(placa),
       marca: marcaEfetiva,
       modelo,
       ano: ano ? parseInt(ano, 10) : undefined,
@@ -1065,16 +1065,18 @@ export const Recepcao: React.FC = () => {
         clienteId = novoCl.id
       }
 
-      // 2. Cria ou atualiza veículo
+      // 2. Cria ou atualiza veículo. Placa é única no país (um veículo por placa): busca e grava
+      // sempre normalizada, então o mesmo carro é reaproveitado em vez de duplicar.
+      const placaNorm = normalizarPlaca(placa)
       let veiculoId = ''
       try {
         const vExistente = await pb
           .collection('veiculos')
-          .getFirstListItem(`placa = "${placa.toUpperCase()}"`)
+          .getFirstListItem(`placa = "${placaNorm}"`)
         veiculoId = vExistente.id
       } catch (_) {
         const novoV = await pb.collection('veiculos').create({
-          placa: placa.toUpperCase(),
+          placa: placaNorm,
           marca: marcaEfetiva,
           modelo,
           ano: ano ? parseInt(ano, 10) : undefined,
@@ -1151,6 +1153,11 @@ export const Recepcao: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Erro ao salvar recepção:', err)
+      // Placa já cadastrada (índice único): não dá para enfileirar offline, só avisar.
+      if (err?.response?.data?.placa || err?.data?.data?.placa) {
+        toast.error('Já existe um veículo com esta placa. Confira a placa digitada.')
+        return
+      }
       toast.error('Erro ao salvar no servidor. Salvando na fila offline...')
       offlineSync.enqueue('recepcao', payload)
     } finally {

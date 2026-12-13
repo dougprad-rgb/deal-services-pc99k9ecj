@@ -324,6 +324,17 @@ export interface KitItemPeca {
   tipo_produto?: string
 }
 
+/** Alvo do kit: um modelo específico ou uma família inteira do ERP (só o que o cardápio já traz). */
+export interface ModeloKit {
+  tipo: 'modelo' | 'familia'
+  marca?: string
+  familia?: string
+  familia_codigo?: number
+  /** Só no tipo 'modelo'. */
+  modelo_chave?: string
+  modelo_nome?: string
+}
+
 export interface KitCatalogo extends RecordModel {
   nome: string
   descricao?: string
@@ -334,6 +345,8 @@ export interface KitCatalogo extends RecordModel {
   preco_total: number
   ativo: boolean
   empresa_id: string
+  /** Modelos/famílias do veículo a que o kit se aplica (vazio = qualquer veículo). */
+  modelos?: ModeloKit[]
 }
 
 export type TipoDePara = 'tipo_os' | 'kit' | 'servico' | 'peca'

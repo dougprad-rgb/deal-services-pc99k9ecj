@@ -9,6 +9,7 @@ import type {
   UnidadePeca,
   KitItemServico,
   KitItemPeca,
+  ModeloKit,
 } from '@/types'
 import { formatCurrency } from '@/lib/formatters'
 import {
@@ -55,6 +56,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import { CardapioModelos } from '@/components/catalogo/CardapioModelos'
+import { ModelosDoKit } from '@/components/catalogo/ModelosDoKit'
 import { GradeDoKit, linhasDoKit } from '@/components/catalogo/GradeDoKit'
 import { BuscaItemKit } from '@/components/catalogo/BuscaItemKit'
 import {
@@ -138,6 +140,7 @@ export const Catalogo: React.FC = () => {
     ativo: true,
     itens_servicos: [] as KitItemServico[],
     itens_pecas: [] as KitItemPeca[],
+    modelos: [] as ModeloKit[],
   })
 
   // Exclusão
@@ -343,6 +346,7 @@ export const Catalogo: React.FC = () => {
       ativo: true,
       itens_servicos: [],
       itens_pecas: [],
+      modelos: [],
     })
     setModalKitOpen(true)
   }
@@ -357,6 +361,7 @@ export const Catalogo: React.FC = () => {
       ativo: item.ativo !== false,
       itens_servicos: item.itens_servicos || [],
       itens_pecas: item.itens_pecas || [],
+      modelos: item.modelos || [],
     })
     setModalKitOpen(true)
     void qualificarPecas(item.itens_pecas || [], 'nao')
@@ -602,6 +607,8 @@ export const Catalogo: React.FC = () => {
           desconto_percentual: percDescontoKit,
           preco_total: totalCalculadoKit,
           ativo: kitForm.ativo,
+          // Modelos do veículo (opcional): vazio = vale para qualquer veículo.
+          modelos: kitForm.modelos,
           // Itens da fábrica nas primeiras posições.
           itens_servicos: ordenarPorNivel(kitForm.itens_servicos),
           itens_pecas: ordenarPorNivel(kitForm.itens_pecas),
@@ -616,6 +623,8 @@ export const Catalogo: React.FC = () => {
           desconto_percentual: percDescontoKit,
           preco_total: totalCalculadoKit,
           ativo: kitForm.ativo,
+          // Modelos do veículo (opcional): vazio = vale para qualquer veículo.
+          modelos: kitForm.modelos,
           // Itens da fábrica nas primeiras posições.
           itens_servicos: ordenarPorNivel(kitForm.itens_servicos),
           itens_pecas: ordenarPorNivel(kitForm.itens_pecas),
@@ -1628,6 +1637,15 @@ export const Catalogo: React.FC = () => {
                 className="text-xs"
               />
             </div>
+
+            {/* Modelos do veículo a que o kit se aplica (marca da loja + família + modelo do ERP) */}
+            {empresaAtiva ? (
+              <ModelosDoKit
+                empresaId={empresaAtiva.id}
+                modelos={kitForm.modelos}
+                onChange={(m) => setKitForm((prev) => ({ ...prev, modelos: m }))}
+              />
+            ) : null}
 
             {/* MONTAGEM VISUAL: Selecionar do catálogo */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
