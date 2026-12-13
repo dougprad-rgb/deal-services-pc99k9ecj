@@ -42,12 +42,21 @@ export const formatDocumento = (val: string): string => {
 
 export const formatPlaca = (val: string): string => {
   if (!val) return ''
-  const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const clean = normalizarPlaca(val)
   if (clean.length > 3) {
     return clean.slice(0, 3) + '-' + clean.slice(3, 7)
   }
   return clean
 }
+
+/**
+ * Forma canônica da placa para GRAVAR e COMPARAR: maiúsculas, sem hífen, espaço ou pontuação
+ * ("abc-1d23" e "ABC1D23" viram "ABC1D23"). Pela regra nacional uma placa é um único veículo;
+ * gravar sempre normalizada faz o índice único de `veiculos.placa` barrar qualquer duplicata.
+ * Para EXIBIR use formatPlaca.
+ */
+export const normalizarPlaca = (val: string | undefined | null): string =>
+  (val || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 export const formatDate = (dateStr: string | undefined | null): string => {
   if (!dateStr) return '-'

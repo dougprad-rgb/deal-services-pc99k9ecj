@@ -39,9 +39,11 @@ routerAdd(
       return e.json(200, { success: true, os_id: ja.id, repetido: true })
     }
 
+    // Placa canônica (regra nacional: um veículo por placa): maiúsculas, sem hífen nem espaço,
+    // igual ao web. Grava e busca sempre assim, para o índice único barrar duplicata.
     const placa = String(b.placa || '')
-      .trim()
       .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
     const nome = String(b.cliente_nome || '').trim()
     const telefone = String(b.cliente_telefone || '').trim()
     if (!placa || !nome || !telefone) {
@@ -84,12 +86,11 @@ routerAdd(
         if (documento.length === 11 || documento.length === 14) cliente.set('documento', documento)
         tx.save(cliente)
 
+        // Placa é um único veículo no país: busca pela placa (sem filtrar empresa) e reaproveita,
+        // para nunca criar um segundo veículo com a mesma placa.
         let veiculo = null
         try {
-          veiculo = tx.findFirstRecordByFilter('veiculos', 'empresa_id = {:e} && placa = {:p}', {
-            e: empresaId,
-            p: placa,
-          })
+          veiculo = tx.findFirstRecordByFilter('veiculos', 'placa = {:p}', { p: placa })
         } catch (_) {}
         if (!veiculo) {
           veiculo = new Record(tx.findCollectionByNameOrId('veiculos'))

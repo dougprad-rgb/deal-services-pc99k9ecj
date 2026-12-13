@@ -5,6 +5,9 @@ export interface VersaoModelo {
   codigo: number
   descricao: string
   codigo_montadora: string
+  /** Família do ERP (FamiliaModelo), quando a loja já sincronizou após passar a trazê-la. */
+  familia?: string
+  familia_codigo?: number
 }
 
 export interface FotoModelo {

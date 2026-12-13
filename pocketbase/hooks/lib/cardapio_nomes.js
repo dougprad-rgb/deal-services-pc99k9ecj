@@ -194,6 +194,9 @@ function agrupar(versoes, marca) {
       codigo: v.codigo,
       descricao: String(v.descricao || '').trim(),
       codigo_montadora: String(v.codigo_montadora || '').trim(),
+      // Família do ERP (FamiliaModelo): usada no cadastro de kit para o modelo do veículo.
+      familia: String(v.familia || '').trim(),
+      familia_codigo: v.familia_codigo || 0,
     })
   })
   // Cadastro mais recente primeiro: o código do modelo no Dealernet cresce com a data de

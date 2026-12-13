@@ -7,8 +7,10 @@ import { CheckCircle2 } from 'lucide-react'
 import { formatCurrency } from '@/lib/formatters'
 import {
   COLUNAS_KIT,
+  LIMITE_ITENS_KIT,
   NIVEL_PRINCIPAL,
   ROTULO_NIVEL,
+  contagemItensKit,
   itensDoNivel,
   ordenarPorNivel,
   totaisDoKit,
@@ -38,6 +40,20 @@ export function OfertaKit(p: {
   const [nivel, setNivel] = useState<NivelKit>(NIVEL_PRINCIPAL)
   const servicos = p.kit.itens_servicos || []
   const pecas = p.kit.itens_pecas || []
+
+  // Kit corrompido (milhares de itens): não renderiza a lista, que travaria a tela.
+  if (contagemItensKit(p.kit) > LIMITE_ITENS_KIT) {
+    return (
+      <div className="space-y-2">
+        <h4 className="text-sm font-bold text-slate-900">{p.kit.nome}</h4>
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+          Este kit tem {contagemItensKit(p.kit)} itens e parece corrompido. Corrija-o no menu{' '}
+          <strong>Catálogo</strong> antes de usar.
+        </p>
+      </div>
+    )
+  }
+
   const todos = [...servicos, ...pecas]
   const totais = totaisDoKit(todos, p.kit.desconto_percentual || 0)
   const dentro = ordenarPorNivel([

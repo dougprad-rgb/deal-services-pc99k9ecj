@@ -19,6 +19,18 @@ export const ROTULO_NIVEL: Record<NivelKit, string> = {
 /** Ordem das colunas na tela: do mais completo ao só da fábrica. */
 export const COLUNAS_KIT: NivelKit[] = ['recomendado', 'intermediario', 'basico', 'fabrica']
 
+/**
+ * Teto de itens de um kit são. Acima disso o kit está corrompido: renderizar milhares de linhas
+ * trava a tela, então não abrimos — mostramos um aviso para corrigir no Catálogo.
+ */
+export const LIMITE_ITENS_KIT = 300
+
+/** Itens de serviço + peça de um kit (para barrar kits corrompidos antes de renderizar). */
+export const contagemItensKit = (k: {
+  itens_servicos?: unknown[] | null
+  itens_pecas?: unknown[] | null
+}) => (k.itens_servicos?.length || 0) + (k.itens_pecas?.length || 0)
+
 type ItemComNivel = { nivel?: string; preco?: number; quantidade?: number }
 
 /** Item sem nível (kits antigos) é da fábrica: entra em todos e o kit fica como era. */
