@@ -757,6 +757,11 @@ export const Oficina: React.FC = () => {
                     Proprietário: {selectedOS.expand?.cliente_id?.nome} •{' '}
                     {selectedOS.expand?.cliente_id?.telefone}
                   </p>
+                  {selectedOS.reclamacao_cliente && (
+                    <p className="text-xs text-slate-700 mt-1">
+                      <span className="font-bold">Reclamação do cliente:</span> {selectedOS.reclamacao_cliente}
+                    </p>
+                  )}
                 </div>
 
                 <div className="text-right">

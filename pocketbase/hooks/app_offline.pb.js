@@ -4,7 +4,7 @@
  *  POST /backend/v1/app/checklist
  *    { id_local, empresa_id, agendamento_id?, placa, marca, modelo, ano, cor, km,
  *      cliente_nome, cliente_telefone, cliente_email, cliente_documento?, consultor_nome, status,
- *      data_entrada, itens_checklist, fotos_veiculo }
+ *      data_entrada, itens_checklist, fotos_veiculo, reclamacao_cliente? }
  *  Cria (ou acha) cliente e veículo e abre a O.S. do checklist numa transação só; marca o
  *  agendamento como atendido. As fotos já chegam enviadas (refs pbfile:). Idempotente pelo
  *  id_local: o mesmo envio repetido devolve a O.S. já criada. Checklist revisto (outro id_local,
@@ -146,6 +146,10 @@ routerAdd(
         os.set('itens_checklist', itens)
         os.set('fotos_veiculo', Array.isArray(b.fotos_veiculo) ? b.fotos_veiculo : [])
         if (b.consultor_nome) os.set('consultor_nome', String(b.consultor_nome))
+        // O que o cliente relatou no balcão; a revisão do checklist pode corrigir ou apagar.
+        if (b.reclamacao_cliente !== undefined) {
+          os.set('reclamacao_cliente', String(b.reclamacao_cliente || '').trim().slice(0, 1000))
+        }
         revisto = !os.isNew()
         tx.save(os)
         osId = os.id

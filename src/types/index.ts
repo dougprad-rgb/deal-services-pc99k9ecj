@@ -201,6 +201,8 @@ export interface OrdemServico extends RecordModel {
   status_envio_whatsapp: WhatsAppEnvioStatus
   motivo_recusa?: string
   consultor_nome?: string
+  /** O que o cliente relatou no balcão da recepção. */
+  reclamacao_cliente?: string
   agendamento_id?: string
   motivo_perda_consultor?: MotivoPerda
   valor_aprovado?: number
