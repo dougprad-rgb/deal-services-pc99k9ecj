@@ -3284,6 +3284,52 @@ routerAdd(
     }
 
     /**
+     * Venda do atendimento na O.S. local (relatório de vendas): valor orçado, valor autorizado
+     * e o status (aprovado / parcialmente_aprovado / recusado), lidos do orçamento ou da O.S.
+     * do Dealernet (itens recusados vêm com status CAN). Grava sem hooks: a O.S. já existe no
+     * Dealernet e a mudança de status não pode entrar na fila de integração (abriria outra).
+     */
+    const registrarVenda = (osLocalId, servicos) => {
+      if (!osLocalId || !servicos || !servicos.length) return
+      const c = contarAutorizacao(servicos)
+      if (c.PEN > 0) return
+      let total = 0
+      let aprovado = 0
+      const somar = (valor, status) => {
+        total += valor
+        if (status !== 'CAN') aprovado += valor
+      }
+      for (const sv of servicos) {
+        // Serviço: preço da hora × horas do TMO.
+        somar(
+          sv.valor * (sv.tempo > 0 ? sv.tempo : 1) * (sv.quantidade || 1) - (sv.desconto || 0),
+          sv.status,
+        )
+        for (const p of sv.pecas) somar(p.valor * (p.quantidade || 1) - (p.desconto || 0), p.status)
+      }
+      total = Math.round(total * 100) / 100
+      aprovado = Math.round(aprovado * 100) / 100
+      const status = !c.AUT ? 'recusado' : c.CAN ? 'parcialmente_aprovado' : 'aprovado'
+      try {
+        const rec = $app.findRecordById('ordens_servico', osLocalId)
+        if (['concluido', 'em_andamento', 'aguardando_pecas'].indexOf(rec.getString('status')) >= 0)
+          return
+        if (
+          rec.getString('status') === status &&
+          rec.getFloat('valor_total') === total &&
+          rec.getFloat('valor_aprovado') === aprovado
+        )
+          return
+        rec.set('status', status)
+        rec.set('valor_total', total)
+        rec.set('valor_aprovado', aprovado)
+        $app.unsafeWithoutHooks().save(rec)
+      } catch (err) {
+        console.log('[dealernet] falha ao registrar a venda da O.S. local: ' + err)
+      }
+    }
+
+    /**
      * Grava no orçamento do Dealernet a resposta do cliente, item a item. Lê o orçamento,
      * troca só o StatusAutorizacao dos itens decididos e devolve o mesmo Sdt_oficina pela
      * operação ORCAMENTO (Chave = número do orçamento). Depois relê para conferir.
@@ -3478,6 +3524,7 @@ routerAdd(
       const avarias = []
       if (agRec) {
         const ck = situacaoChecklist(agRec.id)
+        registrarVenda(ck.osId, lido.servicos)
         if (ck.osId) {
           try {
             const itens =
@@ -3869,6 +3916,7 @@ routerAdd(
       // sem orçamento, é aberta com os itens da tela.
       const orcamentoAg = inteiro(agLocal.getString('orcamento_dealernet'))
       let autorizados = 0
+      let servicosDoOrcamento = null
       let corpo = ''
       if (orcamentoAg) {
         const orc = lerSdtOficina(orcamentoAg, 'ORC')
@@ -3892,6 +3940,7 @@ routerAdd(
           })
         }
         autorizados = c.AUT
+        servicosDoOrcamento = orc.servicos
       } else {
         // Com orçamento, a O.S. herda o Tipo de O.S. escolhido nele; sem, vale o da tela.
         if (!tipoOs) {
@@ -3955,6 +4004,7 @@ routerAdd(
             const osLocal = $app.findRecordById('ordens_servico', checklist.osId)
             osLocal.set('os_dealernet', String(numeroOs))
             $app.save(osLocal)
+            if (servicosDoOrcamento) registrarVenda(checklist.osId, servicosDoOrcamento)
             // O KM aceito pelo Dealernet na abertura vale para os próximos orçamentos.
             try {
               const v = $app.findRecordById('veiculos', osLocal.getString('veiculo_id'))
