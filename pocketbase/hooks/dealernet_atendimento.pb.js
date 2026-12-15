@@ -4471,6 +4471,30 @@ routerAdd(
           (ret.mensagem || 'Dealernet não devolveu o número do orçamento.')
 
       let orcamentos = anteriores
+      // O Dealernet pode gravar os itens do orçamento novo já como autorizados (AUT), conforme a
+      // configuração da loja. A autorização é do cliente: os itens voltam a pendentes (PEN) e o
+      // cliente responde Sim/Não no atendimento ou no link. Falhar aqui não desfaz o orçamento.
+      let avisoAutorizacao = ''
+      if (sucesso) {
+        try {
+          const lido = lerSdtOficina(ret.chave, 'ORC')
+          const pendentes = {}
+          ;(lido.servicos || []).forEach((sv) => {
+            if (sv.status === 'AUT') pendentes['S:' + sv.chave] = 'PEN'
+            ;(sv.pecas || []).forEach((pc) => {
+              if (pc.status === 'AUT') pendentes['P:' + pc.chave] = 'PEN'
+            })
+          })
+          if (Object.keys(pendentes).length) {
+            const r = gravarAutorizacao(ret.chave, pendentes)
+            if (r.erro) avisoAutorizacao = r.erro
+          }
+        } catch (err) {
+          avisoAutorizacao = String(err)
+        }
+        if (avisoAutorizacao)
+          console.log('[dealernet] orçamento ' + ret.chave + ' sem itens pendentes: ' + avisoAutorizacao)
+      }
       if (sucesso) {
         if (!complementar) {
           try {
@@ -4524,6 +4548,7 @@ routerAdd(
         validade: validade,
         email: email,
         envio: envio,
+        aviso_autorizacao: avisoAutorizacao,
         mensagem: mensagem,
       })
     }
