@@ -3384,7 +3384,12 @@ routerAdd(
       let itensAntes = 0
       if (osAberta) {
         const antes = lerSdtOficina(osAberta, 'OS')
-        if (!antes.erro) itensAntes = antes.servicos.reduce((n, s) => n + 1 + s.pecas.length, 0)
+        if (!antes.erro)
+          itensAntes = antes.servicos.reduce(
+            (n, s) =>
+              n + (s.status !== 'CAN' ? 1 : 0) + s.pecas.filter((p) => p.status !== 'CAN').length,
+            0,
+          )
       }
       // Data prometida: hoje às 18h (Brasília); depois das 17h, amanhã às 18h.
       const agora = new Date(Date.now() - 3 * 60 * 60 * 1000)
@@ -3416,22 +3421,26 @@ routerAdd(
       if (os.erro) {
         aviso = 'Não foi possível conferir os itens da O.S.: ' + os.erro
       } else {
+        // O Dealernet leva para a O.S. também as linhas que o cliente recusou, mas como CAN
+        // (canceladas, sem cobrança): isso é o esperado e não conta. Alarme só para PEN, que
+        // entraria na O.S. sem a resposta do cliente.
         const naoAutorizados = []
         let itens = 0
         for (const s of os.servicos) {
-          itens += 1 + s.pecas.length
-          if (s.status === 'CAN' || s.status === 'PEN') naoAutorizados.push(s.referencia)
+          if (s.status !== 'CAN') itens += 1
+          if (s.status === 'PEN') naoAutorizados.push(s.referencia)
           for (const p of s.pecas) {
-            if (p.status === 'CAN' || p.status === 'PEN') naoAutorizados.push(p.referencia)
+            if (p.status !== 'CAN') itens += 1
+            if (p.status === 'PEN') naoAutorizados.push(p.referencia)
           }
         }
         if (naoAutorizados.length) {
           aviso =
             'Atenção: a O.S. ' +
             ret.chave +
-            ' recebeu itens não autorizados (' +
+            ' recebeu itens sem a resposta do cliente (' +
             naoAutorizados.join(', ') +
-            '). Retire-os no Dealernet.'
+            '). Confira no Dealernet.'
         } else if (itens !== itensAntes + autorizados) {
           aviso =
             'A O.S. ' +
@@ -4100,7 +4109,8 @@ routerAdd(
       const itens = []
       for (const sv of lido.servicos) {
         if (sv.status !== 'CAN') {
-          total += sv.valor * (sv.quantidade || 1) - (sv.desconto || 0)
+          // Serviço: preço da hora × horas do TMO.
+          total += sv.valor * (sv.tempo > 0 ? sv.tempo : 1) * (sv.quantidade || 1) - (sv.desconto || 0)
           itens.push(sv.descricao || sv.referencia)
         }
         for (const p of sv.pecas) {

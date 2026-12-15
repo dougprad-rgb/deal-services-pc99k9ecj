@@ -44,6 +44,9 @@ function montarOS(o) {
     encerrada_em: data(wf.txt(t, 'DataEncerramento')),
     condicao_pagamento: wf.num(t, 'CondicaoPagamento'),
   }))
+  // Item que o cliente recusou: o Dealernet o deixa na O.S. como "Cancelada" (ou "Não
+  // Autorizada"), sem cobrança; fica fora do total.
+  const recusado = (st) => /^(cancelad|n[ãa]o autorizad)/i.test(String(st || '').trim())
   let total = 0
   const servicos = wf.filhos(wf.filho(o, 'Servicos'), 'Servico').map((s) => {
     const pecas = wf.filhos(wf.filho(s, 'Produtos'), 'Produto').map((p) => ({
@@ -79,9 +82,14 @@ function montarOS(o) {
         observacao: wf.txt(m, 'Observacao').trim(),
       })),
     }
-    if (sv.cobrar && sv.autorizacao !== 'Não Autorizada') {
-      total += sv.valor * sv.quantidade - sv.desconto
-      pecas.forEach((p) => (total += p.valor * p.quantidade - p.desconto))
+    if (sv.cobrar && !recusado(sv.autorizacao)) {
+      // Serviço: ValorUnitario é o preço da hora; o TMO custa tempo × valor-hora.
+      total += sv.valor * (sv.tempo > 0 ? sv.tempo : 1) * sv.quantidade - sv.desconto
+      // A peça recusada pelo cliente fica na O.S. como "Cancelada", sem cobrança.
+      pecas.forEach((p) => {
+        if (!recusado(p.autorizacao))
+          total += p.valor * p.quantidade - p.desconto
+      })
     }
     return sv
   })
