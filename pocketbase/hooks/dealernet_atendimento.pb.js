@@ -43,6 +43,7 @@ routerAdd(
       orcamento: 'atendimento',
       orcamento_autorizar: 'atendimento',
       orcamento_incluir_os: 'atendimento',
+      passante_enviar: 'atendimento',
       enviar_orcamento: 'atendimento',
       assinatura_dealernet: 'atendimento',
       sincronizar_pecas: 'cadastros',
@@ -4003,6 +4004,15 @@ routerAdd(
           if (numeroOs && checklist.osId) {
             const osLocal = $app.findRecordById('ordens_servico', checklist.osId)
             osLocal.set('os_dealernet', String(numeroOs))
+            // O número que o consultor conhece (os_dealernet é a chave interna do ERP).
+            try {
+              const fsx = require(`${__hooks}/lib/fastservice.js`)
+              const lida = fsx.consultarOS(cfg, fsx.documentoDaLoja(cfg).documento, {
+                chave: inteiro(numeroOs),
+              })
+              if (lida.ok && lida.lista[0] && lida.lista[0].numero)
+                osLocal.set('os_numero', lida.lista[0].numero)
+            } catch (_) {}
             $app.save(osLocal)
             if (servicosDoOrcamento) registrarVenda(checklist.osId, servicosDoOrcamento)
             // O KM aceito pelo Dealernet na abertura vale para os próximos orçamentos.
@@ -4766,6 +4776,484 @@ routerAdd(
         os_codigo: sucesso ? conv.ret.chave : 0,
         aviso: conv.aviso,
         orcamentos: orcamentos || [],
+        mensagem: mensagem,
+      })
+    }
+
+    // ------------------------------------------------------------------ passante
+    // Cliente sem agendamento (passante): o orçamento é feito na O.S. do Dealsys e, aprovado
+    // pelo cliente, vai para o Dealernet. Antes, a consulta das O.S. abertas do veículo (pela
+    // placa, conferindo o chassi): o consultor vincula o orçamento a uma delas ou abre uma
+    // nova. Nos dois casos os serviços e as peças aprovados entram no Dealernet, cada um pelo
+    // código do De/Para (ou pelo código da peça no catálogo da loja).
+
+    /** Código do item no Dealernet a partir da descrição na O.S. ("[Kit · Nível] Nome"). */
+    const codigoDealernetDoItem = (tipo, descricao) => {
+      const nome = String(descricao || '')
+        .replace(/^\s*\[[^\]]*\]\s*/, '')
+        .trim()
+      if (!nome) return ''
+      const deParaDe = (filtro, params) => {
+        try {
+          const dp = $app.findFirstRecordByFilter(
+            'de_para',
+            'empresa_id = {:empresa} && tipo = {:tipo} && ativo = true && ' + filtro,
+            Object.assign({ empresa: empresaId, tipo: tipo }, params),
+          )
+          return dp.getString('codigo_dealernet').trim()
+        } catch (_) {
+          return ''
+        }
+      }
+      let cat = null
+      try {
+        cat = $app.findFirstRecordByFilter(
+          tipo === 'servico' ? 'servicos_catalogo' : 'pecas_catalogo',
+          'empresa_id = {:empresa} && nome = {:nome}',
+          { empresa: empresaId, nome: nome },
+        )
+      } catch (_) {}
+      if (cat) {
+        const doCatalogo = deParaDe('registro_id = {:reg}', { reg: cat.id })
+        if (doCatalogo) return doCatalogo
+        if (tipo === 'peca' && cat.getString('codigo').trim()) return cat.getString('codigo').trim()
+      }
+      return deParaDe('(registro_nome = {:nome} || descricao = {:nome})', { nome: nome })
+    }
+
+    /**
+     * Itens aprovados da O.S. local no formato do envio ao Dealernet. No Dealernet toda peça
+     * fica dentro de um serviço: a peça de um kit vai no primeiro serviço do mesmo kit; a
+     * avulsa, no primeiro serviço da O.S. → { servicos, semCodigo, erro }
+     */
+    const itensDoPassante = (osLocalId) => {
+      const ler = (colecao) => {
+        try {
+          return $app
+            .findRecordsByFilter(colecao, 'ordem_id = {:os}', 'created', 500, 0, { os: osLocalId })
+            .filter((r) => r.getString('status') !== 'recusado')
+        } catch (_) {
+          return []
+        }
+      }
+      const rotulo = (d) => {
+        const m = /^\s*\[([^\]]*)\]/.exec(String(d || ''))
+        return m ? m[1].trim() : ''
+      }
+      const semCodigo = []
+      const servicos = ler('servicos_os').map((r) => {
+        const ref = codigoDealernetDoItem('servico', r.getString('descricao'))
+        if (!ref) semCodigo.push(r.getString('descricao'))
+        return {
+          referencia: ref,
+          quantidade: r.getInt('quantidade') || 1,
+          rotulo: rotulo(r.getString('descricao')),
+          pecas: [],
+        }
+      })
+      const pecas = ler('pecas_os')
+      for (const r of pecas) {
+        const ref = codigoDealernetDoItem('peca', r.getString('descricao'))
+        if (!ref) semCodigo.push(r.getString('descricao'))
+        const kit = rotulo(r.getString('descricao'))
+        const dono = servicos.filter((s) => kit && s.rotulo === kit)[0] || servicos[0]
+        if (dono) dono.pecas.push({ referencia: ref, quantidade: r.getInt('quantidade') || 1 })
+      }
+      if (!servicos.length) {
+        return {
+          servicos: [],
+          semCodigo: semCodigo,
+          erro: pecas.length
+            ? 'No Dealernet toda peça entra num serviço: inclua na O.S. o serviço (TMO) das peças.'
+            : 'A O.S. não tem serviço aprovado para levar ao Dealernet.',
+        }
+      }
+      return {
+        servicos: servicos.map((s) => ({
+          referencia: s.referencia,
+          quantidade: s.quantidade,
+          pecas: s.pecas,
+        })),
+        semCodigo: semCodigo,
+        erro: '',
+      }
+    }
+
+    /** O.S. local do passante, com veículo e cliente. → { os, veiculo, cliente, erro } */
+    const lerPassante = (osLocalId) => {
+      let os = null
+      try {
+        os = $app.findRecordById('ordens_servico', String(osLocalId || ''))
+      } catch (_) {}
+      if (!os || os.getString('empresa_id') !== empresaId) {
+        return { erro: 'O.S. não encontrada nesta loja.' }
+      }
+      let veiculo = null
+      let cliente = null
+      try {
+        veiculo = $app.findRecordById('veiculos', os.getString('veiculo_id'))
+      } catch (_) {}
+      try {
+        cliente = $app.findRecordById('clientes', os.getString('cliente_id'))
+      } catch (_) {}
+      if (!veiculo || !veiculo.getString('placa')) {
+        return { erro: 'A O.S. não tem veículo com placa.' }
+      }
+      return { os: os, veiculo: veiculo, cliente: cliente, erro: '' }
+    }
+
+    /** O.S. abertas do veículo no Dealernet (últimos 120 dias), pela placa e chassi. */
+    const osAbertasDoVeiculo = (placa, chassi) => {
+      const fs = require(`${__hooks}/lib/fastservice.js`)
+      const loja = fs.documentoDaLoja(cfg)
+      if (!loja.documento) return { erro: loja.erro }
+      const dia = 86400000
+      let fim = Date.now() - 3 * 3600 * 1000
+      const achadas = []
+      for (let i = 0; i < 2; i++) {
+        const ini = fim - 59 * dia
+        const r = fs.consultarOS(cfg, loja.documento, {
+          placa: placa,
+          de: new Date(ini).toISOString().slice(0, 10),
+          ate: new Date(fim).toISOString().slice(0, 10),
+        })
+        if (!r.ok) return { erro: r.erro }
+        for (const o of r.lista) {
+          if (!achadas.some((x) => x.chave === o.chave)) achadas.push(o)
+        }
+        fim = ini - dia
+      }
+      const chassiOk = (o) =>
+        !chassi || !o.chassi || o.chassi.toUpperCase() === String(chassi).toUpperCase()
+      const aberta = (o) =>
+        o.tipos.length > 0 &&
+        o.tipos.some((t) => !t.encerrada_em && !/cancel/i.test(t.situacao || ''))
+      return {
+        lista: achadas
+          .filter((o) => chassiOk(o) && aberta(o))
+          .sort((a, b) => (b.data || '').localeCompare(a.data || ''))
+          .map((o) => {
+            const t = o.tipos.filter((x) => !x.encerrada_em)[0] || o.tipos[0]
+            return {
+              chave: o.chave,
+              numero: o.numero,
+              data: o.data,
+              cliente_nome: o.cliente_nome,
+              tipo_os: t ? t.tipo : 0,
+              tipo_sigla: t ? t.sigla : '',
+              situacao: t ? t.situacao : '',
+              consultor: t ? t.consultor : '',
+              servicos: o.servicos.length,
+              total: o.total,
+            }
+          }),
+      }
+    }
+
+    /**
+     * Consultores da loja no Dealernet (código e nome), dos agendamentos recebidos: a O.S. do
+     * passante precisa de um, e o Dealsys não liga o usuário dele ao do Dealernet.
+     */
+    const consultoresDaLoja = () => {
+      const vistos = {}
+      try {
+        $app
+          .findRecordsByFilter(
+            'agendamentos',
+            "empresa_id = {:empresa} && consultor_codigo_externo != ''",
+            '-data_agendada',
+            1000,
+            0,
+            { empresa: empresaId },
+          )
+          .forEach((a) => {
+            const codigo = inteiro(a.getString('consultor_codigo_externo'))
+            const nome = a.getString('consultor_nome').trim()
+            if (codigo && !vistos[codigo] && !/^Consultor \d+$/.test(nome)) vistos[codigo] = nome
+          })
+      } catch (_) {}
+      return Object.keys(vistos)
+        .map((c) => ({ codigo: inteiro(c), nome: vistos[c] }))
+        .sort((a, b) => a.nome.localeCompare(b.nome))
+    }
+
+    const placaDoVeiculo = (v) =>
+      String(v.getString('placa') || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+
+    if (acao === 'passante_os_abertas') {
+      const p = lerPassante(body.os_id)
+      if (p.erro) return e.json(200, { success: false, mensagem: p.erro })
+      if (p.os.getString('os_dealernet')) {
+        return e.json(200, {
+          success: false,
+          ja_enviada: true,
+          mensagem: 'Esta O.S. já está no Dealernet (' + p.os.getString('os_dealernet') + ').',
+        })
+      }
+      const itens = itensDoPassante(p.os.id)
+      if (itens.erro) return e.json(200, { success: false, mensagem: itens.erro })
+      if (itens.semCodigo.length) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'Sem código do Dealernet no De/Para: ' +
+            itens.semCodigo.join('; ') +
+            '. Cadastre em Códigos Dealernet ou troque o item por um do ERP.',
+        })
+      }
+      const placa = placaDoVeiculo(p.veiculo)
+      const erp = erpVeiculo(placa, '')
+      if (erp.erro) return e.json(200, { success: false, mensagem: erp.erro })
+      if (!erp.veiculo) {
+        return e.json(200, {
+          success: false,
+          mensagem:
+            'O veículo ' + placa + ' não está cadastrado no Dealernet. Cadastre-o antes de levar o orçamento.',
+        })
+      }
+      const abertas = osAbertasDoVeiculo(placa, erp.veiculo.chassi)
+      if (abertas.erro) return e.json(200, { success: false, mensagem: abertas.erro })
+      return e.json(200, {
+        success: true,
+        placa: placa,
+        chassi: erp.veiculo.chassi,
+        os_abertas: abertas.lista,
+        consultores: consultoresDaLoja(),
+      })
+    }
+
+    if (acao === 'passante_enviar') {
+      const p = lerPassante(body.os_id)
+      if (p.erro) return e.json(200, { success: false, mensagem: p.erro })
+      const situacao = p.os.getString('status')
+      if (situacao !== 'aprovado' && situacao !== 'concluido' && situacao !== 'em_andamento') {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Aprove o orçamento com o cliente antes de levá-lo ao Dealernet.',
+        })
+      }
+      if (p.os.getString('os_dealernet')) {
+        return e.json(200, {
+          success: false,
+          ja_enviada: true,
+          mensagem: 'Esta O.S. já está no Dealernet (' + p.os.getString('os_dealernet') + ').',
+        })
+      }
+      if (!tipoOs) {
+        return e.json(200, { success: false, mensagem: 'Informe o Tipo de O.S.' })
+      }
+      if (!inteiro(body.consultor_codigo)) {
+        return e.json(200, { success: false, mensagem: 'Escolha o consultor da O.S.' })
+      }
+      const itens = itensDoPassante(p.os.id)
+      if (itens.erro) return e.json(200, { success: false, mensagem: itens.erro })
+      if (itens.semCodigo.length) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'Sem código do Dealernet no De/Para: ' + itens.semCodigo.join('; ') + '.',
+        })
+      }
+      const placa = placaDoVeiculo(p.veiculo)
+      const erp = erpVeiculo(placa, '')
+      if (erp.erro) return e.json(200, { success: false, mensagem: erp.erro })
+      if (!erp.veiculo) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O veículo ' + placa + ' não está cadastrado no Dealernet.',
+        })
+      }
+      const osAberta = inteiro(body.os_aberta)
+      let alvo = null
+      if (osAberta) {
+        const abertas = osAbertasDoVeiculo(placa, erp.veiculo.chassi)
+        if (abertas.erro) return e.json(200, { success: false, mensagem: abertas.erro })
+        alvo = abertas.lista.filter((o) => o.chave === osAberta)[0] || null
+        if (!alvo) {
+          return e.json(200, {
+            success: false,
+            mensagem: 'A O.S. escolhida não está mais aberta para o veículo ' + placa + '.',
+          })
+        }
+      }
+
+      // Cliente: o da O.S. aberta; na O.S. nova, o do documento da O.S. local ou o dono do
+      // veículo no Dealernet.
+      const fs = require(`${__hooks}/lib/fastservice.js`)
+      let clienteCodigo = alvo ? fs.clienteDaOS(cfg, alvo.chave) : 0
+      if (!clienteCodigo && p.cliente && soDigitos(p.cliente.getString('documento'))) {
+        const pessoa = erpPessoa({ documento: p.cliente.getString('documento') })
+        if (pessoa.pessoa) clienteCodigo = pessoa.pessoa.codigo
+      }
+      if (!clienteCodigo) clienteCodigo = erp.veiculo.cliente_codigo
+      if (!clienteCodigo) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O cliente não está cadastrado no Dealernet. Cadastre-o antes de abrir a O.S.',
+        })
+      }
+      const km = inteiro(body.km) || p.veiculo.getInt('quilometragem') || erp.veiculo.km
+      if (!km) {
+        return e.json(200, {
+          success: false,
+          corrigir: 'km',
+          km: 0,
+          mensagem: 'Informe o KM atual do veículo.',
+        })
+      }
+
+      // Um envio por vez para a mesma O.S. local (toque duplo, conexão que caiu no meio).
+      const trava = 'passante:' + p.os.id
+      const travadaEm = inteiro($app.store().get(trava))
+      if (travadaEm && Date.now() - travadaEm < 3 * 60 * 1000) {
+        return e.json(200, {
+          success: false,
+          mensagem: 'O orçamento desta O.S. já está sendo enviado. Aguarde alguns segundos.',
+        })
+      }
+      $app.store().set(trava, Date.now())
+
+      // Dados do cabeçalho que o montarSdtOficina lê do corpo do pedido.
+      body.veiculo_codigo = erp.veiculo.codigo
+      body.placa = placa
+      body.km = km
+      body.cliente_codigo = clienteCodigo
+      body.agendamento_codigo = 0
+      body.observacao = String(p.os.getString('reclamacao_cliente') || '').slice(0, 500) || null
+
+      let chave = 0
+      let mensagemErro = ''
+      let aviso = ''
+      let orcamento = 0
+      try {
+        if (!alvo) {
+          // O.S. nova, de passante, com os itens aprovados.
+          const montado = montarSdtOficina(itens.servicos, {})
+          if (montado.erro) {
+            mensagemErro = montado.erro
+          } else {
+            const res = wf.chamar(cfg, 'ORDEMSERVICO', montado.corpo)
+            const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+            if (ret.status === '1' && ret.chave > 0) chave = ret.chave
+            else mensagemErro = ret.mensagem || 'O Dealernet não devolveu o número da O.S.'
+          }
+        } else {
+          // O.S. aberta: o Dealernet só inclui itens numa O.S. pela conversão de um orçamento.
+          // O orçamento é gerado ligado à O.S., com tudo autorizado (o cliente já aprovou), e
+          // convertido nela.
+          const validade = new Date(Date.now() - 3 * 3600 * 1000 + 7 * 86400000)
+            .toISOString()
+            .slice(0, 10)
+          const montado = montarSdtOficina(itens.servicos, {
+            dataValidade: validade + 'T23:59:59',
+            diasPrazoEntrega: 1,
+            osCodigo: alvo.chave,
+          })
+          if (montado.erro) {
+            mensagemErro = montado.erro
+          } else {
+            const res = wf.chamar(cfg, 'ORCAMENTO', montado.corpo)
+            const ret = res.ok ? wf.retorno(res.raiz) : { status: '', mensagem: res.erro, chave: 0 }
+            if (ret.status === '1' && ret.chave > 0) {
+              orcamento = ret.chave
+              const lido = lerSdtOficina(orcamento, 'ORC')
+              if (lido.erro) {
+                mensagemErro = lido.erro
+              } else {
+                const decisoes = {}
+                for (const s of lido.servicos) {
+                  decisoes['S:' + s.chave] = 'AUT'
+                  for (const pc of s.pecas) decisoes['P:' + pc.chave] = 'AUT'
+                }
+                const aut = gravarAutorizacao(orcamento, decisoes)
+                if (aut.erro) {
+                  mensagemErro = aut.erro
+                } else {
+                  const c = contarAutorizacao(aut.servicos)
+                  const conv = converterOrcamento(orcamento, c.AUT, km, alvo.chave)
+                  if (conv.ret.status === '1' && conv.ret.chave > 0) {
+                    chave = conv.ret.chave
+                    aviso = conv.aviso
+                  } else {
+                    mensagemErro =
+                      'O orçamento ' +
+                      orcamento +
+                      ' foi gerado, mas o Dealernet não o incluiu na O.S.: ' +
+                      (conv.ret.mensagem || 'sem resposta.')
+                  }
+                }
+              }
+            } else {
+              mensagemErro = ret.mensagem || 'O Dealernet não gerou o orçamento.'
+            }
+          }
+        }
+      } finally {
+        $app.store().remove(trava)
+      }
+
+      let numero = alvo ? alvo.numero : 0
+      if (chave) {
+        if (!numero) {
+          try {
+            const r = fs.consultarOS(cfg, fs.documentoDaLoja(cfg).documento, { chave: chave })
+            if (r.ok && r.lista[0]) numero = r.lista[0].numero
+          } catch (_) {}
+        }
+        // Sem hooks: a O.S. local não entra na fila de integração genérica.
+        try {
+          const rec = $app.findRecordById('ordens_servico', p.os.id)
+          rec.set('os_dealernet', String(chave))
+          if (numero) rec.set('os_numero', numero)
+          $app.unsafeWithoutHooks().save(rec)
+        } catch (err) {
+          console.log('[dealernet] passante: falha ao gravar a O.S. ' + chave + ' na O.S. local: ' + err)
+        }
+      }
+      const mensagem = chave
+        ? (alvo
+            ? 'Orçamento incluído na O.S. ' + (numero || chave) + ' do Dealernet.'
+            : 'O.S. ' + (numero || chave) + ' aberta no Dealernet.') + (aviso ? ' ' + aviso : '')
+        : 'O Dealernet não ' +
+          (alvo ? 'incluiu o orçamento na O.S. ' + alvo.numero : 'abriu a O.S.') +
+          ': ' +
+          mensagemErro
+
+      try {
+        const log = new Record($app.findCollectionByNameOrId('integracoes_logs'))
+        log.set('empresa_id', empresaId)
+        log.set('direcao', 'envio')
+        log.set('entidade', 'ordem_servico')
+        log.set('registro_id', chave ? String(chave) : 'passante ' + p.os.id)
+        log.set('status', chave ? 'sucesso' : 'erro')
+        log.set('mensagem', mensagem.slice(0, 1000))
+        log.set('payload_enviado', {
+          operacao: alvo ? 'ORCAMENTO + OFICINAORCAMENTOCONFIRMA' : 'ORDEMSERVICO',
+          passante: p.os.id,
+          os_aberta: alvo ? alvo.chave : undefined,
+          orcamento: orcamento || undefined,
+          cliente: clienteCodigo,
+          veiculo: erp.veiculo.codigo,
+          placa: placa,
+          km: km,
+          tipo_os: tipoOs,
+          consultor: inteiro(body.consultor_codigo),
+          servicos: itens.servicos,
+        })
+        log.set('payload_recebido', { chave: chave, numero: numero, erro: mensagemErro })
+        $app.save(log)
+      } catch (_) {}
+
+      const corrigirKm = !chave && erroDeKm(mensagemErro)
+      return e.json(200, {
+        success: !!chave,
+        os_codigo: chave,
+        os_numero: numero,
+        orcamento_codigo: orcamento || undefined,
+        aviso: aviso,
+        corrigir: corrigirKm ? 'km' : undefined,
+        km: km,
         mensagem: mensagem,
       })
     }
