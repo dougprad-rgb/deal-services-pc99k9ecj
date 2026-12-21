@@ -24,11 +24,13 @@ routerAdd(
     let clienteNome = 'Cliente'
     let clienteTelefone = ''
     let clienteDocumento = ''
+    let clienteEmail = ''
     try {
       const cliente = $app.findRecordById('clientes', ordem.getString('cliente_id'))
       clienteNome = cliente.getString('nome')
       clienteTelefone = cliente.getString('telefone')
       clienteDocumento = cliente.getString('documento')
+      clienteEmail = cliente.getString('email')
     } catch (_) {}
     const senhaLink = require(`${__hooks}/lib/senha_link.js`)
     const senha = senhaLink.senhaEsperada(clienteDocumento, clienteTelefone)
@@ -93,13 +95,51 @@ routerAdd(
     // API oficial (Meta Cloud): número da empresa (Integração > WhatsApp) ou o do servidor.
     // Sem nenhum dos dois, link wa.me.
     const canais = require(`${__hooks}/lib/canais.js`)
-    const cred = canais.whatsapp(ordem.getString('empresa_id'))
+    // canal: whatsapp (padrão), email, sms ou link (só o link, para o cliente aprovar na tela
+    // do aparelho do consultor).
+    const canal = ['email', 'sms', 'link'].indexOf(body.canal) >= 0 ? body.canal : 'whatsapp'
+    const cred = canal === 'whatsapp' ? canais.whatsapp(ordem.getString('empresa_id')) : null
+    const senhaDica = senha ? senhaLink.dica(senha.tipo) : ''
 
     let metaEnviado = false
     let responseData = {}
     let metaErro = ''
 
-    if (cred && cleanPhone) {
+    if (canal === 'email') {
+      if (clienteEmail.indexOf('@') < 0)
+        return e.json(200, { success: false, mensagem: 'O cliente não tem e-mail no cadastro.' })
+      const esc = (t) =>
+        String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      const r = canais.enviarEmail(ordem.getString('empresa_id'), {
+        para: clienteEmail,
+        assunto: 'Orçamento do ' + veiculoInfo + ' — ' + empresaNome,
+        html:
+          '<p>' +
+          esc(mensagemTexto.split(linkAprovacao)[0]).replace(/\*/g, '').replace(/\n/g, '<br>') +
+          '<a href="' +
+          linkAprovacao +
+          '">Ver e aprovar o orçamento</a></p>' +
+          (senhaDica ? '<p>Para abrir, use como senha ' + esc(senhaDica) + '.</p>' : ''),
+        nomeLoja: empresaNome,
+      })
+      if (!r.ok) return e.json(200, { success: false, mensagem: r.erro })
+    } else if (canal === 'sms') {
+      if (!cleanPhone)
+        return e.json(200, { success: false, mensagem: 'O cliente não tem celular no cadastro.' })
+      const r = canais.enviarSms(
+        ordem.getString('empresa_id'),
+        cleanPhone,
+        empresaNome +
+          ': seu orçamento (' +
+          valorFormatado +
+          ') está pronto. Veja e aprove: ' +
+          linkAprovacao +
+          (senhaDica ? ' Para abrir, use ' + senhaDica + '.' : ''),
+      )
+      if (!r.ok) return e.json(200, { success: false, mensagem: r.erro })
+    } else if (canal === 'link') {
+      // Nada é enviado: o consultor mostra o orçamento ao cliente no aparelho.
+    } else if (cred && cleanPhone) {
       const env = canais.enviarWhatsapp(cred, cleanPhone, mensagemTexto, true)
       if (env.ok) {
         metaEnviado = true
@@ -129,6 +169,19 @@ routerAdd(
     }
 
     $app.save(ordem)
+    if (canal !== 'whatsapp')
+      return e.json(200, {
+        success: true,
+        canal: canal,
+        linkAprovacao: linkAprovacao,
+        senhaDica: senhaDica,
+        mensagem:
+          canal === 'email'
+            ? 'Orçamento enviado por e-mail para ' + clienteEmail + '.'
+            : canal === 'sms'
+              ? 'Orçamento enviado por SMS.'
+              : '',
+      })
 
     // Gravar histórico em mensagens_whatsapp
     try {
