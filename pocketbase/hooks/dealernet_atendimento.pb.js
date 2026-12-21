@@ -53,6 +53,8 @@ routerAdd(
     }
     const permissaoAcao = PERMISSAO_DA_ACAO[acao] || 'operacao'
     if (!acesso.pode(e.auth, empresaId, permissaoAcao)) return acesso.semPermissao(e, permissaoAcao)
+    const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, empresaId)
+    if (semLic) return semLic
 
     let cfg
     try {

@@ -20,6 +20,9 @@ routerAdd(
         if (empOp && !require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, empOp)) {
           throw new Error('Sem acesso a esta empresa.')
         }
+        if (empOp && !require(`${__hooks}/lib/licenca.js`).empresaLicenciada(empOp)) {
+          throw new Error('Empresa sem licença ativa. Fale com o comercial: (16) 99101-2787.')
+        }
         if (op.tipo === 'recepcao') {
           const d = op.dados || {}
           let clienteId = d.cliente_id

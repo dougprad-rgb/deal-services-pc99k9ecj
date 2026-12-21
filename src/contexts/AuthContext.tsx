@@ -18,7 +18,13 @@ interface AuthContextType {
   perfil: Perfil | null
   /** O perfil na empresa ativa (ou na empresa informada) permite esta ação? */
   pode: (permissao: Permissao, empresaId?: string) => boolean
+  /** Tem acesso a loja(s), mas nenhuma está licenciada: acesso bloqueado até falar com o comercial. */
+  bloqueioLicenca: boolean
+  /** Telefone do comercial, exibido na tela de bloqueio. */
+  telefoneComercial: string
 }
+
+const TELEFONE_COMERCIAL = '(16) 99101-2787'
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
@@ -26,6 +32,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<RecordModel | null>(pb.authStore.record)
   const [empresaAtiva, setEmpresaAtiva] = useState<Empresa | null>(null)
   const [empresas, setEmpresas] = useState<Empresa[]>([])
+  const [bloqueioLicenca, setBloqueioLicenca] = useState<boolean>(false)
+  const [telefoneComercial, setTelefoneComercial] = useState<string>(TELEFONE_COMERCIAL)
   const [carregando, setCarregando] = useState<boolean>(true)
   // Uma recarga por vez: chamadas simultâneas esperam a mesma (o SDK cancelaria uma delas e a
   // lista de lojas chegaria vazia — "sem acesso a nenhuma loja").
@@ -54,12 +62,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sort: 'nome',
         requestKey: null,
       })
-      setEmpresas(records)
+
+      // Licenciamento: o sistema é comercializado, então só as lojas licenciadas operam.
+      // A coleção `licencas` é controlada pelo fornecedor (superuser-only), por isso quem diz
+      // o que está licenciado é o endpoint da sessão. Se ele falhar (backend antigo sem o hook
+      // ou sem rede), seguimos sem bloquear — o guard do backend ainda protege as operações.
+      let liberadas = records
+      let bloqueio = false
+      try {
+        const lic = await pb.send<{
+          telefone_comercial?: string
+          empresas?: { id: string; licenciada: boolean }[]
+        }>('/backend/v1/licenca/empresas', { method: 'GET', requestKey: null })
+        if (lic?.telefone_comercial) setTelefoneComercial(lic.telefone_comercial)
+        const licenciadas = new Set((lic?.empresas || []).filter((x) => x.licenciada).map((x) => x.id))
+        liberadas = records.filter((e) => licenciadas.has(e.id))
+        // Tem loja, mas nenhuma licenciada: bloqueio de acesso (fale com o comercial).
+        bloqueio = records.length > 0 && liberadas.length === 0
+      } catch {
+        liberadas = records // fail-open no front; o backend continua barrando as operações
+      }
+      setBloqueioLicenca(bloqueio)
+      setEmpresas(liberadas)
 
       // Se há empresa salva no localStorage ou do usuário
       const savedEmpresaId =
         localStorage.getItem('empresa_ativa_id') || (pb.authStore.record as any)?.empresa_id
-      const encontrada = records.find((e) => e.id === savedEmpresaId) || records[0] || null
+      const encontrada = liberadas.find((e) => e.id === savedEmpresaId) || liberadas[0] || null
       setEmpresaAtiva(encontrada)
       if (encontrada) {
         localStorage.setItem('empresa_ativa_id', encontrada.id)
@@ -127,6 +156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pb.authStore.clear()
     setUser(null)
     setEmpresaAtiva(null)
+    setBloqueioLicenca(false)
     localStorage.removeItem('empresa_ativa_id')
   }
 
@@ -158,6 +188,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recarregarEmpresas,
         perfil,
         pode,
+        bloqueioLicenca,
+        telefoneComercial,
       }}
     >
       {children}

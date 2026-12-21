@@ -26,6 +26,8 @@ routerAdd(
       return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (!acesso.pode(e.auth, empresaId, 'operacao')) return acesso.semPermissao(e, 'operacao')
+    const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, empresaId)
+    if (semLic) return semLic
 
     let ja = null
     try {
@@ -198,6 +200,8 @@ routerAdd(
       return e.json(403, { success: false, mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (!acesso.pode(e.auth, empresaId, 'operacao')) return acesso.semPermissao(e, 'operacao')
+    const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, empresaId)
+    if (semLic) return semLic
 
     let os
     try {

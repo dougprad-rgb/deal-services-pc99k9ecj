@@ -30,6 +30,10 @@ routerAdd(
     if (empresaId && !acesso.temAcesso(e.auth, empresaId)) {
       return e.json(403, { error: 'Você não tem acesso a esta empresa.' })
     }
+    if (empresaId) {
+      const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, empresaId)
+      if (semLic) return semLic
+    }
     // Fila, envio e teste de conexão da integração: só administrador.
     if (
       empresaId

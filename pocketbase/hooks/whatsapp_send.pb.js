@@ -19,6 +19,8 @@ routerAdd(
     if (!require(`${__hooks}/lib/acesso.js`).temAcesso(e.auth, ordem.getString('empresa_id'))) {
       return e.json(403, { error: 'Você não tem acesso a esta empresa.' })
     }
+    const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, ordem.getString('empresa_id'))
+    if (semLic) return semLic
 
     // Obter cliente e veículo
     let clienteNome = 'Cliente'

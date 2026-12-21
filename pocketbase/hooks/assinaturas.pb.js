@@ -36,6 +36,8 @@ routerAdd(
       return e.json(403, { mensagem: 'Você não tem acesso a esta empresa.' })
     }
     if (!acesso.pode(e.auth, empresaId, 'atendimento')) return acesso.semPermissao(e, 'atendimento')
+    const semLic = require(`${__hooks}/lib/licenca.js`).exigirLicenca(e, empresaId)
+    if (semLic) return semLic
 
     // Assinatura da O.S.: o checklist de entrada do agendamento vai junto (as condições do
     // veículo na chegada, com as avarias), montado aqui do checklist gravado.

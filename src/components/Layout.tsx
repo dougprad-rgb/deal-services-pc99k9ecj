@@ -31,6 +31,7 @@ import {
   Utensils,
   ShieldAlert,
   Package,
+  Phone,
 } from 'lucide-react'
 import { PERMISSAO_DA_ROTA, perfilNaEmpresa, rotuloDoPerfil, type Permissao } from '@/lib/perfis'
 import {
@@ -158,8 +159,18 @@ function lerGruposSalvos(): Record<GrupoMenu, boolean> {
 }
 
 export default function Layout() {
-  const { user, empresaAtiva, empresas, logout, selecionarEmpresa, carregando, perfil, pode } =
-    useAuth()
+  const {
+    user,
+    empresaAtiva,
+    empresas,
+    logout,
+    selecionarEmpresa,
+    carregando,
+    perfil,
+    pode,
+    bloqueioLicenca,
+    telefoneComercial,
+  } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -273,6 +284,43 @@ export default function Layout() {
 
   if (!user) {
     return null
+  }
+
+  // Sistema comercializado: tem loja, mas nenhuma licenciada. Acesso bloqueado até a empresa
+  // ser licenciada — orienta a falar com o comercial.
+  if (bloqueioLicenca) {
+    const telDigitos = telefoneComercial.replace(/\D/g, '')
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-[#F5F7FA] p-6">
+        <div className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-lg">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100">
+            <ShieldAlert className="h-7 w-7 text-amber-700" aria-hidden />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-extrabold text-slate-900">Empresa não licenciada</h1>
+            <p className="text-base text-slate-700">
+              Sua empresa não está licenciada para usar o Dealsys Services. Fale com o comercial
+              para liberar o acesso.
+            </p>
+          </div>
+          <a
+            href={`tel:${telDigitos}`}
+            className="flex items-center justify-center gap-2 rounded-xl bg-[#0A2E5C] px-4 py-3 text-base font-bold text-white hover:bg-[#0c3a73]"
+          >
+            <Phone className="h-5 w-5" aria-hidden />
+            Comercial: {telefoneComercial}
+          </a>
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <LogOut className="h-4 w-4" aria-hidden />
+            Sair
+          </button>
+        </div>
+      </div>
+    )
   }
 
   // Menu conforme o perfil na loja ativa: some o que o perfil não pode abrir.
