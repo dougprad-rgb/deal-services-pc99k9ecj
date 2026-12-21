@@ -230,6 +230,7 @@ export default function PreviaOrcamento({
         .totais .t{font-size:15px;font-weight:bold;border-top:2px solid #111;margin-top:4px;padding-top:6px}
         .obs{margin-top:16px;font-size:11px;color:#444}.ass{margin-top:48px;display:flex;gap:40px}
         .ass div{flex:1;border-top:1px solid #111;padding-top:4px;text-align:center;font-size:11px}
+        .marca{margin-top:28px;text-align:center;font-size:10px;color:#888}
         @page{margin:14mm}
       </style></head><body>
       <div class="topo"><div><h1>Orçamento ${escapar(orcamentoCodigo)}${cab?.complementar ? ' (complementar)' : ''}</h1>
@@ -251,6 +252,7 @@ export default function PreviaOrcamento({
       ${cab?.observacao ? `<div class="obs"><b>Observação:</b> ${escapar(cab.observacao)}</div>` : ''}
       <div class="obs">Valores sujeitos a alteração após a validade do orçamento.</div>
       <div class="ass"><div>${escapar(nomeLoja)}</div><div>Cliente</div></div>
+      <div class="marca">© 2026 Dealsys Soluções Ltda — Todos os direitos reservados</div>
       ${paraImprimir ? '<script>window.onload=function(){window.print()}</script>' : ''}
       </body></html>`
     return html

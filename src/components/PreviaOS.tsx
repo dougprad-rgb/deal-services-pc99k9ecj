@@ -161,6 +161,7 @@ export default function PreviaOS({
       ${cab?.observacao ? `<div class="obs"><b>Observação:</b> ${escapar(cab.observacao)}</div>` : ''}
       <div class="obs">${escapar(OBSERVACAO_PADRAO_OS)}</div>
       <div class="ass"><div>${escapar(nomeLoja)}</div><div>Cliente</div></div>
+      <div class="marca">© 2026 Dealsys Soluções Ltda — Todos os direitos reservados</div>
       </body></html>`
   }
 

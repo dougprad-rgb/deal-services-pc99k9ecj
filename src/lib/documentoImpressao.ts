@@ -30,6 +30,7 @@ export const ESTILO_FOLHA = `
   .totais .t{font-size:15px;font-weight:bold;border-top:2px solid #111;margin-top:4px;padding-top:6px}
   .obs{margin-top:16px;font-size:11px;color:#444}.ass{margin-top:48px;display:flex;gap:40px}
   .ass div{flex:1;border-top:1px solid #111;padding-top:4px;text-align:center;font-size:11px}
+  .marca{margin-top:28px;text-align:center;font-size:10px;color:#888}
   @page{margin:14mm}
 `
 
