@@ -3,6 +3,9 @@
   "description": "Dealsys Services - Sistema SaaS de gestão de pós-venda automotivo e oficina digital",
   "private": true,
   "version": "0.0.5",
+  "author": "Dealsys Soluções Ltda",
+  "license": "UNLICENSED",
+  "copyright": "© 2026 Dealsys Soluções Ltda. Todos os direitos reservados.",
   "type": "module",
   "scripts": {
     "start": "vite dev",
