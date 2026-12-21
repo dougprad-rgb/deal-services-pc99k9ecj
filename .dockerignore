@@ -3,7 +3,6 @@ dist
 dev-dist
 .vite
 .git
-.claude
 .env
 producao.env
 pocketbase

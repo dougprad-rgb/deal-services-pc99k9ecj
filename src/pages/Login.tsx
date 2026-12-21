@@ -318,7 +318,7 @@ export const Login: React.FC = () => {
 
         {/* Footer info */}
         <div className="text-center text-xs text-slate-500">
-          Dealsys Services • Inspirado em eficiência Acampa • v1.0
+          Dealsys Services • v1.0
         </div>
       </div>
     </div>
