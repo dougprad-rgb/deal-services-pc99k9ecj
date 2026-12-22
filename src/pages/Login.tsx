@@ -120,10 +120,16 @@ export const Login: React.FC = () => {
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563EB] text-white shadow-lg shadow-blue-500/25 mb-2">
             <Wrench className="w-8 h-8 stroke-[2.2]" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">
+          <h1
+            className="text-3xl font-extrabold tracking-tight text-white"
+            style={{ textShadow: '0 2px 10px rgba(0,0,0,0.85), 0 0 22px rgba(37,99,235,0.55)' }}
+          >
             Dealsys Services
           </h1>
-          <p className="text-sm text-slate-300">
+          <p
+            className="text-sm text-slate-200"
+            style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}
+          >
             Gestão de pós-venda, recepção veicular e aprovação em tempo real
           </p>
         </div>
