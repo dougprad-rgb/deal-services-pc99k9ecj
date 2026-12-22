@@ -193,7 +193,14 @@ export const Login: React.FC = () => {
                     disabled={loading}
                     className="w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold"
                   >
-                    {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enviar link'}
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                        <span>Enviando...</span>
+                      </>
+                    ) : (
+                      'Enviar link'
+                    )}
                   </Button>
                 )}
                 <button
@@ -327,7 +334,10 @@ export const Login: React.FC = () => {
                   className="w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold transition-all shadow-md shadow-blue-500/20 active:scale-[0.98]"
                 >
                   {loading ? (
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                      <span>{isCadastro ? 'Cadastrando...' : 'Entrando...'}</span>
+                    </>
                   ) : (
                     <>
                       <span>{isCadastro ? 'Cadastrar e Acessar' : 'Entrar no Sistema'}</span>
