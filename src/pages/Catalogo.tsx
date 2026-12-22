@@ -28,9 +28,10 @@ import {
   Percent,
   Check,
   X,
-  AlertCircle,
   Sparkles,
   FileUp,
+  FileSpreadsheet,
+  Download,
   Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -150,8 +151,9 @@ export const Catalogo: React.FC = () => {
     nome: string
   } | null>(null)
 
-  // Importação via IA (PDF/Excel das montadoras)
+  // Importação por leitura automática (PDF/Excel das montadoras) e por lista estruturada (modelo).
   const [modalImportarOpen, setModalImportarOpen] = useState(false)
+  const [modalListaOpen, setModalListaOpen] = useState(false)
   const [importando, setImportando] = useState(false)
   const [etapaImportacao, setEtapaImportacao] = useState('')
 
@@ -708,6 +710,54 @@ export const Catalogo: React.FC = () => {
     }
   }
 
+  // ===================== IMPORTAÇÃO POR LISTA (MODELO DO SISTEMA) =====================
+  const handleBaixarModeloLista = async () => {
+    try {
+      const { baixarModeloListaKits } = await import('@/lib/catalogoImport/listaKits')
+      await baixarModeloListaKits()
+    } catch {
+      toast.error('Não foi possível gerar o modelo. Tente de novo.')
+    }
+  }
+
+  const handleSelecionarArquivoLista = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivo = e.target.files?.[0]
+    e.target.value = ''
+    if (!arquivo || !empresaAtiva) return
+
+    setImportando(true)
+    setEtapaImportacao('Lendo a lista e cadastrando os kits...')
+    try {
+      const { catalogoImportService } = await import('@/services/catalogoImport')
+      const resultado = await catalogoImportService.importarListaKits(
+        arquivo,
+        empresaAtiva.id,
+        setEtapaImportacao,
+      )
+      await carregarDados()
+
+      const partes = [
+        resultado.kitsCriados > 0 ? `${resultado.kitsCriados} kit(s) criado(s)` : null,
+        resultado.kitsAtualizados > 0 ? `${resultado.kitsAtualizados} kit(s) atualizado(s)` : null,
+        resultado.pecasCriadas > 0 ? `${resultado.pecasCriadas} peça(s) criada(s)` : null,
+        resultado.servicosCriados > 0 ? `${resultado.servicosCriados} serviço(s) criado(s)` : null,
+      ].filter(Boolean)
+
+      toast.success(`Lista importada: ${partes.join(', ')}.`)
+      if (resultado.itensIgnorados.length > 0) {
+        toast.warning(
+          `${resultado.itensIgnorados.length} linha(s) com problema foram ignoradas. Confira o preenchimento do modelo.`,
+        )
+      }
+      setModalListaOpen(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao importar a lista.')
+    } finally {
+      setImportando(false)
+      setEtapaImportacao('')
+    }
+  }
+
   // ===================== FILTROS =====================
   const servicosFiltrados = useMemo(() => {
     return servicos.filter((s) => {
@@ -767,12 +817,20 @@ export const Catalogo: React.FC = () => {
 
         <div className={`flex items-center gap-2 ${podeEditar ? '' : 'hidden'}`}>
           <Button
-            onClick={() => setModalImportarOpen(true)}
+            onClick={() => setModalListaOpen(true)}
             variant="outline"
             className="border-[#2563EB]/30 text-[#2563EB] hover:bg-[#2563EB]/5 font-bold text-xs h-10 px-4 rounded-xl"
           >
+            <FileSpreadsheet className="w-4 h-4 mr-1.5" />
+            Importar lista
+          </Button>
+          <Button
+            onClick={() => setModalImportarOpen(true)}
+            variant="outline"
+            className="border-slate-300 text-slate-600 hover:bg-slate-50 font-bold text-xs h-10 px-4 rounded-xl"
+          >
             <Sparkles className="w-4 h-4 mr-1.5" />
-            Importar com IA
+            Leitura automática
           </Button>
           {abaAtiva === 'servicos' && (
             <Button
@@ -1898,7 +1956,61 @@ export const Catalogo: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      {/* ===================== MODAL DE IMPORTAÇÃO VIA IA ===================== */}
+      {/* ===================== MODAL: IMPORTAR LISTA (MODELO DO SISTEMA) ===================== */}
+      <Dialog open={modalListaOpen} onOpenChange={(open) => !importando && setModalListaOpen(open)}>
+        <DialogContent className="bg-white rounded-2xl max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900 font-bold flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-[#2563EB]" />
+              Importar lista de kits
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-1">
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Cadastre vários kits de uma vez a partir de uma planilha no{' '}
+              <strong>modelo do sistema</strong>. Baixe o modelo, preencha{' '}
+              <strong>uma linha por item</strong> (serviço ou peça) e repita o nome do kit nas linhas
+              dele. Colunas: <strong>Kit, Categoria, Modelos, Tipo, Item, Codigo, Nivel, Quantidade,
+              Preco</strong>. Peças e serviços de mesmo nome são reaproveitados (preço atualizado) e
+              o preço total do kit é calculado automaticamente.
+            </p>
+
+            <Button
+              type="button"
+              onClick={handleBaixarModeloLista}
+              variant="outline"
+              disabled={importando}
+              className="w-full border-[#2563EB]/30 text-[#2563EB] hover:bg-[#2563EB]/5 font-bold text-xs h-10 rounded-xl"
+            >
+              <Download className="w-4 h-4 mr-1.5" />
+              Baixar modelo (Excel)
+            </Button>
+
+            {importando ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-8 border-2 border-dashed border-slate-200 rounded-xl">
+                <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
+                <p className="text-xs text-slate-500 font-medium">{etapaImportacao}</p>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center gap-2 py-7 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-[#2563EB]/50 hover:bg-[#2563EB]/5 transition-colors">
+                <FileUp className="w-6 h-6 text-slate-400" />
+                <span className="text-xs text-slate-500 font-medium">
+                  Clique para enviar o modelo preenchido (.xlsx ou .csv)
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  onChange={handleSelecionarArquivoLista}
+                />
+              </label>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL: LEITURA AUTOMÁTICA (ARQUIVO DA MONTADORA) ===================== */}
       <Dialog
         open={modalImportarOpen}
         onOpenChange={(open) => !importando && setModalImportarOpen(open)}
@@ -1907,7 +2019,7 @@ export const Catalogo: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="text-slate-900 font-bold flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-[#2563EB]" />
-              Importar Kits com IA
+              Leitura automática de arquivo
             </DialogTitle>
           </DialogHeader>
 
@@ -1915,9 +2027,10 @@ export const Catalogo: React.FC = () => {
             <p className="text-xs text-slate-500 leading-relaxed">
               Envie o arquivo da montadora com a tabela de peças, serviços ou kits de revisão, em{' '}
               <strong>qualquer formato</strong>: Excel, CSV, PDF (inclusive escaneado), Word,
-              PowerPoint, texto ou até a foto da tabela. Nosso motor de extração local lê o arquivo
-              e cadastra automaticamente no catálogo — peças e serviços já existentes (mesmo nome)
-              têm o preço atualizado em vez de duplicados.
+              PowerPoint, texto ou até a foto da tabela. O sistema lê o arquivo aqui mesmo, sem
+              enviar nada para fora, e cadastra no catálogo — peças e serviços já existentes (mesmo
+              nome) têm o preço atualizado em vez de duplicados. Para um cadastro exato e previsível,
+              prefira <strong>Importar lista</strong>.
             </p>
 
             {importando ? (

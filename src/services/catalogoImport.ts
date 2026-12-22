@@ -2,6 +2,7 @@ import { catalogoService } from '@/services/catalogo'
 import type { KitItemPeca, KitItemServico, PecaCatalogo, ServicoCatalogo } from '@/types'
 import { extrairDePlanilhas, extrairDeTexto, normalizarTexto } from '@/lib/catalogoImport/extrator'
 import type { ItemExtraido, KitDetectado } from '@/lib/catalogoImport/types'
+import { parseListaKits, type KitLista } from '@/lib/catalogoImport/listaKits'
 
 export interface ResultadoImportacao {
   kitsCriados: number
@@ -68,6 +69,54 @@ export const catalogoImportService = {
 
     for (const kit of resultado.kits) {
       await processarKit(kit, empresaId, { pecasPorNome, servicosPorNome, kitsPorNome }, acc)
+    }
+
+    return acc
+  },
+
+  /**
+   * Importa kits por LISTA ESTRUTURADA: o arquivo (Excel/CSV) segue o modelo que o sistema
+   * fornece para download. A leitura é determinística — uma linha por item, agrupada pelo nome
+   * do kit —, preservando nível (fábrica/básico/intermediário/recomendado) e modelos do veículo.
+   * Peças/serviços de mesmo nome são reaproveitados (preço atualizado) em vez de duplicados.
+   */
+  async importarListaKits(
+    file: File,
+    empresaId: string,
+    progresso?: (etapa: string) => void,
+  ): Promise<ResultadoImportacao> {
+    const { lerArquivo } = await import('@/lib/catalogoImport/leitorArquivo')
+    const conteudo = await lerArquivo(file, progresso)
+
+    if (conteudo.abas.length === 0) {
+      throw new Error('Envie o modelo preenchido em Excel (.xlsx) ou CSV.')
+    }
+
+    const { kits, erros } = parseListaKits(conteudo.abas)
+    if (kits.length === 0) {
+      throw new Error(
+        erros.length > 0
+          ? `Nenhum kit válido no arquivo. ${erros.slice(0, 3).join(' ')}`
+          : 'Não encontrei as colunas do modelo (Kit, Item, Preço…). Baixe o modelo e preencha a partir dele.',
+      )
+    }
+
+    progresso?.('Gravando no catálogo...')
+    const acc = vazio()
+    acc.itensIgnorados = erros
+
+    const [pecasExistentes, servicosExistentes] = await Promise.all([
+      catalogoService.listarPecas(empresaId),
+      catalogoService.listarServicos(empresaId),
+    ])
+    const kitsExistentes = await catalogoService.listarKits(empresaId)
+
+    const pecasPorNome = new Map(pecasExistentes.map((p) => [normalizarTexto(p.nome), p]))
+    const servicosPorNome = new Map(servicosExistentes.map((s) => [normalizarTexto(s.nome), s]))
+    const kitsPorNome = new Map(kitsExistentes.map((k) => [normalizarTexto(k.nome), k]))
+
+    for (const kit of kits) {
+      await processarKitLista(kit, empresaId, { pecasPorNome, servicosPorNome, kitsPorNome }, acc)
     }
 
     return acc
@@ -203,6 +252,72 @@ async function processarKit(
       preco_total: precoTotal,
       ativo: true,
       empresa_id: empresaId,
+    })
+    mapas.kitsPorNome.set(chaveKit, { id: novo.id, nome: novo.nome })
+    acc.kitsCriados++
+  }
+}
+
+/** Soma de preço × quantidade de uma lista de itens, arredondada em 2 casas. */
+function somarItens(itens: Array<{ preco: number; quantidade: number }>): number {
+  const bruto = itens.reduce((soma, it) => soma + it.preco * it.quantidade, 0)
+  return Math.round((bruto + Number.EPSILON) * 100) / 100
+}
+
+/**
+ * Grava um kit vindo da LISTA ESTRUTURADA: resolve cada item no catálogo (criando/atualizando
+ * peça ou serviço pelo nome), mantém o nível de cada item e os modelos do kit.
+ */
+async function processarKitLista(
+  kit: KitLista,
+  empresaId: string,
+  mapas: Mapas,
+  acc: ResultadoImportacao,
+): Promise<void> {
+  const itensServicos: KitItemServico[] = []
+  const itensPecas: KitItemPeca[] = []
+
+  for (const item of kit.itens) {
+    const base: ItemExtraido = {
+      tipo: item.tipo,
+      nome: item.nome,
+      codigo: item.codigo,
+      preco: item.preco,
+      quantidade: item.quantidade,
+    }
+    if (item.tipo === 'servico') {
+      const resolvido = await resolverServico(base, empresaId, mapas, acc)
+      itensServicos.push({ ...resolvido, nivel: item.nivel })
+    } else {
+      const resolvido = await resolverPeca(base, empresaId, mapas, acc)
+      itensPecas.push({ ...resolvido, nivel: item.nivel })
+    }
+  }
+
+  const precoTotal = somarItens([...itensServicos, ...itensPecas])
+  const chaveKit = normalizarTexto(kit.nome)
+  const existente = mapas.kitsPorNome.get(chaveKit)
+
+  if (existente) {
+    await catalogoService.atualizarKit(existente.id, {
+      categoria: kit.categoria,
+      itens_servicos: itensServicos,
+      itens_pecas: itensPecas,
+      preco_total: precoTotal,
+      modelos: kit.modelos,
+    })
+    acc.kitsAtualizados++
+  } else {
+    const novo = await catalogoService.criarKit({
+      nome: kit.nome,
+      categoria: kit.categoria,
+      itens_servicos: itensServicos,
+      itens_pecas: itensPecas,
+      desconto_percentual: 0,
+      preco_total: precoTotal,
+      ativo: true,
+      empresa_id: empresaId,
+      modelos: kit.modelos,
     })
     mapas.kitsPorNome.set(chaveKit, { id: novo.id, nome: novo.nome })
     acc.kitsCriados++
