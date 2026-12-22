@@ -32,7 +32,6 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { croquiService } from '@/services/croqui'
-import UsuariosDaEmpresa from '@/components/UsuariosDaEmpresa'
 
 interface FormularioEmpresa {
   id?: string
@@ -253,13 +252,13 @@ export default function Empresas() {
         await carregar()
       } else {
         toast.warning('Não foi possível buscar no Dealernet', {
-          description: resposta.mensagem || 'Digite os modelos em "Editar e usuários".',
+          description: resposta.mensagem || 'Digite os modelos em "Editar".',
         })
       }
     } catch (err) {
       console.error('Erro ao buscar modelos no Dealernet:', err)
       toast.warning('Não foi possível buscar no Dealernet', {
-        description: 'Digite os modelos em "Editar e usuários".',
+        description: 'Digite os modelos em "Editar".',
       })
     } finally {
       setLendoParametro(null)
@@ -272,8 +271,8 @@ export default function Empresas() {
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Empresas</h1>
           <p className="text-base text-slate-700 mt-1">
-            As lojas do grupo. Toque em uma loja para mudar os dados ou as pessoas que usam o
-            sistema.
+            As lojas do grupo. Toque em uma loja para mudar os dados. Quem usa o sistema em cada
+            loja fica em Cadastro &gt; Usuários.
           </p>
         </div>
         {podeCriar && (
@@ -342,7 +341,7 @@ export default function Empresas() {
                       className="gap-1.5 shrink-0"
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                      Editar e usuários
+                      Editar
                     </Button>
                   ) : (
                     <span className="text-xs text-slate-600 shrink-0">
@@ -406,7 +405,7 @@ export default function Empresas() {
           <DialogHeader>
             <DialogTitle>{form?.id ? 'Editar loja' : 'Nova loja'}</DialogTitle>
             <DialogDescription>
-              Dados da loja, modelos de documento do Dealernet e as pessoas que usam o sistema.
+              Dados da loja e modelos de documento do Dealernet.
             </DialogDescription>
           </DialogHeader>
 
@@ -551,15 +550,16 @@ export default function Empresas() {
             </fieldset>
           )}
 
-          {/* Multiempresa: usuários e perfis desta loja (só para loja já cadastrada). */}
+          {/* Os usuários da loja ficam em Cadastro > Usuários (tela própria). */}
           {form?.id ? (
-            <div className="border-t border-slate-200 pt-4">
-              <UsuariosDaEmpresa empresaId={form.id} onMudou={() => void recarregarEmpresas()} />
-            </div>
+            <p className="border-t border-slate-200 pt-4 text-xs text-slate-600">
+              Para dar ou retirar acesso das pessoas desta loja e definir os perfis, use Cadastro
+              &gt; Usuários.
+            </p>
           ) : (
             <p className="text-xs text-slate-600">
-              Você será o administrador desta loja assim que ela for cadastrada. Depois, em Editar e
-              usuários, dê acesso às outras pessoas com o perfil de cada uma.
+              Você será o administrador desta loja assim que ela for cadastrada. Depois, em Cadastro
+              &gt; Usuários, dê acesso às outras pessoas com o perfil de cada uma.
             </p>
           )}
 

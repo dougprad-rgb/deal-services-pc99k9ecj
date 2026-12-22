@@ -32,6 +32,7 @@ import {
   ShieldAlert,
   Package,
   Phone,
+  UserCog,
 } from 'lucide-react'
 import { PERMISSAO_DA_ROTA, perfilNaEmpresa, rotuloDoPerfil, type Permissao } from '@/lib/perfis'
 import {
@@ -83,7 +84,8 @@ const navItems: ItemMenu[] = [
 
 const cadastroNavItems: ItemMenu[] = [
   { label: 'Clientes', dica: 'Clientes e veículos', path: '/clientes', icon: Users },
-  { label: 'Empresas', dica: 'Lojas e quem usa o sistema', path: '/empresas', icon: Building2 },
+  { label: 'Empresas', dica: 'Lojas do grupo', path: '/empresas', icon: Building2 },
+  { label: 'Usuários', dica: 'Pessoas e perfis de acesso', path: '/usuarios', icon: UserCog },
   { label: 'Serviços', dica: 'Serviços (TMO) do ERP', path: '/cadastro/servicos', icon: Wrench },
   {
     label: 'Peças',
@@ -675,8 +677,8 @@ export default function Layout() {
                   Sua conta ainda não tem acesso a nenhuma loja
                 </p>
                 <p className="text-base text-slate-700">
-                  Peça a quem administra a loja para liberar o seu acesso em Cadastro &gt; Empresas
-                  &gt; Usuários e perfis, informando o e-mail{' '}
+                  Peça a quem administra a loja para liberar o seu acesso em Cadastro &gt; Usuários,
+                  informando o e-mail{' '}
                   {user?.email ? <b>{user.email}</b> : 'da sua conta'}.
                 </p>
                 <p className="text-sm text-slate-700">
@@ -699,7 +701,7 @@ export default function Layout() {
                 <p className="text-base text-slate-700">
                   Em <b>{empresaAtiva?.nome}</b> o seu perfil é <b>{rotuloDoPerfil(perfil)}</b>. Se
                   precisar, peça ao administrador da loja para mudar o seu perfil em Cadastro &gt;
-                  Empresas &gt; Usuários e perfis.
+                  Usuários.
                 </p>
                 <NavLink to="/" className="inline-block font-bold text-[#1d4ed8] underline">
                   Voltar ao início

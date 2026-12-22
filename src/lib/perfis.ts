@@ -57,6 +57,7 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   '/tutorial': 'operacao',
   '/clientes': 'atendimento',
   '/empresas': 'operacao',
+  '/usuarios': 'usuarios',
   '/de-para': 'cadastros',
   '/checklist-marca': 'cadastros',
   '/cardapios': 'cadastros',

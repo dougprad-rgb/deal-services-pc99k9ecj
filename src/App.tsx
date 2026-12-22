@@ -14,6 +14,7 @@ import Oficina from './pages/Oficina'
 import Orcamentos from './pages/Orcamentos'
 import Clientes from './pages/Clientes'
 import Empresas from './pages/Empresas'
+import Usuarios from './pages/Usuarios'
 import DePara from './pages/DePara'
 import ChecklistMarca from './pages/ChecklistMarca'
 import Cardapios from './pages/Cardapios'
@@ -86,6 +87,7 @@ const App = () => (
             <Route path="/tutorial" element={<Tutorial />} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/empresas" element={<Empresas />} />
+            <Route path="/usuarios" element={<Usuarios />} />
             <Route path="/de-para" element={<DePara />} />
             <Route path="/checklist-marca" element={<ChecklistMarca />} />
             <Route path="/cardapios" element={<Cardapios />} />

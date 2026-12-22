@@ -253,8 +253,8 @@ export const TOPICOS: TopicoTutorial[] = [
   },
   {
     id: 'empresas',
-    titulo: 'Lojas e usuários',
-    resumo: 'Dados da loja, usuários e perfis.',
+    titulo: 'Empresas',
+    resumo: 'Dados das lojas do grupo.',
     permissao: 'usuarios',
     passos: [
       {
@@ -265,9 +265,29 @@ export const TOPICOS: TopicoTutorial[] = [
       {
         rota: '/empresas',
         alvo: CONTEUDO,
-        titulo: 'Lojas, usuários e perfis',
+        titulo: 'Lojas do grupo',
         texto:
-          'Cadastre as lojas e, em cada uma, os usuários com o perfil certo: administrador, gerente, consultor ou técnico. O perfil decide o que cada pessoa vê, inclusive neste tutorial.',
+          'Cadastre as lojas do grupo e os dados de cada uma, inclusive os modelos de documento do Dealernet. Os usuários de cada loja ficam na tela Usuários, logo abaixo no menu.',
+      },
+    ],
+  },
+  {
+    id: 'usuarios',
+    titulo: 'Usuários',
+    resumo: 'Pessoas e perfis de acesso de cada loja.',
+    permissao: 'usuarios',
+    passos: [
+      {
+        menu: '/usuarios',
+        titulo: 'Usuários',
+        texto: 'No grupo Cadastro, clique em Usuários (ou em Próximo).',
+      },
+      {
+        rota: '/usuarios',
+        alvo: CONTEUDO,
+        titulo: 'Usuários e perfis',
+        texto:
+          'Escolha a loja e dê acesso às pessoas pelo e-mail da conta, com o perfil certo: administrador, gerente, consultor ou técnico. O perfil decide o que cada pessoa vê, inclusive neste tutorial.',
       },
     ],
   },

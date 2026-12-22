@@ -137,7 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCarregando(true)
     try {
       // Multiempresa: a conta nasce sem empresa; o acesso às lojas é dado por quem já
-      // administra a loja (Cadastro > Empresas > Usuários com acesso).
+      // administra a loja (Cadastro > Usuários).
       await pb.collection('users').create({
         name: nome,
         email: email,
