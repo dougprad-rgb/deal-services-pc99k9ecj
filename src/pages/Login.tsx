@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Wrench, ArrowRight, Loader2, AlertCircle } from 'lucide-react'
+import { Wrench, ArrowRight, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
 import pb from '@/lib/pocketbase/client'
 
@@ -30,6 +30,8 @@ export const Login: React.FC = () => {
   // "Esqueci a senha": pede o link de redefinição por e-mail.
   const [esqueci, setEsqueci] = useState(false)
   const [linkEnviado, setLinkEnviado] = useState(false)
+  // Mostrar/ocultar a senha digitada.
+  const [verSenha, setVerSenha] = useState(false)
 
   // If already authenticated, redirect to /
   React.useEffect(() => {
@@ -211,7 +213,10 @@ export const Login: React.FC = () => {
             <form onSubmit={handleSubmit}>
               <CardContent className="space-y-4">
                 {errorMsg && (
-                  <div className="flex items-center gap-2 p-3 text-sm rounded-lg bg-red-950/70 border border-red-800/80 text-red-200">
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 p-3 text-sm rounded-lg bg-red-950/70 border border-red-800/80 text-red-200"
+                  >
                     <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
                     <span>{errorMsg}</span>
                   </div>
@@ -242,6 +247,8 @@ export const Login: React.FC = () => {
                     id="email"
                     type="email"
                     required
+                    autoFocus
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seu@email.com"
@@ -268,15 +275,27 @@ export const Login: React.FC = () => {
                       </button>
                     )}
                   </div>
-                  <Input
-                    id="password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
-                  />
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={verSenha ? 'text' : 'password'}
+                      required
+                      autoComplete={isCadastro ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Digite sua senha"
+                      className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB] pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVerSenha((v) => !v)}
+                      aria-label={verSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                      aria-pressed={verSenha}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-white"
+                    >
+                      {verSenha ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
                 </div>
 
                 {isCadastro && (
@@ -289,11 +308,12 @@ export const Login: React.FC = () => {
                     </Label>
                     <Input
                       id="confirmPassword"
-                      type="password"
+                      type={verSenha ? 'text' : 'password'}
                       required
+                      autoComplete="new-password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
+                      placeholder="Repita a senha"
                       className="bg-[#121822] border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-[#2563EB]"
                     />
                   </div>
@@ -334,8 +354,11 @@ export const Login: React.FC = () => {
         </Card>
 
         {/* Footer info */}
-        <div className="text-center text-xs text-slate-500">
-          Dealsys Services • v1.0 · © 2026 Dealsys Soluções Ltda
+        <div
+          className="text-center text-xs text-slate-300"
+          style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}
+        >
+          Dealsys Services · v1.0 · © 2026 Dealsys Soluções Ltda
         </div>
       </div>
     </div>
