@@ -102,8 +102,19 @@ export const Login: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#121820] via-[#1B2430] to-[#0D1219] p-4 text-slate-100">
-      <div className="w-full max-w-md space-y-6">
+    <div className="relative min-h-screen w-full flex items-center justify-center overflow-hidden bg-[#0D1219] p-4 text-slate-100">
+      {/* Fundo comercial: oficina de pós-venda. Fica atrás de uma sobreposição escura para
+          manter o contraste do cartão e dos textos. */}
+      <div
+        className="absolute inset-0 bg-cover bg-center"
+        style={{ backgroundImage: "url('/login-bg.jpg')" }}
+        aria-hidden
+      />
+      <div
+        className="absolute inset-0 bg-gradient-to-br from-[#0D1219]/92 via-[#121820]/88 to-[#0D1219]/96"
+        aria-hidden
+      />
+      <div className="relative z-10 w-full max-w-md space-y-6">
         {/* Logo & Brand Header */}
         <div className="text-center space-y-2">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2563EB] text-white shadow-lg shadow-blue-500/25 mb-2">
