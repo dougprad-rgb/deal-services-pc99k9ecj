@@ -121,9 +121,9 @@ export const Login: React.FC = () => {
             <Wrench className="w-8 h-8 stroke-[2.2]" />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Dealsys <span className="text-[#2563EB]">Services</span>
+            Dealsys Services
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-300">
             Gestão de pós-venda, recepção veicular e aprovação em tempo real
           </p>
         </div>
